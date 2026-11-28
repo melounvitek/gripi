@@ -98,8 +98,8 @@ func runningSession() string {
 // prints nothing at all, after which sudo gives up.
 func answerSudoPrompt(arguments []string, stdout, stderr io.Writer) int {
 	// Where sudoers keeps the environment, a command that sudo runs has the token too, and may run gripi.
-	parent, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", os.Getppid()))
-	if len(arguments) != 1 || !slices.Contains(gateway.SudoAskpassPrompts, arguments[0]) || err != nil || string(parent) != "sudo\n" {
+	parent, err := parentName()
+	if len(arguments) != 1 || !slices.Contains(gateway.SudoAskpassPrompts, arguments[0]) || err != nil || parent != "sudo" {
 		fmt.Fprintln(stderr, "gripi sudo: Gripi answers only the password prompt of the sudo that it runs")
 		return exitFailure
 	}
