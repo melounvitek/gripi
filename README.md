@@ -52,7 +52,7 @@ bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/melounvitek/gr
 3. Installs [Mise](https://mise.jdx.dev/) to `~/.local/bin/mise` from its official installer if `mise` is not already available.
 4. Clones Gripi into a temporary directory.
 5. Uses Mise to install Gripi’s pinned Go and Node.js versions.
-6. Installs Node dependencies, builds the Go gateway, and ensures an admin password exists in `~/.config/gripi/env`. A newly generated password is printed.
+6. Installs Node dependencies, builds the Go gateway, and ensures an admin password exists in `~/.config/gripi/env`. A newly generated password is printed. It then asks for the gateway’s [instance name](docs/configuration.md#instance-name), which names the apps that browsers install from it.
 7. Moves the completed checkout to `~/.local/share/gripi`. It refuses to overwrite an existing installation.
 
 It does not install or configure Pi, and it does not start the gateway.
@@ -96,7 +96,7 @@ The app connects to <http://localhost:4567> by default. Use **File → Add Serve
 
 ### Phone
 
-There is no mobile app. On iPhone, open the gateway in Safari, tap **Share**, choose **Add to Home Screen**, turn on **Open as Web App**, and tap **Add** ([Apple’s guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)). On iOS/iPadOS 16.4 or newer, the Home Screen app can receive [Web Push notifications](docs/configuration.md#web-push-notifications) for finished replies, even while it is closed. Notifications require HTTPS, such as [Tailscale Serve](docs/examples.md#https-through-tailscale-serve).
+There is no mobile app. On iPhone, open the gateway in Safari, tap **Share**, choose **Add to Home Screen**, turn on **Open as Web App**, and tap **Add** ([Apple’s guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)). On Android, open it in Chrome, choose **Add to Home screen** from the menu, and tap **Install**. Each gateway’s app is named after its [instance name](docs/configuration.md#instance-name). On iOS/iPadOS 16.4 or newer, the Home Screen app can receive [Web Push notifications](docs/configuration.md#web-push-notifications) for finished replies, even while it is closed. Notifications require HTTPS, such as [Tailscale Serve](docs/examples.md#https-through-tailscale-serve).
 
 <img width="360" alt="Gripi on a phone, showing a conversation in the Brief view" src="docs/images/gripi-mobile-screenshot.png" />
 
