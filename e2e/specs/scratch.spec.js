@@ -140,6 +140,19 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   await expect(message(scratch(page), "user", question)).toBeVisible();
 });
 
+test("a scratch session's first message counts when the page restores it from the gateway after missed events", async ({ page }) => {
+  const question = `Scratch question ${Date.now()}`;
+  await openScratch(page);
+  const frame = scratch(page);
+  await page.route(/\/events(?:\?|$)/, (route) => route.fulfill({ json: { events: [], last_seq: 0, missed: true } }));
+  await sendPrompt(frame, question);
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  await expect(frame.locator("[data-scratch-name]")).toHaveText(question);
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeHidden();
+  await expect(frame.getByRole("button", { name: "continue in project…" })).toBeVisible();
+  await page.unroute(/\/events(?:\?|$)/);
+});
+
 test("an incognito scratch session is never listed or stored, and a new scratch session ends it", async ({ page }) => {
   const question = `Incognito question ${Date.now()}`;
   await openScratch(page);

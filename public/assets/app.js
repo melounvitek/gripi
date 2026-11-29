@@ -1947,6 +1947,8 @@ async function refreshSessionInBackground(controller, generation) {
   if (!liveAgentRunning) voiceCallController.replyFinishedOnPage();
   resetEventCursor();
   updateSessionHeaderName(payload.title);
+  // The refresh skipped the events of the messages that Pi took, which the conversation shows instead.
+  if (document.querySelector('#conversation-scroll article[data-role="user"]:not([data-optimistic])')) scratchController.userMessageShown();
   refreshSessionStatus(generation).catch(() => {});
   if (!restorePreservedConversationScroll(scrollSnapshot)) conversationController.scrollToBottom("auto", { force: true });
   conversationController.updateJumpControls();
