@@ -158,13 +158,13 @@ func (updater *Updater) Status(ctx context.Context) Status {
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // DesktopAppOutdated reports whether origin/master changed the desktop app's files since commit, the one that the
-// app was built from. It uses origin/master as Status last fetched it, and a commit that the checkout doesn't have
-// counts as up to date.
+// app was built from, leaving out what only commit's own branch changed. It uses origin/master as Status last
+// fetched it, and a commit that the checkout doesn't have counts as up to date.
 func (updater *Updater) DesktopAppOutdated(ctx context.Context, commit string) bool {
 	if !commitPattern.MatchString(commit) {
 		return false
 	}
-	diff := updater.git(ctx, gitStepTimeout, "diff", "--quiet", commit, "origin/master", "--", "electron", ":(exclude)electron/*.test.js", "package.json", "package-lock.json")
+	diff := updater.git(ctx, gitStepTimeout, "diff", "--quiet", commit+"...origin/master", "--", "electron", ":(exclude)electron/*.test.js", "package.json", "package-lock.json")
 	return diff.exitStatus == 1
 }
 

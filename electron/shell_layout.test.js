@@ -114,9 +114,9 @@ test("desktop gateway webviews tell the page the commit that the app was built f
   const preload = read("electron/gateway_preload.js");
   const scripts = JSON.parse(read("package.json")).scripts;
 
-  for (const script of [scripts["dist:linux"], scripts["dist:mac"]]) {
-    assert.match(script, /^electron-builder --(linux|mac) -c\.extraMetadata\.gripiCommit=\$\(git rev-parse HEAD\)$/);
-  }
+  assert.equal(scripts.dist, "electron-builder -c.extraMetadata.gripiCommit=$(git rev-parse HEAD)");
+  assert.equal(scripts["dist:linux"], "npm run dist -- --linux");
+  assert.equal(scripts["dist:mac"], "npm run dist -- --mac");
   assert.match(main, /app\.isPackaged && require\("\.\.\/package\.json"\)\.gripiCommit/);
   assert.match(main, /ipcMain\.handle\("gateway-app:commit", \(\) => APP_COMMIT\)/);
   assert.match(preload, /appCommit: \(\) => ipcRenderer\.invoke\("gateway-app:commit"\)/);

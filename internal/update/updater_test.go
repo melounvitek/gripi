@@ -54,6 +54,12 @@ func TestDesktopAppIsOutdatedWhenOriginMasterChangedItsFiles(t *testing.T) {
 	tests := upstreamCommit(t, fixture, "electron/main.test.js", "test\n", "Test the app")
 	gateway := upstreamCommit(t, fixture, "app.txt", "gateway\n", "Change the gateway")
 	gitRun(t, fixture.checkout, "fetch", "origin")
+	gitRun(t, fixture.checkout, "config", "user.email", "gateway@example.test")
+	gitRun(t, fixture.checkout, "config", "user.name", "Gateway Test")
+	gitRun(t, fixture.checkout, "switch", "--quiet", "-c", "feature", "origin/master")
+	os.WriteFile(filepath.Join(fixture.checkout, "electron", "main.js"), []byte("feature\n"), 0644)
+	gitRun(t, fixture.checkout, "commit", "--quiet", "-am", "Change the app on a branch")
+	branch := gitOutput(t, fixture.checkout, "rev-parse", "HEAD")
 	updater := NewUpdater(fixture.checkout)
 
 	for commit, expected := range map[string]bool{
@@ -61,6 +67,7 @@ func TestDesktopAppIsOutdatedWhenOriginMasterChangedItsFiles(t *testing.T) {
 		app:     false,
 		tests:   false,
 		gateway: false,
+		branch:  false,
 		// A commit that the checkout hasn't fetched may be newer than origin/master.
 		strings.Repeat("a", 40): false,
 		"--output=/tmp/gripi":   false,

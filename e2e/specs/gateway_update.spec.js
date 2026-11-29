@@ -131,6 +131,7 @@ test("says when the desktop app is out of date and copies the command that updat
   await page.goto("/");
   const notice = page.locator("[data-desktop-app-update]");
 
+  await expect(notice).toBeVisible();
   await expect(notice).toContainText("The desktop app is out of date.");
   expect(asked).toContain(desktopAppCommit);
   await notice.getByRole("button", { name: "Copy update command" }).click();
@@ -148,7 +149,7 @@ test("says that a desktop app from before it reported its commit is out of date"
   const asked = await mockDesktopAppUpdate(page, false);
   await page.goto("/");
 
-  await expect(page.locator("[data-desktop-app-update]")).toContainText("The desktop app is out of date.");
+  await expect(page.getByText("The desktop app is out of date.")).toBeVisible();
   expect(asked).toEqual([]);
 });
 

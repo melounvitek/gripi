@@ -25,7 +25,7 @@ export class GatewayUpdateController {
       const copy = event.target.closest("[data-gateway-update-failure-copy]");
       if (copy) this.copyFailure(copy);
       const copyCommand = event.target.closest("[data-desktop-app-update-copy]");
-      if (copyCommand) this.copyDesktopAppUpdateCommand(copyCommand);
+      if (copyCommand) this.copy(copyCommand, DESKTOP_APP_UPDATE_COMMAND, "Copy update command");
     });
     // The open overlay makes the page inert, but shortcuts bound to the document would still act.
     // No preventDefault: browser shortcuts such as reload must keep working.
@@ -132,12 +132,6 @@ export class GatewayUpdateController {
     this.apply();
   }
 
-  async copyDesktopAppUpdateCommand(button) {
-    const copied = await this.callbacks.copyText(DESKTOP_APP_UPDATE_COMMAND).catch(() => false);
-    button.textContent = copied ? "Copied" : "Copy failed";
-    setTimeout(() => { button.textContent = "Copy update command"; }, 1200);
-  }
-
   async start() {
     const target = this.state?.targetSha || "the latest version";
     if (!this.window.confirm(`Update Gripi to ${target}? Gripi will wait for active Pi work before updating and restarting.`)) return;
@@ -157,11 +151,15 @@ export class GatewayUpdateController {
     }
   }
 
-  async copyFailure(button) {
+  copyFailure(button) {
     const { targetSha, message, failure } = this.state;
-    const copied = await this.callbacks.copyText([`Update to ${targetSha} failed`, message, failedStep(failure), failure.output].join("\n")).catch(() => false);
+    this.copy(button, [`Update to ${targetSha} failed`, message, failedStep(failure), failure.output].join("\n"), "Copy details");
+  }
+
+  async copy(button, text, label) {
+    const copied = await this.callbacks.copyText(text).catch(() => false);
     button.textContent = copied ? "Copied" : "Copy failed";
-    setTimeout(() => { button.textContent = "Copy details"; }, 1200);
+    setTimeout(() => { button.textContent = label; }, 1200);
   }
 
   resume() {
