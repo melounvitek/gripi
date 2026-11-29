@@ -623,13 +623,13 @@ func (fixture *environmentFixture) piStarts(t *testing.T) []piStart {
 	return starts
 }
 
-// A scratch session lives only in its Pi, so changed variables don't start it again, which would lose it.
-func TestChangedVariablesKeepAScratchSessionsPi(t *testing.T) {
+// An incognito scratch session lives only in its Pi, so changed variables don't start it again, which would lose it.
+func TestChangedVariablesKeepAnIncognitoScratchSessionsPi(t *testing.T) {
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
 	fixture := newEnvironmentFixture(t, false)
 	fixture.save(t, "", "ENVTEST_TOKEN", "first")
-	created := fixture.post("/scratch/new", nil, "")
+	created := fixture.post("/scratch/open", url.Values{"incognito": {"1"}}, "")
 	var payload struct {
 		Session string `json:"session"`
 	}

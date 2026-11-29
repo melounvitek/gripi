@@ -1,6 +1,6 @@
-// The scratch overlay shows the page of the user's scratch session, a Pi session that Gripi keeps nothing of, in a
-// frame over the page, which stays as it is. On that page, the controller passes on to the overlay what the page's
-// buttons, keys and links to sessions ask for.
+// The scratch overlay shows the page of the user's scratch session, saved or incognito, in a frame over the page, which
+// stays as it is. On that page, the controller passes on to the overlay what the page's buttons, keys and links to
+// sessions ask for.
 export class ScratchController {
   // continueInProject opens, over the overlay, the picker of the folder that the session, by its key, continues in.
   constructor(documentObject, windowObject, focusConversation, openSessionLink, continueInProject) {
@@ -14,6 +14,8 @@ export class ScratchController {
     this.frame = null;
     this.returnFocus = null;
     this.working = false;
+    // The first line of the message that starts the page's session, which names it.
+    this.firstLine = "";
   }
 
   initialize() {
@@ -39,8 +41,8 @@ export class ScratchController {
     this.window.addEventListener("message", (event) => {
       if (event.origin !== this.window.location.origin || event.source !== this.frame.contentWindow) return;
       if (event.data === "gripi:scratch-hide") this.hide();
-      if (event.data === "gripi:scratch-discarded") this.discarded();
       if (event.data === "gripi:scratch-new-session") this.requestNewSession();
+      if (event.data?.scratchOpen) this.startOver(event.data.scratchOpen).catch(() => this.hide());
       // The frame's page, rather than its src, names the session, which may have started over in it.
       if (event.data === "gripi:scratch-continue") this.continueInProject(new URL(this.frame.contentWindow.location.href).searchParams.get("session"));
       if (event.data === "gripi:scratch-working") this.markWorking(true);
@@ -75,14 +77,14 @@ export class ScratchController {
     await this.load();
   }
 
-  // The gateway answers with the scratch session there is, or starts one, such as after the last one's Pi ended.
-  async load() {
+  // The gateway answers with the session that the window showed last, or starts a new one, such as after the last one's
+  // Pi ended. params ask for another: a new one, a new incognito one, or a saved one.
+  async load(params = {}) {
     // The overlay says that the session starts, unless it shows one already.
     if ((this.frame.getAttribute("src") || "about:blank") === "about:blank") this.overlay.classList.add("is-loading");
-    const response = await this.window.fetch("/scratch/new", { method: "POST", headers: { Accept: "application/json" } });
+    const response = await this.window.fetch("/scratch/open", { method: "POST", headers: { Accept: "application/json" }, body: new URLSearchParams(params) });
     if (!response.ok) throw new Error(`Scratch session failed with HTTP ${response.status}`);
     const { redirect } = await response.json();
-    this.markExists(true);
     if (this.frame.getAttribute("src") === redirect) {
       this.focusFrame();
       return;
@@ -102,25 +104,19 @@ export class ScratchController {
     this.returnFocus = null;
   }
 
-  // The frame leaves the session before it ends, so that its page doesn't say that it has ended.
-  async startOver() {
+  // The frame leaves the session first, as an incognito one ends, so that its page doesn't say that it has ended.
+  async startOver(params = { new: "1" }) {
     this.frame.src = "about:blank";
     this.clearActivity();
     this.overlay.classList.add("is-loading");
-    await this.window.fetch("/scratch/discard", { method: "POST", headers: { Accept: "application/json" } });
-    this.markExists(false);
-    await this.load();
+    await this.load(params);
   }
 
-  discarded() {
+  // The session continued in a project, which the page opens.
+  continued() {
     this.frame.src = "about:blank";
-    this.markExists(false);
+    this.clearActivity();
     this.hide();
-  }
-
-  markExists(exists) {
-    for (const button of this.document.querySelectorAll("[data-scratch-toggle]")) button.classList.toggle("is-active", exists);
-    if (!exists) this.clearActivity();
   }
 
   // The button shows that Pi works, and then that it finished while the overlay was hidden, until the overlay shows.
@@ -147,26 +143,44 @@ export class ScratchController {
   initializePage() {
     this.document.addEventListener("click", (event) => {
       if (event.target.closest("[data-scratch-hide]")) this.tellOverlay("gripi:scratch-hide");
-      if (event.target.closest("[data-scratch-discard]")) this.discard().catch(() => {});
-      if (event.target.closest("[data-scratch-restart]")) this.restart().catch(() => {});
+      if (event.target.closest("[data-scratch-new]")) this.tellOverlay("gripi:scratch-new-session");
       if (event.target.closest("[data-scratch-continue]")) this.tellOverlay("gripi:scratch-continue");
+      const recent = event.target.closest("[data-scratch-open]");
+      if (recent) this.openRecent(recent);
+      const incognito = event.target.closest("[data-scratch-incognito-toggle]");
+      if (incognito) this.tellOverlay({ scratchOpen: incognito.getAttribute("aria-pressed") === "true" ? { new: "1" } : { incognito: "1" } });
     });
+    this.document.addEventListener("submit", (event) => {
+      if (event.target.matches(".prompt-form")) this.firstLine = event.target.elements.message.value.trim().split("\n")[0];
+    }, true);
     this.window.addEventListener("message", (event) => {
       if (event.origin !== this.window.location.origin || event.source !== this.window.parent) return;
       if (event.data === "gripi:scratch-focus") this.focusConversation();
     });
   }
 
-  async discard() {
-    const response = await this.window.fetch("/scratch/discard", { method: "POST", headers: { Accept: "application/json" } });
-    if (response.ok) this.tellOverlay("gripi:scratch-discarded");
+  openRecent(row) {
+    this.tellOverlay({ scratchOpen: { session: row.dataset.scratchOpen } });
   }
 
-  async restart() {
-    const response = await this.window.fetch("/scratch/new", { method: "POST", headers: { Accept: "application/json" } });
-    if (!response.ok) return;
-    const { redirect } = await response.json();
-    this.window.location.replace(redirect);
+  // With the composer empty, the arrow keys move the cursor in the list of recent scratch sessions, and Enter opens the
+  // one it is on, as in the composer's list of slash commands.
+  handleComposerKey(event) {
+    const list = this.page && this.document.querySelector("[data-scratch-recent]");
+    if (!list || event.target.value !== "" || event.altKey || event.ctrlKey || event.metaKey) return false;
+    const rows = [...list.querySelectorAll("[data-scratch-open]")];
+    const current = rows.findIndex((row) => row.getAttribute("aria-selected") === "true");
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const next = rows[event.key === "ArrowDown" ? Math.min(current + 1, rows.length - 1) : Math.max(current - 1, 0)];
+      for (const row of rows) row.setAttribute("aria-selected", String(row === next));
+      next.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" && !event.shiftKey && current >= 0) {
+      this.openRecent(rows[current]);
+    } else {
+      return false;
+    }
+    event.preventDefault();
+    return true;
   }
 
   // While the overlay shows, the page around it keeps its palette and session search closed, and its page has none.
@@ -190,11 +204,16 @@ export class ScratchController {
     return true;
   }
 
-  // The page tells the overlay when Pi starts and stops working.
+  // The page tells the overlay when Pi starts and stops working. Once Pi works, the session is no longer empty, and its
+  // first message names it, as Pi does once it saves it.
   reportWorking(working) {
     if (!this.page || working === this.working) return;
     this.working = working;
     this.tellOverlay(working ? "gripi:scratch-working" : "gripi:scratch-idle");
+    if (!working || !this.document.body.classList.contains("scratch-fresh")) return;
+    this.document.body.classList.remove("scratch-fresh");
+    const name = this.document.querySelector("[data-scratch-name]");
+    if (name && !name.textContent) name.textContent = this.firstLine;
   }
 
   // The session ended, such as with its Pi or in another tab.

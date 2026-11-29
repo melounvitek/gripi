@@ -28,15 +28,207 @@ type scratchPayload struct {
 	Redirect string `json:"redirect"`
 }
 
-func startScratch(t *testing.T, handler http.Handler) scratchPayload {
+// openScratch asks for the scratch window's session: with no fields the one it showed last, with new a new saved one,
+// with incognito a new incognito one, and with session a saved one.
+func openScratch(t *testing.T, handler http.Handler, fields map[string]string) scratchPayload {
 	t.Helper()
-	response := serveAction(handler, formActionRequest("/scratch/new", nil, true))
+	response := serveAction(handler, formActionRequest("/scratch/open", fields, true))
 	var payload scratchPayload
 	decodeActionJSON(t, response, &payload)
 	if response.Code != http.StatusOK || payload.Session == "" {
-		t.Fatalf("start scratch = %d %s", response.Code, response.Body.String())
+		t.Fatalf("open scratch %v = %d %s", fields, response.Code, response.Body.String())
 	}
 	return payload
+}
+
+// waitForSessionFile waits until Pi saved its reply in the session at path.
+func waitForSessionFile(t *testing.T, path string) {
+	t.Helper()
+	for deadline := time.Now().Add(4 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if contents, err := os.ReadFile(path); err == nil && bytes.Contains(contents, []byte(`"role":"assistant"`)) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Pi didn't save its reply in %s", path)
+		}
+	}
+}
+
+func startIncognito(t *testing.T, handler http.Handler) scratchPayload {
+	t.Helper()
+	return openScratch(t, handler, map[string]string{"incognito": "1"})
+}
+
+func scratchPage(session string) string {
+	return "/?" + url.Values{"scratch": {"1"}, "session": {session}, "session_only": {"1"}}.Encode()
+}
+
+// A scratch session is saved by default, in the scratch folder, and only the scratch window lists it.
+func TestScratchSessionsAreSavedAndListedOnlyInTheScratchWindow(t *testing.T) {
+	cfg, alpha, _, _ := fakePiConfig(t)
+	handler := startGateway(t, cfg)
+	first := openScratch(t, handler, nil)
+	if first.Redirect != scratchPage(first.Session) {
+		t.Fatalf("redirect = %s", first.Redirect)
+	}
+	if again := openScratch(t, handler, nil); again.Session != first.Session {
+		t.Fatalf("the window opened %s, then %s", first.Session, again.Session)
+	}
+	// A new session is the empty one there is.
+	if fresh := openScratch(t, handler, map[string]string{"new": "1"}); fresh.Session != first.Session {
+		t.Fatalf("a new scratch session started beside the empty one: %s, then %s", first.Session, fresh.Session)
+	}
+	if page := serveAction(handler, getActionRequest(first.Redirect)).Body.String(); !strings.Contains(page, "/events?session="+url.QueryEscape(first.Session)) || !strings.Contains(page, "scratch-fresh") {
+		t.Fatalf("the empty scratch session's page = %s", page)
+	}
+	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": first.Session, "message": "Remember scratchpad"}, true)); prompt.Code != http.StatusOK {
+		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
+	}
+	waitForFakePiSettled(t, handler, first.Session, 0)
+	contents, err := os.ReadFile(first.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var header struct {
+		CWD string `json:"cwd"`
+	}
+	if err := json.Unmarshal(bytes.SplitN(contents, []byte("\n"), 2)[0], &header); err != nil || header.CWD != cfg.ScratchRoot {
+		t.Fatalf("the scratch session's file = %s", contents)
+	}
+	if again := openScratch(t, handler, nil); again.Session != first.Session {
+		t.Fatalf("the window opened %s after %s", again.Session, first.Session)
+	}
+
+	second := openScratch(t, handler, map[string]string{"new": "1"})
+	if second.Session == first.Session {
+		t.Fatal("a new scratch session opened the used one")
+	}
+	page := serveAction(handler, getActionRequest(second.Redirect)).Body.String()
+	if !strings.Contains(page, `data-scratch-open="`+html.EscapeString(first.Session)+`"`) || !strings.Contains(page, "Remember scratchpad") {
+		t.Fatalf("the new scratch session's page doesn't list the earlier one: %s", page)
+	}
+	for _, target := range []string{"/sidebar", "/sessions/palette", "/?session=" + url.QueryEscape(alpha), "/?session=" + url.QueryEscape(first.Session)} {
+		if body := serveAction(handler, getActionRequest(target)).Body.String(); strings.Contains(body, url.QueryEscape(first.Session)) || strings.Contains(body, first.Session) || strings.Contains(body, cfg.ScratchRoot) {
+			t.Fatalf("%s shows the scratch session or its folder: %s", target, body)
+		}
+	}
+	if sessions := serveAction(localHandler(t, handler), getActionRequest("/sessions")).Body.String(); !strings.Contains(sessions, first.Session) {
+		t.Fatalf("gripi list doesn't show the saved scratch session: %s", sessions)
+	}
+
+	// The session opened from the list is the one that the window shows next.
+	if opened := openScratch(t, handler, map[string]string{"session": first.Session}); opened.Session != first.Session {
+		t.Fatalf("opened %s, want %s", opened.Session, first.Session)
+	}
+	if again := openScratch(t, handler, nil); again.Session != first.Session {
+		t.Fatalf("the window opened %s after %s", again.Session, first.Session)
+	}
+	if page := serveAction(handler, getActionRequest(first.Redirect)).Body.String(); !strings.Contains(page, "Remember scratchpad") || strings.Contains(page, "scratch-fresh") {
+		t.Fatalf("the saved scratch session's page = %s", page)
+	}
+	// The empty new one stays, for the next new one.
+	if fresh := openScratch(t, handler, map[string]string{"new": "1"}); fresh.Session != second.Session {
+		t.Fatalf("a new scratch session started beside the empty one: %s, then %s", second.Session, fresh.Session)
+	}
+	if response := serveAction(handler, formActionRequest("/scratch/open", map[string]string{"session": alpha}, true)); response.Code != http.StatusNotFound {
+		t.Fatalf("open another session in the scratch window = %d %s", response.Code, response.Body.String())
+	}
+	if page := serveAction(handler, getActionRequest(scratchPage(alpha))).Body.String(); !strings.Contains(page, "data-scratch-gone>") {
+		t.Fatalf("the scratch window shows another session: %s", page)
+	}
+
+	response := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": first.Session, "message": "/name Renamed"}, true))
+	var result struct {
+		Message string `json:"message"`
+	}
+	decodeActionJSON(t, response, &result)
+	if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a scratch session") {
+		t.Fatalf("/name in a saved scratch session = %d %+v", response.Code, result)
+	}
+}
+
+// Each workspace has saved scratch sessions of its own, in a folder of its own.
+func TestSavedScratchSessionsBelongToTheirWorkspace(t *testing.T) {
+	cfg, _, _, _ := fakePiConfig(t)
+	root := filepath.Dir(cfg.ReadStatePath)
+	cfg.MultiUserMode = true
+	cfg.WorkspaceSecretPath, cfg.WorkspaceAccessPath, cfg.WorkspaceOwnershipPath = filepath.Join(root, "secret"), filepath.Join(root, "workspace-access.json"), filepath.Join(root, "owners.json")
+	handler := startGateway(t, cfg)
+	workspaces := access.NewWorkspaceStore(cfg.WorkspaceAccessPath)
+	as := func(workspace string, request *http.Request) *httptest.ResponseRecorder {
+		request.Header.Set("Cookie", "gripi_workspace="+workspace)
+		return serveAction(handler, request)
+	}
+	scratch := make(map[string]scratchPayload)
+	for _, workspace := range []string{"workspace-a", "workspace-b"} {
+		if err := workspaces.ApproveWorkspace(workspace); err != nil {
+			t.Fatal(err)
+		}
+		response := as(workspace, formActionRequest("/scratch/open", nil, true))
+		var payload scratchPayload
+		decodeActionJSON(t, response, &payload)
+		if payload.Session == "" {
+			t.Fatalf("%s got no scratch session: %d %s", workspace, response.Code, response.Body.String())
+		}
+		scratch[workspace] = payload
+		if prompt := as(workspace, formActionRequest("/prompt", map[string]string{"session": payload.Session, "message": "Note of " + workspace}, true)); prompt.Code != http.StatusOK {
+			t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
+		}
+	}
+	a, b := scratch["workspace-a"].Session, scratch["workspace-b"].Session
+	waitForSessionFile(t, a)
+	waitForSessionFile(t, b)
+	cwd := func(path string) string {
+		contents, _ := os.ReadFile(path)
+		var header struct {
+			CWD string `json:"cwd"`
+		}
+		_ = json.Unmarshal(bytes.SplitN(contents, []byte("\n"), 2)[0], &header)
+		return header.CWD
+	}
+	if cwd(a) == cwd(b) || filepath.Dir(cwd(a)) != cfg.ScratchRoot || strings.Contains(cwd(a), "workspace-a") {
+		t.Fatalf("scratch folders: %s and %s", cwd(a), cwd(b))
+	}
+
+	fresh := as("workspace-b", formActionRequest("/scratch/open", map[string]string{"new": "1"}, true))
+	var next scratchPayload
+	decodeActionJSON(t, fresh, &next)
+	if page := as("workspace-b", getActionRequest(next.Redirect)).Body.String(); strings.Contains(page, "Note of workspace-a") || !strings.Contains(page, "Note of workspace-b") {
+		t.Fatalf("workspace-b's scratch window lists %s", page)
+	}
+	if page := as("workspace-b", getActionRequest(scratchPage(a))).Body.String(); strings.Contains(page, "Note of workspace-a") || !strings.Contains(page, "data-scratch-gone>") {
+		t.Fatalf("workspace-b sees workspace-a's scratch session: %s", page)
+	}
+	if response := as("workspace-b", formActionRequest("/scratch/open", map[string]string{"session": a}, true)); response.Code != http.StatusNotFound {
+		t.Fatalf("workspace-b opened workspace-a's scratch session: %d %s", response.Code, response.Body.String())
+	}
+}
+
+// A saved scratch session continues in a folder as Pi's fork of it there, and leaves the scratch sessions.
+func TestASavedScratchSessionContinuesInAFolder(t *testing.T) {
+	cfg, _, _, project := fakePiConfig(t)
+	handler := startGateway(t, cfg)
+	scratch := openScratch(t, handler, nil)
+	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Remember scratchpad"}, true)); prompt.Code != http.StatusOK {
+		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
+	}
+	waitForFakePiSettled(t, handler, scratch.Session, 0)
+
+	response := serveAction(handler, formActionRequest("/scratch/continue", map[string]string{"cwd": project, "fork_from": scratch.Session}, true))
+	var continued scratchPayload
+	decodeActionJSON(t, response, &continued)
+	if response.Code != http.StatusOK || continued.Session == "" || continued.Session == scratch.Session {
+		t.Fatalf("continue = %d %s", response.Code, response.Body.String())
+	}
+	if sidebar := serveAction(handler, getActionRequest("/sidebar")).Body.String(); !strings.Contains(sidebar, `data-session-path="`+continued.Session+`"`) {
+		t.Fatalf("the sidebar doesn't list the continued session: %s", sidebar)
+	}
+	if _, err := os.Stat(scratch.Session); !os.IsNotExist(err) {
+		t.Fatalf("the scratch session stayed: %v", err)
+	}
+	if next := openScratch(t, handler, nil); next.Session == scratch.Session {
+		t.Fatal("the window opened the scratch session that continued in a folder")
+	}
 }
 
 // Files that the gateway or Pi wrote, by path, with their modification times. The gateway's Pi extension, which it
@@ -57,7 +249,7 @@ func writtenFiles(t *testing.T, roots ...string) map[string]time.Time {
 	return files
 }
 
-func TestScratchSessionIsNeverListedOrSaved(t *testing.T) {
+func TestIncognitoScratchSessionIsNeverListedOrSaved(t *testing.T) {
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
 	cfg, alpha, _, _ := fakePiConfig(t)
@@ -68,12 +260,11 @@ func TestScratchSessionIsNeverListedOrSaved(t *testing.T) {
 	serveAction(handler, getActionRequest("/?session="+url.QueryEscape(alpha)))
 	before := writtenFiles(t, stateRoot, cfg.Home)
 
-	scratch := startScratch(t, handler)
-	if again := startScratch(t, handler); again.Session != scratch.Session {
-		t.Fatalf("a second scratch session started: %s, then %s", scratch.Session, again.Session)
+	scratch := startIncognito(t, handler)
+	if again := openScratch(t, handler, nil); again.Session != scratch.Session {
+		t.Fatalf("the window opened %s, then %s", scratch.Session, again.Session)
 	}
-	page := "/?" + url.Values{"scratch": {"1"}, "session": {scratch.Session}, "session_only": {"1"}}.Encode()
-	if scratch.Redirect != page {
+	if scratch.Redirect != scratchPage(scratch.Session) {
 		t.Fatalf("redirect = %s", scratch.Redirect)
 	}
 	shown := "/events?session=" + url.QueryEscape(scratch.Session)
@@ -115,28 +306,28 @@ func TestScratchSessionIsNeverListedOrSaved(t *testing.T) {
 		t.Fatalf("scratch folders hold %v, want only the gateway's lock", folders)
 	}
 
-	discarded := serveAction(handler, formActionRequest("/scratch/discard", nil, true))
-	if discarded.Code != http.StatusOK {
-		t.Fatalf("discard = %d %s", discarded.Code, discarded.Body.String())
+	// A new session ends the incognito one.
+	if next := openScratch(t, handler, map[string]string{"new": "1"}); next.Session == scratch.Session {
+		t.Fatal("a new scratch session opened the incognito one")
 	}
 	sessions, _ := filepath.Glob(filepath.Join(temporary, "gripi-scratch-*", "gateway-*", "session-*"))
 	if len(sessions) != 0 {
-		t.Fatalf("discard kept %v", sessions)
+		t.Fatalf("the ended incognito session kept %v", sessions)
 	}
 	// The overlay's page of a scratch session that ended says so, and shows no other session in its place.
 	ended := serveAction(handler, getActionRequest(scratch.Redirect))
 	if body := ended.Body.String(); !strings.Contains(body, "data-scratch-gone>") || strings.Contains(body, url.QueryEscape(alpha)) || !strings.Contains(ended.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") {
-		t.Fatalf("the page of a discarded scratch session = %s", body)
+		t.Fatalf("the page of an ended incognito session = %s", body)
 	}
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Again"}, true)); prompt.Code != http.StatusNotFound {
-		t.Fatalf("prompt to a discarded scratch session = %d %s", prompt.Code, prompt.Body.String())
+		t.Fatalf("prompt to an ended incognito session = %d %s", prompt.Code, prompt.Body.String())
 	}
-	if next := startScratch(t, handler); next.Session == scratch.Session {
-		t.Fatal("a new scratch session reused the discarded one's key")
+	if next := startIncognito(t, handler); next.Session == scratch.Session {
+		t.Fatal("a new incognito session reused the ended one's key")
 	}
 }
 
-func TestScratchSessionsBelongToTheirWorkspace(t *testing.T) {
+func TestIncognitoScratchSessionsBelongToTheirWorkspace(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	cfg, _, _, _ := fakePiConfig(t)
 	root := filepath.Dir(cfg.ReadStatePath)
@@ -149,7 +340,7 @@ func TestScratchSessionsBelongToTheirWorkspace(t *testing.T) {
 		if err := workspaces.ApproveWorkspace(workspace); err != nil {
 			t.Fatal(err)
 		}
-		request := formActionRequest("/scratch/new", nil, true)
+		request := formActionRequest("/scratch/open", map[string]string{"incognito": "1"}, true)
 		request.Header.Set("Cookie", "gripi_workspace="+workspace)
 		response := serveAction(handler, request)
 		var payload scratchPayload
@@ -187,14 +378,10 @@ func TestScratchSessionsBelongToTheirWorkspace(t *testing.T) {
 		t.Fatalf("choose a model = %d %s", response.Code, response.Body.String())
 	}
 	var next scratchPayload
-	for _, path := range []string{"/scratch/discard", "/scratch/new"} {
-		request := formActionRequest(path, nil, true)
-		request.Header.Set("Cookie", "gripi_workspace=workspace-b")
-		response := serveAction(handler, request)
-		if response.Code != http.StatusOK {
-			t.Fatalf("%s = %d %s", path, response.Code, response.Body.String())
-		}
-		_ = json.Unmarshal(response.Body.Bytes(), &next)
+	request = formActionRequest("/scratch/open", map[string]string{"incognito": "1"}, true)
+	request.Header.Set("Cookie", "gripi_workspace=workspace-b")
+	if response := serveAction(handler, request); response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &next) != nil {
+		t.Fatalf("a new incognito session = %d %s", response.Code, response.Body.String())
 	}
 	if model := scratchModel(t, handler, "workspace-b", next.Session); model != "e2e/fixture-model medium" {
 		t.Fatalf("another workspace's scratch session runs %s", model)
@@ -202,11 +389,11 @@ func TestScratchSessionsBelongToTheirWorkspace(t *testing.T) {
 }
 
 // Pi keeps a scratch session only in memory, so it is gone once its Pi ends, such as after a crash.
-func TestAScratchSessionEndsWithItsPi(t *testing.T) {
+func TestAnIncognitoScratchSessionEndsWithItsPi(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	cfg, _, _, _ := fakePiConfig(t)
 	handler := startGateway(t, cfg)
-	scratch := startScratch(t, handler)
+	scratch := startIncognito(t, handler)
 	contents, err := os.ReadFile(filepath.Join(filepath.Dir(cfg.ReadStatePath), "fake-pi.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +424,7 @@ func TestAScratchSessionEndsWithItsPi(t *testing.T) {
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Hello"}, true)); prompt.Code == http.StatusOK {
 		t.Fatalf("a prompt started the ended scratch session again: %s", prompt.Body.String())
 	}
-	if next := startScratch(t, handler); next.Session == scratch.Session {
+	if next := openScratch(t, handler, nil); next.Session == scratch.Session {
 		t.Fatal("the ended scratch session was opened again")
 	}
 	if saved, _ := filepath.Glob(filepath.Join(cfg.SessionsRoot, "*", "*.jsonl")); len(saved) != 0 {
@@ -246,11 +433,11 @@ func TestAScratchSessionEndsWithItsPi(t *testing.T) {
 }
 
 // What needs a saved session, or keeps something about it, isn't offered for a scratch session.
-func TestScratchSessionRefusesWhatNeedsASavedSession(t *testing.T) {
+func TestIncognitoScratchSessionRefusesWhatNeedsASavedSession(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	cfg, _, _, _ := fakePiConfig(t)
 	handler := startGateway(t, cfg)
-	scratch := startScratch(t, handler)
+	scratch := startIncognito(t, handler)
 	session := url.QueryEscape(scratch.Session)
 
 	for _, target := range []string{"/sessions/fork_messages?session=" + session, "/sessions/tree_entries?session=" + session, "/sessions/tags?session=" + session} {
@@ -290,11 +477,11 @@ func TestScratchSessionRefusesWhatNeedsASavedSession(t *testing.T) {
 }
 
 // Pi keeps a scratch session only in memory, so a page shows its conversation from Pi.
-func TestScratchSessionShowsItsConversationAfterAReload(t *testing.T) {
+func TestIncognitoScratchSessionShowsItsConversationAfterAReload(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	cfg, _, _, _ := fakePiConfig(t)
 	handler := startGateway(t, cfg)
-	scratch := startScratch(t, handler)
+	scratch := startIncognito(t, handler)
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Remember scratchpad"}, true)); prompt.Code != http.StatusOK {
 		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
 	}
@@ -315,12 +502,12 @@ func TestScratchSessionShowsItsConversationAfterAReload(t *testing.T) {
 }
 
 // A scratch session continues in a folder as Pi's fork of it there, a saved session, and the scratch session ends.
-func TestAScratchSessionContinuesInAFolder(t *testing.T) {
+func TestAnIncognitoScratchSessionContinuesInAFolder(t *testing.T) {
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
 	cfg, _, _, project := fakePiConfig(t)
 	handler := startGateway(t, cfg)
-	scratch := startScratch(t, handler)
+	scratch := startIncognito(t, handler)
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Remember scratchpad"}, true)); prompt.Code != http.StatusOK {
 		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
 	}
@@ -375,7 +562,7 @@ func TestAScratchSessionContinuesOnlyWhilePiWaits(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	cfg, _, _, project := fakePiConfig(t)
 	handler := startGateway(t, cfg)
-	scratch := startScratch(t, handler)
+	scratch := startIncognito(t, handler)
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Start the abort scenario"}, true)); prompt.Code != http.StatusOK {
 		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
 	}
@@ -384,7 +571,7 @@ func TestAScratchSessionContinuesOnlyWhilePiWaits(t *testing.T) {
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Session is busy") {
 		t.Fatalf("continue while Pi works = %d %s", response.Code, response.Body.String())
 	}
-	if again := startScratch(t, handler); again.Session != scratch.Session {
+	if again := openScratch(t, handler, nil); again.Session != scratch.Session {
 		t.Fatalf("the scratch session ended: %s, then %s", scratch.Session, again.Session)
 	}
 	if saved, _ := filepath.Glob(filepath.Join(cfg.SessionsRoot, "*", "*.jsonl")); len(saved) != 0 {
@@ -393,12 +580,12 @@ func TestAScratchSessionContinuesOnlyWhilePiWaits(t *testing.T) {
 }
 
 // A scratch session's images stay in memory: in the prompt, in Pi, and on their way to the page.
-func TestScratchSessionImagesNeverReachDisk(t *testing.T) {
+func TestIncognitoScratchSessionImagesNeverReachDisk(t *testing.T) {
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
 	cfg, _, _, _ := fakePiConfig(t)
 	handler := startGateway(t, cfg)
-	scratch := startScratch(t, handler)
+	scratch := startIncognito(t, handler)
 	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 2<<20)...)
 
 	request := multipartRequest(t, "/prompt", map[string]string{"session": scratch.Session, "message": "Look"}, "images", "image.png", "image/png", png)
@@ -484,34 +671,27 @@ func TestAScratchSessionStartsOnTheModelLastChosenInOne(t *testing.T) {
 
 	// What is chosen in other sessions doesn't count.
 	choose(alpha)
-	first := startScratch(t, handler)
+	first := startIncognito(t, handler)
 	if model := scratchModel(t, handler, "", first.Session); model != "e2e/fixture-model medium" {
 		t.Fatalf("the first scratch session runs %s", model)
 	}
 	choose(first.Session)
-	discard := func() {
-		t.Helper()
-		if response := serveAction(handler, formActionRequest("/scratch/discard", nil, true)); response.Code != http.StatusOK {
-			t.Fatalf("discard = %d %s", response.Code, response.Body.String())
-		}
-	}
-	discard()
-	second := startScratch(t, handler)
+	// A saved scratch session starts on what was chosen in an incognito one, and the other way round.
+	second := openScratch(t, handler, map[string]string{"new": "1"})
 	if model := scratchModel(t, handler, "", second.Session); model != "e2e/contract-model high" {
 		t.Fatalf("the next scratch session runs %s", model)
 	}
 	if response := serveAction(handler, formActionRequest("/sessions/cycle_thinking", map[string]string{"session": second.Session}, true)); response.Code != http.StatusOK {
 		t.Fatalf("cycle thinking = %d %s", response.Code, response.Body.String())
 	}
-	discard()
-	if model := scratchModel(t, handler, "", startScratch(t, handler).Session); model != "e2e/contract-model off" {
+	if model := scratchModel(t, handler, "", startIncognito(t, handler).Session); model != "e2e/contract-model off" {
 		t.Fatalf("the scratch session after a cycled thinking level runs %s", model)
 	}
 
 	// The choice outlasts the gateway.
 	_ = handler.(interface{ Close(context.Context) error }).Close(context.Background())
 	handler = startGateway(t, cfg)
-	if model := scratchModel(t, handler, "", startScratch(t, handler).Session); model != "e2e/contract-model off" {
+	if model := scratchModel(t, handler, "", startIncognito(t, handler).Session); model != "e2e/contract-model off" {
 		t.Fatalf("the scratch session after a restart runs %s", model)
 	}
 }
@@ -527,9 +707,9 @@ func TestAScratchSessionStartsWithoutAModelThatPiCantChoose(t *testing.T) {
 				t.Fatal(err)
 			}
 			handler := startGateway(t, cfg)
-			scratch := startScratch(t, handler)
+			scratch := startIncognito(t, handler)
 			if test.model == "fatal-model" {
-				scratch = startScratch(t, handler)
+				scratch = openScratch(t, handler, nil)
 			}
 			if model := scratchModel(t, handler, "", scratch.Session); model != "e2e/fixture-model medium" {
 				t.Fatalf("the scratch session runs %s", model)

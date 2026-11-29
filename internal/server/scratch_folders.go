@@ -22,6 +22,21 @@ type scratchFolders struct {
 	temp string
 }
 
+// scratchRoot makes the folder of saved scratch sessions, and returns it as Pi records the folders in it, without links.
+func scratchRoot(path string) string {
+	if path == "" {
+		return ""
+	}
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		logInternalError("make the folder of saved scratch sessions", err)
+		return path
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
+}
+
 func scratchRootName() string { return fmt.Sprintf("gripi-scratch-%d", os.Getuid()) }
 
 func openScratchFolders(base string) (*scratchFolders, error) {

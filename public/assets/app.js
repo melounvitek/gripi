@@ -2740,7 +2740,7 @@ function bindPageLifetimeControls() {
 
 function bindSessionControls() {
   promptTextarea?.addEventListener("keydown", (event) => {
-    if (event.isComposing) return;
+    if (event.isComposing || scratchController.handleComposerKey(event)) return;
 
     if (promptTextarea.value.startsWith("/") && commandList?.classList.contains("is-visible")) {
       const commands = visibleCommands();
@@ -3536,8 +3536,8 @@ document.addEventListener("submit", async (event) => {
       return;
     }
     const payload = await response.json();
-    // The scratch session has ended, and goes on as the new session.
-    if (form.getAttribute("action") === "/scratch/continue") scratchController.discarded();
+    // The scratch session goes on as the new session.
+    if (form.getAttribute("action") === "/scratch/continue") scratchController.continued();
     closeModal(modal);
     await switchSession(payload.redirect || `/?session=${encodeURIComponent(payload.session)}`, { push: true, focus: true });
   } catch (_error) {

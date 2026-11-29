@@ -153,7 +153,7 @@ func (app *application) prompt(response http.ResponseWriter, request *http.Reque
 	if behavior != "follow_up" {
 		command = composer.SlashCommand(message)
 	}
-	if app.scratch.contains(path) && slices.Contains(scratchRefusedCommands, command.Name) {
+	if app.isScratch(path) && slices.Contains(scratchRefusedCommands, command.Name) {
 		command.Unavailable = "`/" + command.Name + "` isn’t available in a scratch session."
 	}
 	if command.Unavailable != "" {
@@ -644,7 +644,7 @@ func (app *application) cycleThinking(response http.ResponseWriter, request *htt
 		if err != nil {
 			return err
 		}
-		if level, err = models.CycleThinkingLevel(request.Context()); err != nil || level == "" || !app.scratch.contains(path) {
+		if level, err = models.CycleThinkingLevel(request.Context()); err != nil || level == "" || !app.isScratch(path) {
 			return err
 		}
 		// A scratch session's next one gets the level with the model.
@@ -1678,7 +1678,8 @@ func (app *application) startNewSession(request *http.Request, cwd, forkFrom, ag
 				return nil, errors.Join(err, rollback())
 			}
 		}
-		if app.gatewayState != nil {
+		// The scratch window, not the projects, holds saved scratch sessions.
+		if app.gatewayState != nil && !app.scratch.inRoot(cwd) {
 			projectRollback, err = app.gatewayState.RememberProject(cwd)
 			if err != nil {
 				return nil, errors.Join(err, rollback())

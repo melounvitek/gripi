@@ -69,7 +69,8 @@ func (notifier *completionNotifier) Observe(client agent.Client, lifecycle agent
 	notifier.mu.Lock()
 	notifier.pruneClientsLocked()
 	path := notifier.app.rpcClients.PathForClient(client)
-	if notifier.closed || path == "" {
+	// Only the scratch window shows a saved scratch session, which a notification couldn't open.
+	if notifier.closed || path == "" || notifier.app.isScratch(path) {
 		notifier.mu.Unlock()
 		return
 	}

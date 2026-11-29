@@ -3,7 +3,7 @@ import { prompts, replies, sessions } from "../support/contract.mjs";
 import { expectRunFinished, message, sendPrompt } from "../support/ui.mjs";
 
 test.beforeEach(async ({ page }) => {
-  expect((await page.request.post("/scratch/discard", { headers: { Accept: "application/json" } })).ok()).toBe(true);
+  expect((await page.request.post("/scratch/open", { form: { new: "1" }, headers: { Accept: "application/json" } })).ok()).toBe(true);
   await page.goto("/");
 });
 
@@ -17,7 +17,7 @@ function scratch(page) {
 
 async function openScratch(page) {
   await page.locator('label[aria-label="Open sessions"]').tap();
-  await page.getByRole("button", { name: "Scratch session, not saved" }).tap();
+  await page.getByRole("button", { name: "Scratch session", exact: true }).tap();
   await expect(overlay(page)).toBeVisible();
   await expect(overlay(page)).not.toHaveClass(/is-loading/);
   await expect(scratch(page).getByRole("heading", { name: /Scratch/ })).toBeVisible();
@@ -25,7 +25,7 @@ async function openScratch(page) {
   await expect(page.locator("#mobile-session-toggle")).not.toBeChecked();
 }
 
-test("on a phone, a scratch session opens in a sheet that one tap hides or discards", async ({ page }) => {
+test("on a phone, a scratch session opens in a sheet that one tap hides", async ({ page }) => {
   await openScratch(page);
   const sheet = await page.locator(".scratch-window").boundingBox();
   const viewport = page.viewportSize();
@@ -37,7 +37,7 @@ test("on a phone, a scratch session opens in a sheet that one tap hides or disca
   await expect(overlay(page)).toBeHidden();
 
   await openScratch(page);
-  await scratch(page).getByRole("button", { name: "Hide the scratch session" }).tap();
+  await scratch(page).getByRole("button", { name: "Close the scratch session" }).tap();
   await expect(overlay(page)).toBeHidden();
 
   // The keyboard leaves the composer in sight.
@@ -47,11 +47,25 @@ test("on a phone, a scratch session opens in a sheet that one tap hides or disca
   await page.setViewportSize({ width: viewport.width, height: Math.round(viewport.height / 2) });
   await expect(composer).toBeInViewport();
   await page.setViewportSize(viewport);
+});
 
-  await scratch(page).getByRole("button", { name: "Discard the scratch session" }).tap();
-  await expect(overlay(page)).toBeHidden();
-  await page.locator('label[aria-label="Open sessions"]').tap();
-  await expect(page.getByRole("button", { name: "Scratch session, not saved" })).not.toHaveClass(/is-active/);
+test("on a phone, one tap turns incognito on and off, starts a new scratch session, and opens a saved one", async ({ page }) => {
+  const question = `Scratch question on a phone ${Date.now()}`;
+  await openScratch(page);
+  const frame = scratch(page);
+  await frame.getByRole("button", { name: "incognito", exact: true }).tap();
+  await expect(frame.getByText("incognito · not saved")).toBeVisible();
+  await frame.getByRole("button", { name: "incognito", exact: true }).tap();
+  await expect(frame.getByText("incognito · not saved")).toBeHidden();
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toHaveAttribute("aria-pressed", "false");
+
+  await sendPrompt(frame, question);
+  await expectRunFinished(frame);
+  await frame.getByRole("button", { name: "+ new" }).tap();
+  const latest = frame.getByRole("listbox", { name: "Recent scratch sessions" }).getByRole("option").first();
+  await expect(latest).toContainText(question);
+  await latest.tap();
+  await expect(message(frame, "user", question)).toBeVisible();
 });
 
 test("on a phone, one tap on a scratch reply's link to a session opens it in the page", async ({ page }) => {
