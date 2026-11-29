@@ -213,6 +213,13 @@ func TestASavedScratchSessionContinuesInAFolder(t *testing.T) {
 		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
 	}
 	waitForFakePiSettled(t, handler, scratch.Session, 0)
+	inside := filepath.Join(cfg.ScratchRoot, "inside")
+	if err := os.Mkdir(inside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if response := serveAction(handler, formActionRequest("/scratch/continue", map[string]string{"cwd": inside, "fork_from": scratch.Session}, true)); response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("continue in the scratch sessions' folder = %d %s", response.Code, response.Body.String())
+	}
 
 	response := serveAction(handler, formActionRequest("/scratch/continue", map[string]string{"cwd": project, "fork_from": scratch.Session}, true))
 	var continued scratchPayload
@@ -263,6 +270,10 @@ func TestIncognitoScratchSessionIsNeverListedOrSaved(t *testing.T) {
 	scratch := startIncognito(t, handler)
 	if again := openScratch(t, handler, nil); again.Session != scratch.Session {
 		t.Fatalf("the window opened %s, then %s", scratch.Session, again.Session)
+	}
+	// Turning incognito on again, such as in another tab, opens the one there is.
+	if again := startIncognito(t, handler); again.Session != scratch.Session {
+		t.Fatalf("a second incognito session replaced %s with %s", scratch.Session, again.Session)
 	}
 	if scratch.Redirect != scratchPage(scratch.Session) {
 		t.Fatalf("redirect = %s", scratch.Redirect)

@@ -808,6 +808,18 @@ func TestScratchPageExposesExternalFollow(t *testing.T) {
 	if view.Selected.Path != path || view.SessionSyncMode != agent.SyncExternalFollow || view.Window.TreeLeafID != "external" {
 		t.Fatalf("scratch page: selected=%s mode=%s leaf=%s", view.Selected.Path, view.SessionSyncMode, view.Window.TreeLeafID)
 	}
+	// Beside the empty scratch session, which Pi hasn't saved yet, the page isn't inspected, and shows what the guard knows.
+	empty := filepath.Join(root, "empty.jsonl")
+	if err := registry.Register(empty, &remapClient{}); err != nil {
+		t.Fatal(err)
+	}
+	app.pendingSessions.Remember(empty, scratch, "empty")
+	if view, err = app.preparePage(request, true); err != nil {
+		t.Fatal(err)
+	}
+	if view.SessionSyncMode != agent.SyncExternalFollow || view.Window.TreeLeafID != "external" {
+		t.Fatalf("scratch page beside an empty one: mode=%s leaf=%s", view.SessionSyncMode, view.Window.TreeLeafID)
+	}
 }
 
 func TestPreparePageExposesExternalFollowAndUsesPersistedLeaf(t *testing.T) {

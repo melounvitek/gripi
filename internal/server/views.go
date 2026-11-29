@@ -314,6 +314,10 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 				if includePosition {
 					selectedSync = state
 				}
+			} else if includeConversation && session == selected {
+				// Beside a pending session, such as a saved scratch session beside the empty one, the page shows what the guard
+				// knows already.
+				selectedSync = app.guard.KnownBlocked(session.Path)
 			}
 			if state := app.guard.KnownBlocked(session.Path); state != nil && state.Mode == agent.SyncExternalFollow {
 				externalFollow[session.Path] = true

@@ -361,7 +361,8 @@ func (app *application) openScratchSession(response http.ResponseWriter, request
 		return
 	}
 	if current := app.scratch.session(owner); current != nil {
-		if path == "" && !fresh && !incognito && !app.scratchGone(current.key) && app.scratch.key(owner) == current.key {
+		// A second incognito one, such as from another tab, shows the one there is.
+		if path == "" && !fresh && !app.scratchGone(current.key) && app.scratch.key(owner) == current.key {
 			app.showScratchSession(response, request, current.key)
 			return
 		}
@@ -492,13 +493,17 @@ func (app *application) continueScratchSession(response http.ResponseWriter, req
 	if !parseForm(response, request) {
 		return
 	}
-	if app.savedScratchSession(request, request.FormValue("fork_from")) {
-		app.newSessionAtCWD(response, request)
-		return
-	}
 	cwd, message, valid := validatedCWD(request.FormValue("cwd"), app.config.Home)
+	// There, it would be a scratch session again, or one that no list shows.
+	if valid && app.scratch.inRoot(cwd) {
+		message, valid = "Pick a folder outside the scratch sessions' folder.", false
+	}
 	if !valid {
 		writeJSONStatus(response, http.StatusUnprocessableEntity, map[string]any{"valid": false, "error": message})
+		return
+	}
+	if app.savedScratchSession(request, request.FormValue("fork_from")) {
+		app.newSessionAtCWD(response, request)
 		return
 	}
 	app.scratch.changing.Lock()

@@ -71,6 +71,16 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   await expect(composer).toBeFocused();
   await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeVisible();
 
+  // A slash command, such as /model, leaves the session empty.
+  await composer.fill("/model");
+  await frame.locator(".prompt-form").evaluate((form) => form.requestSubmit());
+  const modelDialog = frame.getByRole("dialog", { name: "Model & thinking" });
+  await expect(modelDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(modelDialog).toBeHidden();
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeVisible();
+  await expect(frame.locator("[data-scratch-name]")).toHaveText("");
+
   await frame.locator("#image-input").setInputFiles({ name: "scratch.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 40, height: 40 } }) });
   await sendPrompt(frame, question);
   await expect(message(frame, "assistant", replies.standard)).toBeVisible();
