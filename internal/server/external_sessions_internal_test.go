@@ -28,7 +28,6 @@ func TestUnopenedExternalSessionIsReadAcrossPageAndSidebarViews(t *testing.T) {
 				target += url.QueryEscape(path)
 			}
 			request := httptest.NewRequest(http.MethodGet, "http://app.test"+target, nil)
-			request.AddCookie(&http.Cookie{Name: cliSessionsCookie, Value: "1"})
 			view, err := app.preparePage(request, !strings.HasPrefix(target, "/sidebar"))
 			if err != nil {
 				t.Fatal(err)

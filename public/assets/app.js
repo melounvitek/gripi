@@ -410,7 +410,6 @@ function commandPaletteCommands() {
   const sidebarHidden = document.body.classList.contains("desktop-sidebar-hidden");
   const projectFilter = document.querySelector("[data-sidebar-project-filter]");
   const tagChooser = document.querySelector("[data-tag-chooser]");
-  const cliToggle = document.querySelector("[data-sidebar-cli-toggle]");
   const notificationToggle = document.querySelector("[data-notification-toggle]");
   const gatewayUpdate = document.querySelector("[data-gateway-update]:not([hidden]) [data-gateway-update-button]:not([hidden])");
   const hermesPanel = hermesPanelController.panel;
@@ -459,7 +458,6 @@ function commandPaletteCommands() {
       projectFilter && { label: "Show only a project…", run: () => sidebarController.openProjectFilter() },
       // Anchored to the composer, like Tags… above.
       tagChooser && { label: "Show only a tag…", run: () => sessionTagsController.open("", promptTextarea) },
-      cliToggle && { label: `${cliToggle.getAttribute("aria-pressed") === "true" ? "Hide" : "Show"} Pi CLI sessions`, run: () => cliToggle.click() },
       notificationToggle && { label: notificationsEnabled() ? "Turn off notifications" : "Turn on notifications", run: () => notificationToggle.click() },
       gatewayUpdate && { label: `${gatewayUpdate.textContent}…`, run: () => gatewayUpdate.click() }
     ]]
