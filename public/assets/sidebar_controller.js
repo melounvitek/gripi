@@ -3,8 +3,6 @@ import { newSessionModalUrl, sessionUrl, withReadState } from "./urls.js";
 
 const DESKTOP_SIDEBAR_HIDDEN_KEY = "gripi:desktop-sidebar-hidden";
 const DESKTOP_SIDEBAR_MEDIA = "(min-width: 761px)";
-// The server reads it to leave Pi CLI sessions out of the sidebar unless this browser shows them.
-const CLI_SESSIONS_COOKIE = "gripi_show_cli_sessions";
 
 export class SidebarController {
   constructor(document, window, projectSelectController, gatewayUpdateController, notifyFinalReply) {
@@ -139,16 +137,6 @@ export class SidebarController {
         return;
       }
 
-      const cliToggle = event.target.closest?.("[data-sidebar-cli-toggle]");
-      if (cliToggle) {
-        const show = cliToggle.getAttribute("aria-pressed") !== "true";
-        // Answer the tap at once; the sidebar refresh that lists or hides the sessions can take a while.
-        cliToggle.setAttribute("aria-pressed", String(show));
-        this.document.cookie = `${CLI_SESSIONS_COOKIE}=1; path=/; max-age=${show ? 365 * 24 * 60 * 60 : 0}; samesite=lax`;
-        this.refresh({ force: true }).catch(() => {});
-        return;
-      }
-
       if (event.target.closest?.("[data-pi-search-start]")) {
         this.startPiSearch();
         return;
@@ -273,7 +261,7 @@ export class SidebarController {
     const previousSearchQuery = previousSearchInput?.value;
     const previousSearchOpen = previousSearchForm?.classList.contains("is-open");
     const focusedControl = oldElement.contains(this.document.activeElement) ? this.document.activeElement : null;
-    const focusedControlSelector = ["a.session", "[data-session-pin-toggle]", "[data-session-actions-toggle]", "[data-tag-filter]", "[data-tag-edit]", "[data-tag-chooser]", "[data-sidebar-cli-toggle]"].find((selector) => focusedControl?.matches(selector));
+    const focusedControlSelector = ["a.session", "[data-session-pin-toggle]", "[data-session-actions-toggle]", "[data-tag-filter]", "[data-tag-edit]", "[data-tag-chooser]"].find((selector) => focusedControl?.matches(selector));
     const focusedFold = focusedControl?.matches("[data-worker-fold] > summary") ? focusedControl.parentElement.dataset.workerFold : null;
     const focusedSessionPath = focusedControl?.closest(".session-row")?.dataset.sessionPath;
     const focusedTag = focusedControl?.dataset.tagFilter;
@@ -593,9 +581,11 @@ export class SidebarController {
   setSearchOpen(form, button, open) {
     const input = form?.querySelector('input[name="session_search"]');
     if (!form || !input || !button) return false;
-    form.classList.toggle("is-open", open);
-    button.classList.toggle("is-active", input.value.trim() !== "");
-    button.setAttribute("aria-expanded", open ? "true" : "false");
+    // The filters stay open while one is on, so its count and clear link stay in sight.
+    const filtered = !!(input.value.trim() || this.element?.dataset.selectedTag || this.element?.querySelector("[data-sidebar-project-filter]")?.value);
+    form.classList.toggle("is-open", open || filtered);
+    button.classList.toggle("is-active", filtered);
+    button.setAttribute("aria-expanded", open || filtered ? "true" : "false");
     return true;
   }
 
@@ -615,6 +605,7 @@ export class SidebarController {
     const wrapper = this.element?.querySelector("[data-sidebar-project-filter]")?.closest("[data-project-select]");
     const trigger = wrapper?._projectSelectState?.trigger;
     if (!trigger) return false;
+    this.setSearchOpen(this.element.querySelector(".sidebar-session-search"), this.element.querySelector("[data-sidebar-search-toggle]"), true);
     this.reveal();
     trigger.focus({ preventScroll: true });
     this.projectSelectController.open(wrapper);
@@ -634,6 +625,8 @@ export class SidebarController {
     if (!form?.classList.contains("is-open")) return false;
     const button = form.closest(".session-sidebar")?.querySelector("[data-sidebar-search-toggle]");
     if (!this.setSearchOpen(form, button, false)) return false;
+    // A filter that is on keeps the field in sight, but Escape still leaves it.
+    if (form.contains(this.document.activeElement)) this.document.activeElement.blur();
     this.closeMobile();
     event.preventDefault();
     event.stopPropagation?.();
@@ -646,8 +639,7 @@ export class SidebarController {
     const form = container?.querySelector(".sidebar-session-search");
     const input = form?.querySelector('input[name="session_search"]');
     if (!form || !input) return;
-    const open = !form.classList.contains("is-open");
-    if (this.setSearchOpen(form, button, open) && open) input.focus();
+    if (this.setSearchOpen(form, button, !form.classList.contains("is-open")) && form.classList.contains("is-open")) input.focus();
   }
 
   closeMobile() {

@@ -32,7 +32,6 @@ const (
 	toolOutputMobileTailLines    = 12
 	toolOutputCollapseCharacters = 500
 	toolOutputTailCharacters     = 2000
-	cliSessionsCookie            = "gripi_show_cli_sessions"
 )
 
 var projectColors = []string{
@@ -113,8 +112,6 @@ type pageView struct {
 	SessionPool               []*agent.Session
 	SessionPoolLength         int
 	SessionTotal              int
-	CLISessionsShown          bool
-	CLISessionCount           int
 	Window                    agent.Window
 	Attachments               map[*agent.Message]sessions.AttachmentMatch
 	SessionOnly               bool
@@ -659,8 +656,6 @@ func (view *pageView) prepareSidebar() {
 			view.PinnedSessions = append(view.PinnedSessions, session)
 		}
 	}
-	cookie, err := view.Request.Cookie(cliSessionsCookie)
-	view.CLISessionsShown = err == nil && cookie.Value == "1"
 	var pool []*agent.Session
 	query := strings.ToLower(view.SearchQuery)
 	// The sessions that Pi found are listed with those that match the text.
@@ -674,9 +669,7 @@ func (view *pageView) prepareSidebar() {
 		if view.Pinned[session.Path] || nestedUnder[session.Path] != "" {
 			continue
 		}
-		if !view.ExternalFollow[session.Path] || view.CLISessionsShown {
-			view.SessionTotal++
-		}
+		view.SessionTotal++
 		if view.SelectedTag != "" && !slices.Contains(view.SessionTags[session.Path], view.SelectedTag) {
 			continue
 		}
@@ -684,14 +677,6 @@ func (view *pageView) prepareSidebar() {
 			continue
 		}
 		if query != "" && !found[session.ID] && !strings.Contains(strings.ToLower(strings.Join([]string{session.DisplayName, session.CWD, filepath.Base(session.CWD), session.FirstUserMessage}, "\n")), query) {
-			continue
-		}
-		// A tag filter lists its Pi CLI sessions too, so a tagged group shows whole.
-		hideable := view.ExternalFollow[session.Path] && view.SelectedTag == ""
-		if hideable {
-			view.CLISessionCount++
-		}
-		if hideable && !view.CLISessionsShown {
 			continue
 		}
 		pool = append(pool, session)
@@ -839,7 +824,7 @@ func templateFunctions(markdownRenderer interface{ Render(string) string }) temp
 			}
 			return value.Local().Format("2006-01-02 15:04")
 		},
-		"sessionURL": sessionURL, "sessionClasses": sessionClasses, "unreadLabel": unreadLabel, "plural": plural,
+		"sessionURL": sessionURL, "sessionClasses": sessionClasses, "unreadLabel": unreadLabel,
 		"sessionData": func(view *pageView, session *agent.Session, shortcut int) sidebarSessionData {
 			return sidebarSessionData{View: view, Session: session, Shortcut: shortcut}
 		},

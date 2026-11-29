@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { appendFile, readFile, unlink, writeFile } from "node:fs/promises";
+import { readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { prompts, replies, sessions } from "../support/contract.mjs";
 import { expectRunFinished, message, sendPrompt } from "../support/ui.mjs";
@@ -533,33 +533,6 @@ test("the notification and gateway update commands do what their sidebar control
   }));
   await run(page, "Update to abc12345…");
   expect(await confirmation).toContain("Update Gripi to abc12345?");
-});
-
-test("Pi CLI sessions are shown and hidden again as the sidebar's button does it", async ({ page, isMobile }) => {
-  test.skip(isMobile, "Keyboard flow");
-  test.setTimeout(45_000);
-  const { file, entries } = await copySession(page, "E2E Palette CLI");
-  try {
-    // Earlier specs can push it past the sidebar's first page.
-    await page.goto("/?no_session=1&show_all_sessions=1");
-    const link = page.locator(`a.session[data-session-path="${file}"]`);
-    await expect(link).toBeVisible();
-    // Pi CLI writes to it.
-    const assistant = entries.find((entry) => entry.message?.role === "assistant").message;
-    const timestamp = Date.now();
-    await appendFile(file, `${JSON.stringify({ type: "message", id: randomUUID().slice(0, 8), parentId: entries.at(-1).id, timestamp: new Date(timestamp).toISOString(), message: { ...assistant, content: [{ type: "text", text: "CLI reply" }], timestamp } })}\n`);
-    await expect(link).toHaveCount(0, { timeout: 15_000 });
-
-    const toggle = page.locator("[data-sidebar-cli-toggle]");
-    await run(page, "Show Pi CLI sessions");
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(link).toBeVisible();
-    await run(page, "Hide Pi CLI sessions");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(link).toHaveCount(0);
-  } finally {
-    await unlink(file);
-  }
 });
 
 test("Ctrl+D asks to delete the highlighted session, as in Pi CLI's session picker, but not a running one", async ({ page, isMobile }) => {

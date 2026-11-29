@@ -71,47 +71,41 @@ func TestSidebarNestsLinkedSessionsUnderTheirParent(t *testing.T) {
 		t.Fatalf("pin = %d %s", response.Code, response.Body.String())
 	}
 
-	sidebar := func(t *testing.T, query url.Values, shown bool) string {
+	sidebar := func(t *testing.T, query url.Values) string {
 		t.Helper()
-		request := getActionRequest("/sidebar?" + query.Encode())
-		if shown {
-			request.AddCookie(&http.Cookie{Name: "gripi_show_cli_sessions", Value: "1"})
-		}
-		response := serveAction(handler, request)
+		response := serveAction(handler, getActionRequest("/sidebar?"+query.Encode()))
 		if response.Code != http.StatusOK {
 			t.Fatalf("sidebar = %d %s", response.Code, response.Body.String())
 		}
 		return response.Body.String()
 	}
 	t.Run("sub-sessions fold under their parent, whoever ran them", func(t *testing.T) {
-		for _, shown := range []bool{false, true} {
-			html := sidebar(t, url.Values{"no_session": {"1"}}, shown)
-			want := []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done", "parent", "  ▸ Sub-sessions: 3 done", "    continued", "    done", "    older", "beta", "alpha"}
-			if got := sidebarRows(html); !reflect.DeepEqual(got, want) {
-				t.Fatalf("with Pi CLI sessions shown %t, rows = %q, want %q", shown, got, want)
-			}
-			// Sub-sessions coming and going must not renumber the rows below them.
-			if !strings.Contains(html, `data-session-shortcut="3"`) || strings.Count(html, "data-session-shortcut=") != 4 {
-				t.Error("a sub-session took a shortcut")
-			}
+		html := sidebar(t, url.Values{"no_session": {"1"}})
+		want := []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done", "parent", "  ▸ Sub-sessions: 3 done", "    continued", "    done", "    older", "beta", "alpha"}
+		if got := sidebarRows(html); !reflect.DeepEqual(got, want) {
+			t.Fatalf("rows = %q, want %q", got, want)
+		}
+		// Sub-sessions coming and going must not renumber the rows below them.
+		if !strings.Contains(html, `data-session-shortcut="3"`) || strings.Count(html, "data-session-shortcut=") != 4 {
+			t.Error("a sub-session took a shortcut")
 		}
 	})
 
 	t.Run("sub-sessions follow their parent out of a search", func(t *testing.T) {
-		if got, want := sidebarRows(sidebar(t, url.Values{"no_session": {"1"}, "session_search": {"done"}}, false)), []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done"}; !reflect.DeepEqual(got, want) {
+		if got, want := sidebarRows(sidebar(t, url.Values{"no_session": {"1"}, "session_search": {"done"}})), []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done"}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("rows = %q, want %q", got, want)
 		}
 	})
 
 	t.Run("the open sub-session stays listed though it is done", func(t *testing.T) {
 		want := []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done", "parent", "  done", "  ▸ Sub-sessions: 2 done", "    continued", "    older", "beta", "alpha"}
-		if got := sidebarRows(sidebar(t, url.Values{"session": {done}}, false)); !reflect.DeepEqual(got, want) {
+		if got := sidebarRows(sidebar(t, url.Values{"session": {done}})); !reflect.DeepEqual(got, want) {
 			t.Fatalf("rows = %q, want %q", got, want)
 		}
 	})
 
 	t.Run("an open sub-session whose parent is not listed is the current session", func(t *testing.T) {
-		html := sidebar(t, url.Values{"session": {done}, "session_search": {"done"}}, false)
+		html := sidebar(t, url.Values{"session": {done}, "session_search": {"done"}})
 		_, current, _ := strings.Cut(html, `class="current-session-section"`)
 		current, _, _ = strings.Cut(current, `<div class="sessions-list">`)
 		if got := sidebarRows(current); len(got) != 1 || got[0] != "done" {
@@ -130,7 +124,7 @@ func TestSidebarNestsLinkedSessionsUnderTheirParent(t *testing.T) {
 			if time.Now().After(deadline) {
 				t.Fatalf("rows = %q, want %q", sidebarRows(html), want)
 			}
-			html = sidebar(t, url.Values{"no_session": {"1"}}, false)
+			html = sidebar(t, url.Values{"no_session": {"1"}})
 		}
 		_, row, _ := strings.Cut(html, `data-session-path="`+older+`"`)
 		row, _, _ = strings.Cut(row, `<div class="session-row`)

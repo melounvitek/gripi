@@ -75,15 +75,19 @@ for (const [state, { permission, disabled = false, name, color, slashed }] of Ob
   });
 }
 
-test("the sidebar bell sits beside the hide button and toggles notifications", async ({ page }) => {
+test("the sidebar bell sits at the bottom beside the key and toggles notifications", async ({ page }) => {
   await captureNotifications(page, "desktop");
   await page.goto("/");
   await expect(bell(page)).toHaveAccessibleName("Notifications on — click to disable");
-  const bellBox = await bell(page).boundingBox();
-  const hideBox = await page.getByRole("button", { name: "Hide sessions" }).boundingBox();
+  const sidebar = page.getByRole("complementary", { name: "Sessions" });
+  const [bellBox, keyBox, listBox, sidebarBox] = await Promise.all([
+    bell(page), sidebar.getByRole("button", { name: "Environment variables" }), sidebar.locator(".session-sidebar-content"), sidebar
+  ].map((element) => element.boundingBox()));
   expect([bellBox.width, bellBox.height]).toEqual([36, 36]);
-  expect(bellBox.x + bellBox.width).toBeLessThanOrEqual(hideBox.x);
-  expect(bellBox.y + bellBox.height / 2).toBeCloseTo(hideBox.y + hideBox.height / 2, 1);
+  expect(bellBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height);
+  expect(bellBox.y + bellBox.height).toBeLessThanOrEqual(sidebarBox.y + sidebarBox.height);
+  expect(bellBox.x + bellBox.width).toBeLessThanOrEqual(keyBox.x);
+  expect(bellBox.y).toBeCloseTo(keyBox.y, 1);
 
   await bell(page).click();
   await expect(bell(page)).toHaveAccessibleName("Notifications off — click to enable");
