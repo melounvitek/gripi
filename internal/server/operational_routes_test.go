@@ -95,6 +95,17 @@ func TestGatewayUpdateStatusSeparatesTheFailedStepFromTheMessage(t *testing.T) {
 		t.Fatalf("payload = %+v, want failure %v", payload, expected)
 	}
 }
+func TestDesktopAppUpdateAnswersForTheAppsCommit(t *testing.T) {
+	asked := ""
+	app := &application{desktopAppOutdated: func(_ context.Context, commit string) bool { asked = commit; return true }}
+	response := httptest.NewRecorder()
+
+	app.desktopAppUpdate(response, httptest.NewRequest(http.MethodGet, "/desktop-app-update?commit=abc123", nil))
+
+	if response.Body.String() != "{\"outdated\":true}" || asked != "abc123" || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("body = %s, commit = %q, cache = %q", response.Body.String(), asked, response.Header().Get("Cache-Control"))
+	}
+}
 func TestGatewayUpdateRoutesExposeInstanceAndCoordinatorState(t *testing.T) {
 	message := "2 updates available"
 	target := "target"

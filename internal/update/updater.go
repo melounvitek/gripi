@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -152,6 +153,19 @@ func (updater *Updater) Status(ctx context.Context) Status {
 		return *behindErr
 	}
 	return Status{State: "blocked", Reason: "diverged", CurrentSHA: currentSHA, TargetSHA: targetSHA, TargetRevision: targetRevision, AheadCount: ahead, BehindCount: behind, Summary: updater.commitSummary(ctx, "HEAD...origin/master"), Message: "The checkout has diverged from origin/master"}
+}
+
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// DesktopAppOutdated reports whether origin/master changed the desktop app's files since commit, the one that the
+// app was built from. It uses origin/master as Status last fetched it, and a commit that the checkout doesn't have
+// counts as up to date.
+func (updater *Updater) DesktopAppOutdated(ctx context.Context, commit string) bool {
+	if !commitPattern.MatchString(commit) {
+		return false
+	}
+	diff := updater.git(ctx, gitStepTimeout, "diff", "--quiet", commit, "origin/master", "--", "electron", ":(exclude)electron/*.test.js", "package.json", "package-lock.json")
+	return diff.exitStatus == 1
 }
 
 func (updater *Updater) Update(ctx context.Context) Result {

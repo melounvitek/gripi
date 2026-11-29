@@ -47,6 +47,30 @@ func TestUpdaterReportsSafeFastForwardsAndBlocksDirtyCheckouts(t *testing.T) {
 	}
 }
 
+func TestDesktopAppIsOutdatedWhenOriginMasterChangedItsFiles(t *testing.T) {
+	fixture := newGitFixture(t)
+	initial := gitOutput(t, fixture.upstream, "rev-parse", "HEAD")
+	app := upstreamCommit(t, fixture, "electron/main.js", "app\n", "Change the app")
+	tests := upstreamCommit(t, fixture, "electron/main.test.js", "test\n", "Test the app")
+	gateway := upstreamCommit(t, fixture, "app.txt", "gateway\n", "Change the gateway")
+	gitRun(t, fixture.checkout, "fetch", "origin")
+	updater := NewUpdater(fixture.checkout)
+
+	for commit, expected := range map[string]bool{
+		initial: true,
+		app:     false,
+		tests:   false,
+		gateway: false,
+		// A commit that the checkout hasn't fetched may be newer than origin/master.
+		strings.Repeat("a", 40): false,
+		"--output=/tmp/gripi":   false,
+	} {
+		if outdated := updater.DesktopAppOutdated(context.Background(), commit); outdated != expected {
+			t.Errorf("DesktopAppOutdated(%q) = %v", commit, outdated)
+		}
+	}
+}
+
 func TestUpdaterValidatesIsolatedTargetBeforeFastForwardAndAtomicallyInstallsBinary(t *testing.T) {
 	fixture := newGitFixture(t)
 	old := installFixtureBinary(t, fixture.checkout, "old binary\n")
@@ -440,6 +464,9 @@ func newGitFixture(t *testing.T) gitFixture {
 }
 func upstreamCommit(t *testing.T, fixture gitFixture, path, contents, message string) string {
 	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(fixture.upstream, path)), 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(fixture.upstream, path), []byte(contents), 0644); err != nil {
 		t.Fatal(err)
 	}
