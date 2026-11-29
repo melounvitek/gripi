@@ -104,7 +104,7 @@ function renderTabs() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `tab${gateway.id === config.activeGatewayId && !setupDraft && !renameDraft ? " active" : ""}`;
-    button.textContent = gatewayTabLabel(gateway);
+    button.append(...gatewayTabLabel(gateway));
     button.title = gateway.name;
     button.addEventListener("click", async () => {
       setupDraft = null;
@@ -308,9 +308,13 @@ function focusActiveGatewayPrompt() {
 
 function gatewayTabLabel(gateway) {
   const unreadCount = unreadSessionCounts.get(gateway.id) || 0;
-  if (unreadCount <= 0) return gateway.name;
+  if (unreadCount <= 0) return [gateway.name];
 
-  return `${gateway.name} (${unreadCount > 99 ? "99+" : unreadCount})`;
+  const unread = document.createElement("span");
+  unread.className = "tab-unread";
+  unread.textContent = unreadCount > 99 ? "99+" : unreadCount;
+  unread.title = `${unreadCount} unread sessions`;
+  return [gateway.name, " ", unread];
 }
 
 async function refreshGatewayUnreadCount(gatewayId) {
