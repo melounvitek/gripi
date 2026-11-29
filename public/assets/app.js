@@ -3068,7 +3068,8 @@ async function switchSession(url, { push = true, focus = true, preserveScroll = 
     const payload = await response.json();
     if (!sessionSwitchGeneration.current(switchGeneration)) return false;
     resetSessionViewState();
-    sidebarController.replace(payload.sidebar_html, { notify: false });
+    // The search and filters are the new address's, such as after Back.
+    sidebarController.replace(payload.sidebar_html, { notify: false, preserveSearch: false });
     conversationPanel.outerHTML = payload.conversation_html;
     replaceNewSessionModalHtml(payload.new_session_modal_html);
     replaceForkSessionModalHtml(payload.fork_session_modal_html);

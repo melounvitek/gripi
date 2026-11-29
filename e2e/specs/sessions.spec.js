@@ -317,11 +317,12 @@ test("clears session filters without reloading the page", async ({ page }) => {
 test("counts matches and keeps the filters in place when the current session is filtered out", async ({ page }) => {
   await page.goto("/");
   await selectSession(page, sessions.marker);
+  await page.getByRole("button", { name: "Search sessions" }).click();
   // Measured within the sidebar's scrolled content, because selecting a session can scroll it.
   const filters = page.locator(".sidebar-filter-row");
   const top = await filters.evaluate((row) => row.offsetTop);
 
-  await searchSessions(page, "History Desktop");
+  await changeSessionSearch(page, "History Desktop");
 
   await expect(page.locator(".current-session-section")).toBeVisible();
   await expect(page.locator("[data-sidebar-filter-count]")).toHaveText(/^1 of \d+$/);
@@ -360,14 +361,48 @@ test("keeps refreshing the sidebar while the search field is focused", async ({ 
   }
 });
 
-test("choosing a project leaves the search field closed", async ({ page }) => {
-  await page.goto("/");
+test("the filters stay open while one is on, with the search button marking it", async ({ page }) => {
+  await page.goto("/?no_session=1");
+  const toggle = page.getByRole("button", { name: "Search sessions" });
+  const project = page.getByRole("combobox", { name: "Filter sessions by project" });
+  const search = page.getByRole("searchbox", { name: "Search sessions" });
+  const expectOpen = async () => {
+    await expect(project).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle).toHaveClass(/\bis-active\b/);
+  };
+  await expect(project).toBeHidden();
 
-  await page.getByRole("combobox", { name: "Filter sessions by project" }).click();
+  await toggle.click();
+  await project.click();
   await page.getByRole("option").nth(1).click();
-
   await expect(page.locator("[data-sidebar-filter-count]")).toBeVisible();
-  await expect(page.getByRole("searchbox", { name: "Search sessions" })).toBeHidden();
+  await expectOpen();
+
+  // Neither the button, which goes to the search field instead, nor Escape hides a filter that is on.
+  await toggle.click();
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expectOpen();
+  await page.reload();
+  await expectOpen();
+
+  // Back to a search from a session whose filters were cleared.
+  await page.getByRole("link", { name: "Clear filters" }).click();
+  await expect(project).toBeHidden();
+  await toggle.click();
+  await changeSessionSearch(page, "History Desktop");
+  await page.locator(".sessions-list a.session").first().click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("session")).not.toBe(null);
+  await page.getByRole("link", { name: "Clear filters" }).click();
+  await expect(search).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).not.toHaveClass(/\bis-active\b/);
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).searchParams.get("session")).toBe(null);
+  await expectOpen();
+  await expect(search).toHaveValue("History Desktop");
+  await expect(page.locator("[data-sidebar-filter-count]")).toBeVisible();
 });
 
 test("projects are marked by letters that no two projects share", async ({ page }) => {
@@ -377,6 +412,7 @@ test("projects are marked by letters that no two projects share", async ({ page 
   const option = (name) => page.getByRole("option", { name, exact: true });
   const letters = await row.locator(".project-monogram").textContent();
 
+  await page.getByRole("button", { name: "Search sessions" }).click();
   await trigger.click();
   const marks = (await page.getByRole("option").locator(".project-monogram").allTextContents()).filter(Boolean);
   expect(new Set(marks).size).toBe(marks.length);

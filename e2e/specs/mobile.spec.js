@@ -561,6 +561,12 @@ test("filter sessions while typing without closing the drawer or leaving the sea
   // A re-created field would lose focus and close the phone keyboard.
   expect(await page.evaluate(() => document.activeElement === window.__searchField)).toBe(true);
   await expect(page.locator("#mobile-session-toggle")).toBeChecked();
+
+  // Escape closes the drawer and leaves the field, which stays open while its search is on.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#mobile-session-toggle")).not.toBeChecked();
+  await expect(search).not.toBeFocused();
+  await expect(search).toHaveValue("History Desktop");
 });
 
 test("one tap asks Pi for the sessions about a search, and keeps the drawer open", async ({ page }) => {

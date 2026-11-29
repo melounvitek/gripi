@@ -267,10 +267,11 @@ test("on a phone the first tap opens the dialog and a row, and every target is t
   await page.goto("/?no_session=1");
   await page.locator('label[aria-label="Open sessions"]').tap();
   await expect(sidebar(page)).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
-  const [bell, bounds, close] = await Promise.all([sidebar(page).getByRole("button", { name: /notifications/i }), key(page), sidebar(page).getByLabel("Close sessions")].map((part) => part.boundingBox()));
+  const [bell, bounds, list] = await Promise.all([sidebar(page).getByRole("button", { name: /notifications/i }), key(page), sidebar(page).locator(".session-sidebar-content")].map((part) => part.boundingBox()));
   expect([bounds.width, bounds.height]).toEqual([44, 44]);
   expect(bounds.x).toBeGreaterThanOrEqual(bell.x + bell.width);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(close.x);
+  expect(bounds.y).toBeGreaterThanOrEqual(list.y + list.height);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(568);
 
   await key(page).tap();
   await expect(rows(page).first()).toHaveAttribute("aria-selected", "true");

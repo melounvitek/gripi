@@ -581,9 +581,11 @@ export class SidebarController {
   setSearchOpen(form, button, open) {
     const input = form?.querySelector('input[name="session_search"]');
     if (!form || !input || !button) return false;
-    form.classList.toggle("is-open", open);
-    button.classList.toggle("is-active", input.value.trim() !== "");
-    button.setAttribute("aria-expanded", open ? "true" : "false");
+    // The filters stay open while one is on, so its count and clear link stay in sight.
+    const filtered = !!(input.value.trim() || this.element?.dataset.selectedTag || this.element?.querySelector("[data-sidebar-project-filter]")?.value);
+    form.classList.toggle("is-open", open || filtered);
+    button.classList.toggle("is-active", filtered);
+    button.setAttribute("aria-expanded", open || filtered ? "true" : "false");
     return true;
   }
 
@@ -603,6 +605,7 @@ export class SidebarController {
     const wrapper = this.element?.querySelector("[data-sidebar-project-filter]")?.closest("[data-project-select]");
     const trigger = wrapper?._projectSelectState?.trigger;
     if (!trigger) return false;
+    this.setSearchOpen(this.element.querySelector(".sidebar-session-search"), this.element.querySelector("[data-sidebar-search-toggle]"), true);
     this.reveal();
     trigger.focus({ preventScroll: true });
     this.projectSelectController.open(wrapper);
@@ -622,6 +625,8 @@ export class SidebarController {
     if (!form?.classList.contains("is-open")) return false;
     const button = form.closest(".session-sidebar")?.querySelector("[data-sidebar-search-toggle]");
     if (!this.setSearchOpen(form, button, false)) return false;
+    // A filter that is on keeps the field in sight, but Escape still leaves it.
+    if (form.contains(this.document.activeElement)) this.document.activeElement.blur();
     this.closeMobile();
     event.preventDefault();
     event.stopPropagation?.();
@@ -634,8 +639,7 @@ export class SidebarController {
     const form = container?.querySelector(".sidebar-session-search");
     const input = form?.querySelector('input[name="session_search"]');
     if (!form || !input) return;
-    const open = !form.classList.contains("is-open");
-    if (this.setSearchOpen(form, button, open) && open) input.focus();
+    if (this.setSearchOpen(form, button, !form.classList.contains("is-open")) && form.classList.contains("is-open")) input.focus();
   }
 
   closeMobile() {

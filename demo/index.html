@@ -9,7 +9,7 @@
   <style>
     .demo-repository-link { color: var(--text); font-weight: 700; white-space: nowrap; text-underline-offset: 0.15em; }
     .demo-repository-link:hover { color: #fff; }
-    .demo-about-button { width: 100%; margin-top: 0.5rem; padding: 0.35rem; border: 0; background: transparent; color: var(--copy); text-transform: none; letter-spacing: 0; }
+    .demo-about-button { padding: 0.35rem 0.5rem; border: 0; background: transparent; color: var(--copy); text-transform: none; letter-spacing: 0; }
     .demo-about-button:hover { background: transparent; color: var(--text); text-decoration: underline; }
     .demo-about-button:focus-visible { color: var(--text); outline: 2px solid var(--accent-bright); outline-offset: 2px; }
     .demo-intro-copy { display: grid; gap: 0.75rem; line-height: 1.55; }
@@ -145,8 +145,7 @@
     }
     @media (pointer: coarse) { .scratch-action { min-width: 2.75rem; min-height: 2.75rem; } }
     .scratch-glyph { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .sidebar-scratch-button { position: relative; display: inline-flex; margin-left: auto; align-items: center; }
-    .sidebar-scratch-button + .sidebar-new-session-button { margin-left: 0; }
+    .sidebar-scratch-button { position: relative; display: inline-flex; align-items: center; }
     body.scratch-working .sidebar-scratch-button { color: var(--success); animation: progress-blink 1000ms ease-in-out infinite; }
     body.scratch-done:not(.scratch-working) .sidebar-scratch-button::after { content: ""; position: absolute; top: 0; right: 0.15rem; width: 0.7rem; height: 0.7rem; border: 2px solid var(--sidebar); border-radius: 999px; background: var(--success); }
     .scratch-page-header h1 { display: flex; align-items: center; gap: 0.45rem; }
@@ -463,13 +462,13 @@
     h1 { font-size: 1.1rem; line-height: 1.25; margin: 0 0 1rem; font-weight: 650; letter-spacing: -0.01em; }
     h2 { font-family: var(--mono); font-size: 0.64rem; font-weight: 600; margin: 0; color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.14em; }
     .session-sidebar-header { display: block; }
-    .sidebar-title { min-width: 0; padding-left: 0.5rem; }
+    .sidebar-title { flex: 1 1 auto; min-width: 0; padding-left: 0.5rem; }
     .sidebar-title h1 { font-family: var(--mono); font-size: 0.95rem; font-weight: 700; letter-spacing: 0.02em; margin-bottom: 0.85rem; }
     .sidebar-title h1::before { content: "❯ "; color: var(--accent); }
     .sidebar-title h1 svg { height: 1rem; width: auto; vertical-align: -0.1rem; }
     .sidebar-server-origin { margin: -0.55rem 0 1rem; color: var(--muted-soft); font-family: var(--mono); font-size: 0.7rem; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* As tall as the hide button, so the icons centre on it whatever their own size. */
-    .sidebar-tools { display: flex; align-items: center; gap: 0.15rem; height: 2.4rem; margin-left: auto; }
+    .sidebar-footer { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
+    .sidebar-tools { display: flex; align-items: center; gap: 0.15rem; margin-left: auto; }
     .sidebar-tool { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2.25rem; height: 2.25rem; padding: 0; background: transparent; color: var(--muted); }
     .sidebar-tool:hover { background: transparent; }
     .sidebar-tool svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -484,6 +483,8 @@
       .sidebar-tool svg { width: 20px; height: 20px; }
     }
     .sidebar-filters { display: grid; gap: 0.5rem; margin-bottom: 0.65rem; }
+    /* The search button opens the search together with the filters below it. */
+    .sidebar-filters:has(> .sidebar-session-search:not(.is-open)) { display: none; }
     .sidebar-session-search { display: none; align-items: center; gap: 0.4rem; margin: 0; }
     .sidebar-session-search.is-open { display: flex; }
     .sidebar-session-search input { flex: 1 1 auto; min-width: 0; padding: 0.5rem calc(0.5rem - 1px); color: var(--text); font-size: 0.8rem; background: var(--bg); }
@@ -494,22 +495,21 @@
     .sidebar-pi-search-dot { width: 0.4rem; height: 0.4rem; border-radius: 999px; background: var(--accent); animation: progress-blink 1000ms ease-in-out infinite; }
     .sidebar-session-search input:placeholder-shown ~ :is([data-pi-search-start], [data-pi-search-clear]) { display: none; }
     .sidebar-filters .sidebar-search-empty { margin: 0 0.5rem; }
-    .sidebar-search-toggle { min-width: 1.65rem; padding: 0.2rem 0.45rem; font-size: 1rem; }
+    .sidebar-search-toggle { min-width: 1.65rem; margin-left: auto; padding: 0.2rem 0.45rem; font-size: 1rem; }
+    .sidebar-search-toggle ~ :is(.sidebar-scratch-button, .sidebar-new-session-button) { margin-left: 0; }
     .sidebar-search-toggle.is-active { color: var(--accent); }
     .sidebar-project-filter-form { margin: 0; }
-    .sidebar-filter-row { position: relative; display: flex; align-items: center; gap: 0.15rem; }
-    .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle, .sidebar-search-toggle) { height: 2.25rem; min-height: 0; padding-block: 0; }
-    .sidebar-filter-row .sidebar-search-toggle { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; margin-left: auto; padding: 0; }
+    .sidebar-filter-row { display: flex; align-items: center; gap: 0.15rem; }
+    .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle) { height: 2.25rem; min-height: 0; padding-block: 0; }
     .sidebar-filter-row .project-select-trigger { grid-template-columns: 2ch minmax(0, 1fr) auto; padding-inline: 0.5rem 0.4rem; border: 0; border-radius: 0.25rem; background: transparent; font-size: 0.74rem; }
     .sidebar-filter-row .project-select:has(option[value=""]:checked) .project-select-trigger { grid-template-columns: minmax(0, 1fr) auto; color: var(--muted); }
     .sidebar-filter-row .project-select:has(option[value=""]:checked) .project-monogram { display: none; }
     .sidebar-filter-row :is(.project-select-trigger:is(:hover, [aria-expanded="true"]), .tag-filter-toggle:hover) { background: #ffffff08; }
-    .sidebar-filter-row :is(.project-select-trigger, .sidebar-search-toggle, .tag-filter-toggle):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
+    .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
     .sidebar-project-filter { flex: 1 1 auto; min-width: 0; padding: 0.5rem 0.65rem; color: var(--muted); font-size: 0.8rem; font-weight: 500; background: var(--bg); }
-    /* The spinner takes the search button's place only when a filter is slow, so fast typing does not flicker. */
-    .sidebar-filter-spinner { position: absolute; top: calc(50% - 0.45rem); right: 0.675rem; width: 0.9rem; height: 0.9rem; border: 2px solid var(--accent-tint-14); border-top-color: var(--accent); border-radius: 999px; opacity: 0; pointer-events: none; }
+    /* The spinner shows only when a filter is slow, so fast typing does not flicker. */
+    .sidebar-filter-spinner { flex: none; width: 0.9rem; height: 0.9rem; margin-left: auto; border: 2px solid var(--accent-tint-14); border-top-color: var(--accent); border-radius: 999px; opacity: 0; pointer-events: none; }
     .session-sidebar.is-filtering .sidebar-filter-spinner { opacity: 1; transition: opacity 0s 150ms; animation: session-switch-spin 800ms linear infinite; }
-    .session-sidebar.is-filtering .sidebar-search-toggle { color: transparent; transition: color 0s 150ms; }
     .session-sidebar.is-filtering .sidebar-project-filter, .session-sidebar.is-filtering .project-select-trigger, .session-sidebar.is-filtering .sidebar-filters-clear { opacity: 0.72; pointer-events: none; }
     .sidebar-filters-clear { position: relative; margin-left: 0.3rem; color: var(--text); font-family: var(--mono); font-size: 0.68rem; text-decoration-color: var(--muted); text-underline-offset: 2px; }
     .sidebar-filters-clear::after { content: ""; position: absolute; inset: -0.7rem -0.4rem; }
@@ -629,7 +629,7 @@
     @media (max-width: 760px), (pointer: coarse) {
       .session-actions-menu button { min-height: 44px; }
     }
-    .sidebar-resource-usage { display: grid; gap: 0.2rem; margin-top: 1rem; padding: 0.75rem 0.5rem 0; border-top: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-size: 0.68rem; font-variant-numeric: tabular-nums; }
+    .sidebar-resource-usage { display: grid; gap: 0.2rem; min-width: 0; padding-left: 0.5rem; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; font-variant-numeric: tabular-nums; }
     .sidebar-resource-usage[hidden] { display: none; }
     .sidebar-resource-usage-breakdown { color: var(--muted); }
     .sidebar-gateway-update { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; margin-top: 1.25rem; }
@@ -1336,8 +1336,9 @@
     @media (max-width: 760px), (pointer: coarse) {
       .session-header-tag-action { position: relative; min-width: 2.4rem; min-height: 2.4rem; }
       .session-header-tag-action::after { content: ""; position: absolute; inset: -3px; }
-      .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle, .sidebar-search-toggle) { position: relative; }
-      .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle, .sidebar-search-toggle)::after { content: ""; position: absolute; inset: -4px 0; }
+      .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle), .sidebar-search-toggle { position: relative; }
+      .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle)::after { content: ""; position: absolute; inset: -4px 0; }
+      .sidebar-search-toggle::after { content: ""; position: absolute; inset: -0.5rem 0; }
       .sidebar-session-search input { font-size: 16px; }
       .sidebar-pi-search { min-height: 2.75rem; padding: 0 0.6rem; }
       .header-tags :is(.session-tag-icon, .tag-overflow) { min-width: 44px; min-height: 44px; }
@@ -1382,7 +1383,6 @@
           <h1><svg viewBox="0 0 1400 400" role="img" aria-label="Gripi"><g style="fill: var(--accent)"><path d="M0 0H300V100H100V300H200V200H300V400H0Z"/><path fill-rule="evenodd" d="M400 0H700V200H600V300H500V400H400ZM500 100V200H600V100Z"/><path d="M600 300H700V400H600Z"/><path d="M800 0H900V400H800Z"/></g><g style="fill: var(--text)" transform="translate(1000 0)"><path fill-rule="evenodd" d="M0 0H300V200H200V300H100V400H0ZM100 100V200H200V100Z"/><path d="M300 200H400V400H300Z"/></g></svg></h1>
           <div class="sidebar-server-origin">static demo · local browser</div>
         </div>
-        <div class="sidebar-tools"><button type="button" class="sidebar-tool" title="Demo notifications off — click to enable" aria-label="Demo notifications off — click to enable" data-notification-toggle><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-1.5 2h15L18 16Z"/><path d="M9.5 20a2.7 2.7 0 0 0 5 0"/><g class="sidebar-tool-slash"><path d="M4.5 3.5 20 20.5"/><path d="M4 4 19.5 21"/></g></svg></button><button type="button" class="sidebar-tool" title="Environment variables" aria-label="Environment variables" data-modal-open="environment-modal"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="7.5" cy="16.5" r="3.6"/><path d="M10.2 13.8 20 4"/><path d="m16.2 7.8 2.6 2.6"/><path d="m13.4 10.6 2 2"/></svg></button></div>
         <button type="button" class="desktop-sessions-button desktop-sessions-close-button" aria-label="Hide sessions" title="Hide sessions" aria-controls="session-sidebar" aria-expanded="true" data-sidebar-visibility-toggle><span class="hamburger-icon" aria-hidden="true"></span></button>
         <label for="mobile-session-toggle" class="mobile-sessions-button mobile-sessions-close-button" aria-label="Close sessions"><span class="hamburger-icon" aria-hidden="true"></span></label>
       </div>
@@ -1392,8 +1392,9 @@
             <div class="recent-sessions-header"><h2>Pinned</h2><button type="button" class="sidebar-icon-button sidebar-open-pinned-button" title="Open all pinned sessions in new windows" data-demo-disabled hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9M19 14v5H5V5h5"/></svg> Open all</button></div>
             <div class="pinned-sessions-list" id="pinned-sessions-list"></div>
           </section>
-          <div class="recent-sessions-header"><h2>Sessions</h2><span class="sidebar-filter-count" data-sidebar-filter-count hidden></span><a class="sidebar-filters-clear" href="#" aria-label="Clear filters" data-sidebar-filters-clear hidden>clear</a><button type="button" class="sidebar-icon-button sidebar-new-session-button" data-modal-open="new-session-modal"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg> New session</button></div>
-          <div class="sidebar-filters">
+          <div class="recent-sessions-header"><h2>Sessions</h2><button type="button" class="sidebar-icon-button sidebar-search-toggle" title="Search sessions" aria-label="Search sessions" aria-expanded="false" aria-controls="sidebar-filters" data-sidebar-search-toggle>⌕</button><button type="button" class="sidebar-icon-button sidebar-new-session-button" data-modal-open="new-session-modal"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg> New session</button></div>
+          <div class="sidebar-filters" id="sidebar-filters">
+            <form id="sidebar-session-search" class="sidebar-session-search" role="search"><input type="search" name="session_search" placeholder="Search sessions" aria-label="Search sessions"></form>
             <form class="sidebar-project-filter-form">
               <div class="sidebar-filter-row">
                 <div class="project-select" data-project-select>
@@ -1411,11 +1412,10 @@
                     <div class="project-select-option" role="option" aria-selected="false" data-project-value="storefront"><span class="picker-cursor" aria-hidden="true">→</span><span class="picker-check" aria-hidden="true">✓</span><span class="project-monogram" aria-hidden="true" style="--project-identity-fg:#b5e3b0">st</span><span class="project-select-option-label">storefront</span></div>
                   </div>
                 </div>
-                <button type="button" class="sidebar-icon-button sidebar-search-toggle" title="Search sessions" aria-label="Search sessions" aria-expanded="false" aria-controls="sidebar-session-search" data-sidebar-search-toggle>⌕</button>
                 <span class="sidebar-filter-spinner" aria-hidden="true"></span>
+                <span class="sidebar-filter-count" data-sidebar-filter-count hidden></span><a class="sidebar-filters-clear" href="#" aria-label="Clear filters" data-sidebar-filters-clear hidden>clear</a>
               </div>
             </form>
-            <form id="sidebar-session-search" class="sidebar-session-search" role="search"><input type="search" name="session_search" placeholder="Search sessions" aria-label="Search sessions"></form>
           </div>
           <div class="sessions-list" id="sessions-list"></div>
           <p class="sidebar-search-empty" id="sidebar-empty" hidden>No sessions match.</p>
@@ -1425,7 +1425,7 @@
         <button type="button" class="sidebar-gateway-update-button" data-demo-disabled>Update Gripi</button>
         <span class="sidebar-gateway-update-message">A Gripi update is available.</span>
       </div>
-      <button type="button" class="demo-about-button" data-modal-open="demo-intro-modal">About this demo</button>
+      <div class="sidebar-footer"><button type="button" class="demo-about-button" data-modal-open="demo-intro-modal">About this demo</button><div class="sidebar-tools"><button type="button" class="sidebar-tool" title="Demo notifications off — click to enable" aria-label="Demo notifications off — click to enable" data-notification-toggle><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-1.5 2h15L18 16Z"/><path d="M9.5 20a2.7 2.7 0 0 0 5 0"/><g class="sidebar-tool-slash"><path d="M4.5 3.5 20 20.5"/><path d="M4 4 19.5 21"/></g></svg></button><button type="button" class="sidebar-tool" title="Environment variables" aria-label="Environment variables" data-modal-open="environment-modal"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="7.5" cy="16.5" r="3.6"/><path d="M10.2 13.8 20 4"/><path d="m16.2 7.8 2.6 2.6"/><path d="m13.4 10.6 2 2"/></svg></button></div></div>
     </aside>
     <label for="mobile-session-toggle" class="mobile-sidebar-backdrop" aria-label="Hide sessions"></label>
 

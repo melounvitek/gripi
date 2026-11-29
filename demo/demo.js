@@ -631,7 +631,7 @@
     const query = element.search.value.trim();
     element.clearFilters.hidden = element.filterCount.hidden = !element.project.value && !query;
     element.filterCount.textContent = `${visible.filter((session) => !session.pinned).length} of ${sessions.filter((session) => !session.pinned).length}`;
-    element.searchToggle.classList.toggle("is-active", !!query);
+    element.searchToggle.classList.toggle("is-active", !!query || !!element.project.value);
     if (element.sidebarScroll) element.sidebarScroll.scrollTop = scrollTop;
   }
 
@@ -926,7 +926,7 @@
   syncScrollbarGutter();
   window.addEventListener("resize", syncScrollbarGutter);
 
-  element.searchToggle.addEventListener("click", (event) => { const open = !element.searchForm.classList.contains("is-open"); element.searchForm.classList.toggle("is-open", open); event.currentTarget.setAttribute("aria-expanded", String(open)); if (open) element.search.focus(); });
+  element.searchToggle.addEventListener("click", (event) => { const open = !element.searchForm.classList.contains("is-open") || element.searchToggle.classList.contains("is-active"); element.searchForm.classList.toggle("is-open", open); event.currentTarget.setAttribute("aria-expanded", String(open)); if (open) element.search.focus(); });
   element.search.addEventListener("input", renderSidebar);
   function openSelectOnFirstTouch(trigger, closed, open) {
     let touchStart = null;

@@ -26,21 +26,15 @@ const activateRowTag = (control, isMobile) => isMobile ? control.press("Enter") 
 
 test("sidebar filters have matching heights and open on first activation", async ({ page, isMobile }, testInfo) => {
   await page.goto("/");
-  if (isMobile) await page.locator('label[aria-label="Open sessions"]').tap();
+  if (isMobile) {
+    await page.locator('label[aria-label="Open sessions"]').tap();
+    // Taps land where the drawer ends up.
+    await expect(page.locator(".session-sidebar")).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
+  }
   const row = page.locator(".sidebar-filter-row");
   const project = row.locator(".project-select-trigger");
   const tags = row.locator("[data-tag-chooser]");
-  const search = row.getByRole("button", { name: "Search sessions", exact: true });
-  const bounds = await row.locator(".project-select-trigger, .tag-filter-toggle, .sidebar-search-toggle").evaluateAll((controls) => controls.map((control) => {
-    const { y, height } = control.getBoundingClientRect();
-    return { y, height };
-  }));
-  expect(bounds).toHaveLength(3);
-  for (const bound of bounds) {
-    expect(bound.height).toBe(36);
-    expect(bound.y).toBe(bounds[0].y);
-  }
-  await page.locator(".sidebar-filters").screenshot({ path: testInfo.outputPath("sidebar-filters-36px.png"), animations: "disabled" });
+  const search = page.getByRole("button", { name: "Search sessions", exact: true });
   const activate = async (control) => {
     if (isMobile) {
       const bounds = await control.boundingBox();
@@ -48,14 +42,32 @@ test("sidebar filters have matching heights and open on first activation", async
       await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y - 2);
     } else await control.click();
   };
-  await activate(project);
-  await expect(page.getByRole("listbox")).toBeVisible();
-  await page.keyboard.press("Escape");
+  if (isMobile) {
+    // Chromium moves taps onto a nearby button, so only a hit test shows the target beyond the small icon.
+    const { x, y, width } = await search.boundingBox();
+    expect(await page.evaluate(([left, top]) => !!document.elementFromPoint(left, top)?.closest("[data-sidebar-search-toggle]"), [x + width / 2, y - 6])).toBe(true);
+  }
+  // The search button opens the filters too.
+  await expect(row).toBeHidden();
+  await activate(search);
+  await expect(search).toHaveAttribute("aria-expanded", "true");
+  await expect(row).toBeVisible();
+  const bounds = await row.locator(".project-select-trigger, .tag-filter-toggle").evaluateAll((controls) => controls.map((control) => {
+    const { y, height } = control.getBoundingClientRect();
+    return { y, height };
+  }));
+  expect(bounds).toHaveLength(2);
+  for (const bound of bounds) {
+    expect(bound.height).toBe(36);
+    expect(bound.y).toBe(bounds[0].y);
+  }
+  await page.locator(".sidebar-filters").screenshot({ path: testInfo.outputPath("sidebar-filters-36px.png"), animations: "disabled" });
+  // The tag chooser goes first: a tap leaves the focus in the search field, where Escape would close the filters.
   await activate(tags);
   await expect(page.getByRole("dialog", { name: "Filter by tag", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await activate(search);
-  await expect(search).toHaveAttribute("aria-expanded", "true");
+  await activate(project);
+  await expect(page.getByRole("listbox")).toBeVisible();
 });
 
 test("tag pickers stay beside desktop controls and fit narrow phone screens", async ({ page, isMobile }, testInfo) => {
@@ -252,8 +264,8 @@ test("tag filter combines across projects without switching conversation; pins b
     await expect.poll(() => new URL(page.url()).searchParams.get("tag")).toBe(tag);
     await expect(page.locator(".sessions-list .session-row")).toHaveCount(2);
     await expect(page.locator("[data-sidebar-filter-count]")).toHaveText(/^2 of \d+$/);
-    const filterHeights = await page.locator(".sidebar-filter-row .project-select-trigger, .tag-filter-toggle, .sidebar-search-toggle").evaluateAll((controls) => controls.map((control) => control.getBoundingClientRect().height));
-    expect(filterHeights).toEqual([36, 36, 36]);
+    const filterHeights = await page.locator(".sidebar-filter-row .project-select-trigger, .tag-filter-toggle").evaluateAll((controls) => controls.map((control) => control.getBoundingClientRect().height));
+    expect(filterHeights).toEqual([36, 36]);
     await expect(page.locator(".session-header-name")).toHaveText(current.name);
     await expect(page.getByLabel("Message to Pi")).toHaveValue("Keep this draft");
     await expect(page.locator(".pinned-sessions-list .session-row").filter({ has: page.locator(".session-title", { hasText: pin.name }) })).toHaveAttribute("data-session-path", pin.path);
