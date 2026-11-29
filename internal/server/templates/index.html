@@ -9,7 +9,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#18181e">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="{{.InstanceName}}">
+  <meta name="apple-mobile-web-app-title" content="Gripi ({{.InstanceName}})">
   <link rel="stylesheet" href="/assets/app.css?v={{.GatewayInstanceID}}">
 </head>
 <body class="{{if .SessionOnly}}session-only{{end}}{{if .HermesPanel}} hermes-panel-page{{end}}{{if .ScratchPage}} scratch-page{{end}}{{if .ScratchGone}} scratch-gone{{end}}" data-browser-access-enabled="{{.BrowserAccessEnabled}}" data-workspace-access-enabled="{{.WorkspaceAccessEnabled}}" data-gateway-instance-id="{{.GatewayInstanceID}}" data-home-dir="{{.Home}}">

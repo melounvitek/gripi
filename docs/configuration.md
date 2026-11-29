@@ -68,13 +68,13 @@ The gateway accepts request bodies up to 64 MiB; this limit is fixed. Set the sa
 
 ## Instance name
 
-`GRIPI_INSTANCE_NAME` tells gateways apart. It names the app that a browser installs from the gateway, such as on a phone’s home screen, so the apps of several gateways get different names. The sidebar shows it in place of the gateway’s address, which shows on hover.
+`GRIPI_INSTANCE_NAME` tells gateways apart. It names the app that a browser installs from the gateway, such as on a phone’s home screen, so the apps of several gateways get different names; the setting below names it `Gripi (office)`. The sidebar shows the name alone in place of the gateway’s address, which shows on hover.
 
 ```sh
 GRIPI_INSTANCE_NAME=office
 ```
 
-The installer asks for it, and `mise run setup` asks while it is missing. An empty answer saves the machine’s hostname without its domain, which the gateway uses without the setting too. Android shows about 12 characters under an app’s icon. An app that is already installed may keep its old name; install it again to rename it.
+The installer asks for it, and `mise run setup` asks while it is missing. An empty answer saves the machine’s hostname without its domain, which the gateway uses without the setting too. Some Android launchers show only about 12 characters under an app’s icon, so a short name fits best. An app that is already installed may keep its old name; install it again to rename it.
 
 ## Access approval
 

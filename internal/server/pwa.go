@@ -88,8 +88,8 @@ func (app *application) registerPWARoutes(mux *http.ServeMux) {
 func (app *application) webManifest(response http.ResponseWriter, _ *http.Request) {
 	response.Header().Set("Content-Type", "application/manifest+json")
 	writeJSON(response, manifest{
-		Name:            "Gripi · " + app.config.InstanceName,
-		ShortName:       app.config.InstanceName,
+		Name:            "Gripi (" + app.config.InstanceName + ")",
+		ShortName:       "Gripi (" + app.config.InstanceName + ")",
 		StartURL:        "/",
 		Scope:           "/",
 		Display:         "standalone",
