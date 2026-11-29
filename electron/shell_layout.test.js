@@ -50,7 +50,7 @@ test("desktop shell chrome remains usable in narrow or short windows", () => {
 
   assert.match(html, /#tabs\s*{[^}]*overflow-x:\s*auto;/s);
   assert.match(html, /#tabs\s*{[^}]*flex-shrink:\s*0;/s);
-  assert.match(html, /\.tab\s*{[^}]*flex:\s*0 1 220px;/s);
+  assert.match(html, /\.tab\s*{[^}]*flex:\s*0 1 auto;/s);
   assert.match(html, /\.panel\s*{[^}]*overflow:\s*auto;/s);
   assert.match(html, /\.card\s*{[^}]*box-sizing:\s*border-box;/s);
   assert.match(html, /@media \(max-height: 520px\)/);
@@ -140,7 +140,7 @@ test("desktop shell shows unread session counts in server tabs", () => {
   const shell = read("electron/shell.js");
 
   assert.match(shell, /const unreadSessionCounts = new Map\(\);/);
-  assert.match(shell, /button\.textContent = gatewayTabLabel\(gateway\);/);
+  assert.match(shell, /button\.append\(\.\.\.gatewayTabLabel\(gateway\)\);/);
   assert.match(shell, /function gatewayTabLabel\(gateway\)/);
   assert.match(shell, /\.session-sidebar\[data-unread-session-count\]/);
 });
