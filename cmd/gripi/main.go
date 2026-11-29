@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -278,9 +280,73 @@ func startLocalServer(handler http.Handler, path string) (*http.Server, error) {
 }
 
 func ensurePassword() error {
+	path, err := settingsPath()
+	if err != nil {
+		return err
+	}
+	value := make([]byte, 12)
+	if _, err := rand.Read(value); err != nil {
+		return err
+	}
+	password, added, err := addSetting(path, "GRIPI_ADMIN_PASSWORD", hex.EncodeToString(value))
+	if err != nil {
+		return err
+	}
+	if !added {
+		if password == "" {
+			return fmt.Errorf("GRIPI_ADMIN_PASSWORD is empty in %s; remove the line or set a password", path)
+		}
+		return nil
+	}
+	fmt.Printf("Generated GRIPI_ADMIN_PASSWORD in %s\nAdmin password: %s\nYou should change it by editing %s\n", path, password, path)
+	return nil
+}
+
+// askInstanceName asks on the terminal, because the installer runs setup with itself as the input, and Mise may hold
+// back output until a line ends.
+func askInstanceName() error {
+	var terminal io.ReadWriter
+	if tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0); err == nil {
+		defer tty.Close()
+		terminal = tty
+	}
+	return ensureInstanceName(terminal, os.Stdout)
+}
+
+func ensureInstanceName(terminal io.ReadWriter, stdout io.Writer) error {
+	path, err := settingsPath()
+	if err != nil {
+		return err
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if _, found := setting(contents, "GRIPI_INSTANCE_NAME"); found {
+		return nil
+	}
+	hostname := config.Hostname()
+	answer := ""
+	if terminal != nil {
+		fmt.Fprintf(terminal, "Name of this Gripi instance, shown on apps installed from a browser [%s]: ", hostname)
+		answer, _ = bufio.NewReader(terminal).ReadString('\n')
+	}
+	name := strings.TrimSpace(answer)
+	if name == "" {
+		name = hostname
+	}
+	if _, added, err := addSetting(path, "GRIPI_INSTANCE_NAME", name); err != nil || !added {
+		return err
+	}
+	fmt.Fprintf(stdout, "Saved GRIPI_INSTANCE_NAME=%s in %s\n", name, path)
+	return nil
+}
+
+// settingsPath is the gateway's env file.
+func settingsPath() (string, error) {
 	home := os.Getenv("HOME")
 	if home == "" {
-		return errors.New("HOME is required")
+		return "", errors.New("HOME is required")
 	}
 	configDirectory := os.Getenv("GRIPI_CONFIG_DIR")
 	if configDirectory == "" {
@@ -290,66 +356,65 @@ func ensurePassword() error {
 	if path == "" {
 		path = filepath.Join(configDirectory, "env")
 	}
+	return path, nil
+}
+
+// addSetting adds name=value to the env file unless the file sets name already, and returns the value the file sets.
+func addSetting(path, name, value string) (string, bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+		return "", false, err
+	}
+	// Writing through a link keeps an env file that is linked in, such as from dotfiles.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
 	}
 	unlock, err := lockPasswordFile(path)
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	defer unlock()
 
 	contents, err := os.ReadFile(path)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
-		return err
+		return "", false, err
 	}
 	if !missing {
 		if err := os.Chmod(path, 0600); err != nil {
-			return err
+			return "", false, err
 		}
 	}
-	for _, line := range strings.Split(string(contents), "\n") {
-		password, found := configuredPassword(line)
-		if !found {
-			continue
-		}
-		if password == "" {
-			return fmt.Errorf("GRIPI_ADMIN_PASSWORD is empty in %s; remove the line or set a password", path)
-		}
-		return nil
+	if current, found := setting(contents, name); found {
+		return current, false, nil
 	}
 
-	value := make([]byte, 12)
-	if _, err := rand.Read(value); err != nil {
-		return err
-	}
-	password := hex.EncodeToString(value)
 	addition := ""
 	if len(contents) > 0 && contents[len(contents)-1] != '\n' {
 		addition = "\n"
 	}
-	addition += "GRIPI_ADMIN_PASSWORD=" + password + "\n"
+	addition += name + "=" + value + "\n"
 	if err := writePasswordFile(path, contents, addition); err != nil {
-		return err
+		return "", false, err
 	}
 	if err := os.Chmod(path, 0600); err != nil {
-		return err
+		return "", false, err
 	}
-	fmt.Printf("Generated GRIPI_ADMIN_PASSWORD in %s\nAdmin password: %s\nYou should change it by editing %s\n", path, password, path)
-	return nil
+	return value, true, nil
 }
 
-func configuredPassword(line string) (string, bool) {
-	key, value, found := strings.Cut(strings.TrimSpace(line), "=")
-	if !found || strings.TrimSpace(key) != "GRIPI_ADMIN_PASSWORD" {
-		return "", false
+func setting(contents []byte, name string) (string, bool) {
+	for _, line := range strings.Split(string(contents), "\n") {
+		key, value, found := strings.Cut(strings.TrimSpace(line), "=")
+		if !found || strings.TrimSpace(key) != name {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 && ((value[0] == '\'' && value[len(value)-1] == '\'') || (value[0] == '"' && value[len(value)-1] == '"')) {
+			value = value[1 : len(value)-1]
+		}
+		return value, true
 	}
-	value = strings.TrimSpace(value)
-	if len(value) >= 2 && ((value[0] == '\'' && value[len(value)-1] == '\'') || (value[0] == '"' && value[len(value)-1] == '"')) {
-		value = value[1 : len(value)-1]
-	}
-	return value, true
+	return "", false
 }
 
 func writePasswordFile(path string, contents []byte, addition string) error {

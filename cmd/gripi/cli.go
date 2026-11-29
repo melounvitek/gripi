@@ -43,6 +43,7 @@ Session commands (need a running gateway on this machine):
 Gateway commands:
   serve     Start the gateway
   password  Create the admin password if it is missing
+  name      Ask for this gateway's name if it is missing
   check     Check that this build works with this machine's Pi
   worker    Manage computers that run sessions over SSH, and move sessions there and back
 
@@ -98,6 +99,14 @@ Example:
 
 Adds a random GRIPI_ADMIN_PASSWORD to ~/.config/gripi/env (or the file named
 by GRIPI_ENV_PATH) and prints it. Does nothing when a password is already set.
+`},
+	{name: "name", summary: "Ask for this gateway's name if it is missing", run: withoutArguments("name", askInstanceName), help: `Usage:
+  gripi name
+
+Asks for a name that tells this gateway apart, such as on the apps that
+browsers install from it, and adds it to ~/.config/gripi/env (or the file
+named by GRIPI_ENV_PATH) as GRIPI_INSTANCE_NAME. Saves the machine's hostname
+without an answer or a terminal. Does nothing when a name is already set.
 `},
 	// The update of every installed version runs the next version's "gripi check",
 	// so the command must keep its name and keep working without arguments.

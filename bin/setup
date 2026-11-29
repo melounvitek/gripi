@@ -9,3 +9,4 @@ mise exec -- npm ci
 mkdir -p tmp
 CGO_ENABLED=0 mise exec -- go build -o tmp/gripi ./cmd/gripi
 "$script_dir/gripi-password"
+tmp/gripi name

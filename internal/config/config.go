@@ -49,6 +49,7 @@ type Config struct {
 	ResourceMonitoringEnabled bool
 	RPCDiagnosticsEnabled     bool
 	SkillEnabled              bool
+	InstanceName              string
 	RPCIdleTimeout            time.Duration
 	RPCIdleSweep              time.Duration
 	PiCommand                 []string
@@ -218,6 +219,7 @@ func Load(environ []string) (Config, error) {
 		ResourceMonitoringEnabled: resourceMonitoringEnabled,
 		RPCDiagnosticsEnabled:     rpcDiagnosticsEnabled,
 		SkillEnabled:              skillEnabled,
+		InstanceName:              firstNonempty(strings.TrimSpace(values["GRIPI_INSTANCE_NAME"]), Hostname()),
 		RPCIdleTimeout:            time.Duration(idleTimeout) * time.Second,
 		RPCIdleSweep:              idleSweep,
 		PiCommand:                 piCommand,
@@ -228,6 +230,13 @@ func Load(environ []string) (Config, error) {
 		HermesDashboardPassword:   dashboardPassword,
 	}
 	return cfg, nil
+}
+
+// Hostname is the machine's name without its domain, which names the instance unless GRIPI_INSTANCE_NAME does.
+func Hostname() string {
+	hostname, _ := os.Hostname()
+	name, _, _ := strings.Cut(hostname, ".")
+	return firstNonempty(name, "Gripi")
 }
 
 // SocketPath is where gripi commands reach the gateway. It ignores the env file,

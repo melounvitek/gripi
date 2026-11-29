@@ -9,17 +9,20 @@ import (
 )
 
 func TestHandlerServesThePWAResources(t *testing.T) {
-	handler := newHandler(t, testConfig(t))
+	cfg := testConfig(t)
+	cfg.InstanceName = "office"
+	handler := newHandler(t, cfg)
 
 	manifestResponse := performRequest(handler, http.MethodGet, "http://example.com/manifest.webmanifest", "")
 	if manifestResponse.Code != http.StatusOK || manifestResponse.Header().Get("Content-Type") != "application/manifest+json" {
 		t.Fatalf("manifest response = %d, %q", manifestResponse.Code, manifestResponse.Header().Get("Content-Type"))
 	}
 	var manifest struct {
-		Name     string `json:"name"`
-		StartURL string `json:"start_url"`
-		Display  string `json:"display"`
-		Icons    []struct {
+		Name      string `json:"name"`
+		ShortName string `json:"short_name"`
+		StartURL  string `json:"start_url"`
+		Display   string `json:"display"`
+		Icons     []struct {
 			Source  string `json:"src"`
 			Purpose string `json:"purpose"`
 		} `json:"icons"`
@@ -27,7 +30,7 @@ func TestHandlerServesThePWAResources(t *testing.T) {
 	if err := json.Unmarshal(manifestResponse.Body.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Name != "Gripi" || manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) != 2 || manifest.Icons[1].Purpose != "maskable" {
+	if manifest.Name != "Gripi · office" || manifest.ShortName != "office" || manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) != 2 || manifest.Icons[1].Purpose != "maskable" {
 		t.Fatalf("manifest = %#v", manifest)
 	}
 
@@ -51,6 +54,24 @@ func TestHandlerServesThePWAResources(t *testing.T) {
 		if !strings.Contains(worker.Body.String(), text) {
 			t.Fatalf("worker does not contain %q", text)
 		}
+	}
+}
+
+func TestPageShowsTheInstanceNameWithItsAddressOnHover(t *testing.T) {
+	cfg, _, _, _ := fakePiConfig(t)
+	cfg.InstanceName = "office"
+
+	handler := startGateway(t, cfg)
+
+	page := serve(t, handler, http.MethodGet, "/", "")
+	notificationTest := serve(t, handler, http.MethodGet, "/notification-test", "")
+
+	appTitle := `<meta name="apple-mobile-web-app-title" content="office">`
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), appTitle) || !strings.Contains(page.Body.String(), `<div class="sidebar-server-origin" title="http://app.test">office</div>`) {
+		t.Fatalf("page = %d %s", page.Code, page.Body.String())
+	}
+	if notificationTest.Code != http.StatusOK || !strings.Contains(notificationTest.Body.String(), appTitle) {
+		t.Fatalf("notification test = %d %s", notificationTest.Code, notificationTest.Body.String())
 	}
 }
 

@@ -13,6 +13,7 @@ Boolean settings accept `1`, `true`, `yes`, or `on` for true and `0`, `false`, `
 | `GRIPI_ALLOW_INSECURE_REMOTE_HTTP` | off | [Server address](#server-address) |
 | `GRIPI_PERMITTED_HOSTS` | none | [Reverse proxy](#reverse-proxy) |
 | `GRIPI_TRUST_PROXY_HEADERS` | off | [Reverse proxy](#reverse-proxy) |
+| `GRIPI_INSTANCE_NAME` | the machine’s hostname | [Instance name](#instance-name) |
 | `GRIPI_BROWSER_AUTH_DISABLED` | off | [Disabling approval](#disabling-approval) |
 | `GRIPI_MULTI_USER_MODE` | off | [Multi-user mode](#multi-user-mode) |
 | `GRIPI_AUTO_APPROVE_PROJECTS` | on | [Project resource approval](#project-resource-approval) |
@@ -64,6 +65,16 @@ Only enable `GRIPI_TRUST_PROXY_HEADERS` when all traffic goes through a trusted 
 If a request uses a hostname that is not configured, Gripi blocks it and shows the setting to add. Follow that advice only if you recognize the hostname as your Gripi address.
 
 The gateway accepts request bodies up to 64 MiB; this limit is fixed. Set the same or a lower limit in your proxy, and do not let the proxy buffer request bodies without a limit.
+
+## Instance name
+
+`GRIPI_INSTANCE_NAME` tells gateways apart. It names the app that a browser installs from the gateway, such as on a phone’s home screen, so the apps of several gateways get different names. The sidebar shows it in place of the gateway’s address, which shows on hover.
+
+```sh
+GRIPI_INSTANCE_NAME=office
+```
+
+The installer asks for it, and `mise run setup` asks while it is missing. An empty answer saves the machine’s hostname without its domain, which the gateway uses without the setting too. Android shows about 12 characters under an app’s icon. An app that is already installed may keep its old name; install it again to rename it.
 
 ## Access approval
 

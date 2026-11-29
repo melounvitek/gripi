@@ -139,6 +139,29 @@ func TestLoadDefaults(t *testing.T) {
 	if !cfg.Production {
 		t.Fatal("Production = false")
 	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shortHostname, _, _ := strings.Cut(hostname, "."); cfg.InstanceName != shortHostname {
+		t.Fatalf("InstanceName = %q, hostname %q", cfg.InstanceName, hostname)
+	}
+}
+
+func TestLoadReadsTheInstanceNameFromTheGatewayEnv(t *testing.T) {
+	home := t.TempDir()
+	envPath := filepath.Join(home, "gateway.env")
+	if err := os.WriteFile(envPath, []byte("GRIPI_INSTANCE_NAME= office \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load([]string{"HOME=" + home, "GRIPI_ENV_PATH=" + envPath, "GRIPI_ADMIN_PASSWORD=secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.InstanceName != "office" {
+		t.Fatalf("InstanceName = %q", cfg.InstanceName)
+	}
 }
 
 func TestLoadEnablesHermesWithItsPathFromTheGatewayEnv(t *testing.T) {
