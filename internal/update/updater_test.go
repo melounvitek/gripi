@@ -57,7 +57,9 @@ func TestDesktopAppIsOutdatedWhenOriginMasterChangedItsFiles(t *testing.T) {
 	gitRun(t, fixture.checkout, "config", "user.email", "gateway@example.test")
 	gitRun(t, fixture.checkout, "config", "user.name", "Gateway Test")
 	gitRun(t, fixture.checkout, "switch", "--quiet", "-c", "feature", "origin/master")
-	os.WriteFile(filepath.Join(fixture.checkout, "electron", "main.js"), []byte("feature\n"), 0644)
+	if err := os.WriteFile(filepath.Join(fixture.checkout, "electron", "main.js"), []byte("feature\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	gitRun(t, fixture.checkout, "commit", "--quiet", "-am", "Change the app on a branch")
 	branch := gitOutput(t, fixture.checkout, "rev-parse", "HEAD")
 	updater := NewUpdater(fixture.checkout)
