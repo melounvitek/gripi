@@ -20,6 +20,8 @@ const GATEWAY_PRELOAD_PATH = path.join(__dirname, "gateway_preload.js");
 const SHELL_PAGE_PATH = path.join(__dirname, "shell.html");
 const WINDOW_ICON_PATH = path.join(__dirname, "assets", "icons", "1024x1024.png");
 const PC_ACCESS_SUPPORTED = process.platform === "linux";
+// The commit that the app was built from, which the gateway compares with its latest version. Development runs have none.
+const APP_COMMIT = (app.isPackaged && require("../package.json").gripiCommit) || null;
 const popupWindows = new Set();
 const gatewayWebContents = new Map();
 const downloadHandlerSessions = new WeakSet();
@@ -115,6 +117,8 @@ function registerGatewayConfigIpc() {
   ipcMain.handle("gateway-clipboard:write", (event, text) => {
     return writeGatewayClipboard(event, text);
   });
+
+  ipcMain.handle("gateway-app:commit", () => APP_COMMIT);
 
   ipcMain.handle("gateway-config:activate", (_event, id) => {
     const gateway = config.gateways.find((existingGateway) => existingGateway.id === id);

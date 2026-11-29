@@ -20,9 +20,9 @@
     "test:e2e": "npm run test:e2e:support && node e2e/support/managed_server.mjs && node e2e/support/managed_server.mjs --hermes",
     "test:e2e:external": "node e2e/support/external.mjs",
     "test:e2e:real": "node e2e/support/managed_server.mjs --real-pi --project=real-pi",
-    "dist": "electron-builder",
-    "dist:linux": "electron-builder --linux",
-    "dist:mac": "electron-builder --mac"
+    "dist": "electron-builder -c.extraMetadata.gripiCommit=$(git rev-parse HEAD)",
+    "dist:linux": "npm run dist -- --linux",
+    "dist:mac": "npm run dist -- --mac"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

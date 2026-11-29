@@ -150,7 +150,7 @@ cd ~/.local/share/gripi && git pull --ff-only && mise run setup
 
 Then start it again. `mise run setup` rebuilds the gateway; without it, `bin/start` keeps running the old build.
 
-To update the desktop app, run its installer again.
+To update the desktop app, run its installer again. The app's sidebar says when a newer version of the app is available, and copies the installer's command for you.
 
 ## Uninstalling
 

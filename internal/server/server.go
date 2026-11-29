@@ -78,6 +78,7 @@ type application struct {
 	subSessionReports       subSessionReports
 	resourceMonitor         resourceMonitor
 	updateCoordinator       updateCoordinator
+	desktopAppOutdated      func(context.Context, string) bool
 	ownsSession             func(*http.Request, string) bool
 	claimSession            func(*http.Request, string) (bool, error)
 	releaseSession          func(*http.Request, string) error
@@ -346,6 +347,7 @@ func newHandler(cfg config.Config, files fs.FS, adapter agent.Adapter, newBrowse
 	updater := update.NewUpdater(checkout)
 	updater.AdmitCutover = app.rpcClients.DrainIfIdle
 	updater.ResumeCutover = func() { app.rpcClients.ResumeAfterFailedShutdown() }
+	app.desktopAppOutdated = updater.DesktopAppOutdated
 	app.updateCoordinator = update.NewCoordinator(updater, app.requestGatewayRestart, app.rpcClients.BusySessionCount, app.rpcClients.DrainIfIdle)
 	if cfg.RPCIdleTimeout > 0 && cfg.RPCIdleSweep > 0 {
 		app.rpcMaintenance, _ = agent.NewMaintenance(cfg.RPCIdleSweep, app.cleanupIdleRPCClients, agent.LogMaintenanceError(os.Stderr))

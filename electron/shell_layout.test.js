@@ -109,6 +109,19 @@ test("desktop gateway webviews install an app clipboard bridge", () => {
   assert.match(preload, /stopImmediatePropagation\(\)/);
 });
 
+test("desktop gateway webviews tell the page the commit that the app was built from", () => {
+  const main = read("electron/main.js");
+  const preload = read("electron/gateway_preload.js");
+  const scripts = JSON.parse(read("package.json")).scripts;
+
+  assert.equal(scripts.dist, "electron-builder -c.extraMetadata.gripiCommit=$(git rev-parse HEAD)");
+  assert.equal(scripts["dist:linux"], "npm run dist -- --linux");
+  assert.equal(scripts["dist:mac"], "npm run dist -- --mac");
+  assert.match(main, /app\.isPackaged && require\("\.\.\/package\.json"\)\.gripiCommit/);
+  assert.match(main, /ipcMain\.handle\("gateway-app:commit", \(\) => APP_COMMIT\)/);
+  assert.match(preload, /appCommit: \(\) => ipcRenderer\.invoke\("gateway-app:commit"\)/);
+});
+
 test("desktop shell does not reset an existing gateway webview after in-app navigation", () => {
   const shell = read("electron/shell.js");
 

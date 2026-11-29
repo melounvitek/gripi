@@ -103,6 +103,67 @@ test("joins an update started elsewhere and reloads once the restarted gateway s
   await reloaded;
 });
 
+const desktopAppCommit = "a".repeat(40);
+const desktopAppUpdateCommand = "bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/melounvitek/gripi/master/bin/install | bash -s -- desktop'";
+
+// Stands in for the desktop app; apps from before appCommit leave it out.
+async function desktopApp(page, { appCommit = true } = {}) {
+  await page.addInitScript(([commit, reportsCommit]) => {
+    window.copiedTexts = [];
+    window.gripiElectron = { copyText: async (text) => { window.copiedTexts.push(text); return { ok: true }; } };
+    if (reportsCommit) window.gripiElectron.appCommit = async () => commit;
+  }, [desktopAppCommit, appCommit]);
+}
+
+async function mockDesktopAppUpdate(page, outdated) {
+  const asked = [];
+  await page.route(/\/desktop-app-update\?/, (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get("commit"));
+    return route.fulfill({ json: { outdated } });
+  });
+  return asked;
+}
+
+test("says when the desktop app is out of date and copies the command that updates it", async ({ page }) => {
+  await mockGateway(page, { state: "up_to_date" });
+  await desktopApp(page);
+  const asked = await mockDesktopAppUpdate(page, true);
+  await page.goto("/");
+  const notice = page.locator("[data-desktop-app-update]");
+
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("The desktop app is out of date.");
+  expect(asked).toContain(desktopAppCommit);
+  await notice.getByRole("button", { name: "Copy update command" }).click();
+  await expect(notice.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => window.copiedTexts)).toEqual([desktopAppUpdateCommand]);
+
+  // Switching sessions renders the sidebar again.
+  await selectSession(page, sessions.history);
+  await expect(notice).toBeVisible();
+});
+
+test("says that a desktop app from before it reported its commit is out of date", async ({ page }) => {
+  await mockGateway(page, { state: "up_to_date" });
+  await desktopApp(page, { appCommit: false });
+  const asked = await mockDesktopAppUpdate(page, false);
+  await page.goto("/");
+
+  await expect(page.getByText("The desktop app is out of date.")).toBeVisible();
+  expect(asked).toEqual([]);
+});
+
+test("keeps quiet about an up-to-date desktop app", async ({ page }) => {
+  await mockGateway(page, { state: "up_to_date" });
+  await desktopApp(page);
+  await mockDesktopAppUpdate(page, false);
+  const answered = page.waitForResponse(/\/desktop-app-update\?/);
+  await page.goto("/");
+
+  await answered;
+  await expect(page.locator("[data-desktop-app-update]")).toBeHidden();
+});
+
 const failedStep = {
   state: "dependency_failed",
   currentSha: "old11111",

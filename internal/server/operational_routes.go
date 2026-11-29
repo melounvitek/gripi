@@ -24,6 +24,7 @@ func (app *application) registerOperationalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /gateway-update", app.gatewayUpdateStatus)
 	mux.HandleFunc("POST /gateway-update/check", app.gatewayUpdateCheck)
 	mux.HandleFunc("POST /gateway-update", app.gatewayUpdateStart)
+	mux.HandleFunc("GET /desktop-app-update", app.desktopAppUpdate)
 }
 
 func (app *application) resourceUsage(response http.ResponseWriter, request *http.Request) {
@@ -59,6 +60,11 @@ func (app *application) gatewayUpdateCheck(response http.ResponseWriter, request
 
 func (app *application) gatewayUpdateStart(response http.ResponseWriter, _ *http.Request) {
 	app.writeUpdateSnapshot(response, http.StatusAccepted, app.updateCoordinator.Start())
+}
+
+func (app *application) desktopAppUpdate(response http.ResponseWriter, request *http.Request) {
+	response.Header().Set("Cache-Control", "no-store")
+	writeJSON(response, map[string]bool{"outdated": app.desktopAppOutdated(request.Context(), request.URL.Query().Get("commit"))})
 }
 
 func (app *application) writeUpdateSnapshot(response http.ResponseWriter, status int, snapshot update.Snapshot) {

@@ -1,6 +1,8 @@
 import { withReadState } from "./urls.js";
 
 const PROGRESS_STATES = ["waiting", "updating", "restarting"];
+// The desktop app's installer, which runs on the computer that runs the app rather than on the gateway's.
+const DESKTOP_APP_UPDATE_COMMAND = "bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/melounvitek/gripi/master/bin/install | bash -s -- desktop'";
 
 const failedStep = (failure) => `${failure.step} · ${failure.timedOut ? "timed out" : `exit ${failure.exitStatus}`}`;
 
@@ -12,6 +14,7 @@ export class GatewayUpdateController {
     this.instanceId = document.body.dataset.gatewayInstanceId;
     this.state = null;
     this.inProgress = false;
+    this.desktopAppOutdated = false;
     this.pollTimer = null;
     this.checkInterval = null;
     this.overlay = document.querySelector("[data-gateway-update-overlay]");
@@ -21,6 +24,8 @@ export class GatewayUpdateController {
       if (event.target.closest("[data-gateway-update-button]")) this.start();
       const copy = event.target.closest("[data-gateway-update-failure-copy]");
       if (copy) this.copyFailure(copy);
+      const copyCommand = event.target.closest("[data-desktop-app-update-copy]");
+      if (copyCommand) this.copy(copyCommand, DESKTOP_APP_UPDATE_COMMAND, "Copy update command");
     });
     // The open overlay makes the page inert, but shortcuts bound to the document would still act.
     // No preventDefault: browser shortcuts such as reload must keep working.
@@ -43,6 +48,8 @@ export class GatewayUpdateController {
   }
 
   apply(payload = this.state) {
+    const desktopAppUpdate = this.document.querySelector("[data-desktop-app-update]");
+    if (desktopAppUpdate) desktopAppUpdate.hidden = !this.desktopAppOutdated;
     if (!payload) return;
     this.state = payload;
     // Waiting for active sessions leaves the page usable so they can still be watched or aborted.
@@ -104,7 +111,25 @@ export class GatewayUpdateController {
     this.inProgress = PROGRESS_STATES.includes(payload.state);
     if (this.inProgress) this.poll();
     this.apply(payload);
+    // After the check, which fetched the latest version to compare the app with.
+    if (refresh) this.checkDesktopApp().catch(() => {});
     return payload;
+  }
+
+  async checkDesktopApp() {
+    const desktopApp = this.window.gripiElectron;
+    if (!desktopApp) return;
+    // Apps from before appCommit don't have the changes since, and development runs have no commit.
+    let outdated = true;
+    if (desktopApp.appCommit) {
+      const commit = await desktopApp.appCommit();
+      if (!commit) return;
+      const response = await fetch(`/desktop-app-update?commit=${encodeURIComponent(commit)}`, { headers: { "Accept": "application/json" }, cache: "no-store" });
+      if (!response.ok) return;
+      ({ outdated } = await response.json());
+    }
+    this.desktopAppOutdated = outdated;
+    this.apply();
   }
 
   async start() {
@@ -126,11 +151,15 @@ export class GatewayUpdateController {
     }
   }
 
-  async copyFailure(button) {
+  copyFailure(button) {
     const { targetSha, message, failure } = this.state;
-    const copied = await this.callbacks.copyText([`Update to ${targetSha} failed`, message, failedStep(failure), failure.output].join("\n")).catch(() => false);
+    this.copy(button, [`Update to ${targetSha} failed`, message, failedStep(failure), failure.output].join("\n"), "Copy details");
+  }
+
+  async copy(button, text, label) {
+    const copied = await this.callbacks.copyText(text).catch(() => false);
     button.textContent = copied ? "Copied" : "Copy failed";
-    setTimeout(() => { button.textContent = "Copy details"; }, 1200);
+    setTimeout(() => { button.textContent = label; }, 1200);
   }
 
   resume() {

@@ -42,6 +42,7 @@ async function handleCopyClick(event) {
 document.addEventListener("click", handleCopyClick, true);
 
 contextBridge.exposeInMainWorld("gripiElectron", {
+  appCommit: () => ipcRenderer.invoke("gateway-app:commit"),
   copyText: (text) => ipcRenderer.invoke("gateway-clipboard:write", text),
   showNotification: (payload) => ipcRenderer.invoke("gateway-notification:show", payload)
 });
