@@ -88,8 +88,8 @@ func (app *application) registerPWARoutes(mux *http.ServeMux) {
 func (app *application) webManifest(response http.ResponseWriter, _ *http.Request) {
 	response.Header().Set("Content-Type", "application/manifest+json")
 	writeJSON(response, manifest{
-		Name:            "Gripi",
-		ShortName:       "Gripi",
+		Name:            "Gripi · " + app.config.InstanceName,
+		ShortName:       app.config.InstanceName,
 		StartURL:        "/",
 		Scope:           "/",
 		Display:         "standalone",
@@ -129,6 +129,7 @@ func (app *application) serviceWorker(response http.ResponseWriter, _ *http.Requ
 func (app *application) notificationTest(response http.ResponseWriter, request *http.Request) {
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = app.templates.ExecuteTemplate(response, "notification_test.html", struct {
-		Nonce string
-	}{requestNonce(request)})
+		Nonce        string
+		InstanceName string
+	}{requestNonce(request), app.config.InstanceName})
 }
