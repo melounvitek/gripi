@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/melounvitek/gripi/internal/config"
 )
 
 // startupLog runs the gateway the test's environment configures on a free port
@@ -239,6 +242,103 @@ func TestConcurrentEnsurePasswordSelectsOneAuthoritativeValue(t *testing.T) {
 	if len(matches) != 1 {
 		t.Fatalf("password entries = %d in %q", len(matches), contents)
 	}
+}
+
+func TestEnsureInstanceNameAsksOnceAndKeepsTheAnswer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "env")
+	if err := os.WriteFile(path, []byte("GRIPI_ADMIN_PASSWORD=secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GRIPI_ENV_PATH", path)
+
+	var prompt, output strings.Builder
+	if err := ensureInstanceName(terminal(" office \n", &prompt), &output); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt.String(), "Name of this Gripi instance") || !strings.Contains(prompt.String(), "["+config.Hostname()+"]") {
+		t.Fatalf("prompt = %q", prompt.String())
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != "GRIPI_ADMIN_PASSWORD=secret\nGRIPI_INSTANCE_NAME=office\n" {
+		t.Fatalf("env contents = %q", contents)
+	}
+
+	prompt.Reset()
+	output.Reset()
+	if err := ensureInstanceName(terminal("home\n", &prompt), &output); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prompt.Len() != 0 || output.Len() != 0 || !bytes.Equal(after, contents) {
+		t.Fatalf("second run asked %q, printed %q and left %q", prompt.String(), output.String(), after)
+	}
+}
+
+func TestEnsureInstanceNameSavesTheHostnameWithoutAnAnswer(t *testing.T) {
+	for name, answer := range map[string]io.ReadWriter{"blank answer": terminal("\n", io.Discard), "no terminal": nil} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "env")
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("GRIPI_ENV_PATH", path)
+
+			if err := ensureInstanceName(answer, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(contents) != "GRIPI_INSTANCE_NAME="+config.Hostname()+"\n" {
+				t.Fatalf("env contents = %q", contents)
+			}
+		})
+	}
+}
+
+func TestEnsureInstanceNameKeepsALinkedEnvFile(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "dotfiles", "gripi.env")
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("GRIPI_ADMIN_PASSWORD=secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "env")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GRIPI_ENV_PATH", path)
+
+	if err := ensureInstanceName(terminal("office\n", io.Discard), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("env file = %v, %v", info, err)
+	}
+	contents, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != "GRIPI_ADMIN_PASSWORD=secret\nGRIPI_INSTANCE_NAME=office\n" {
+		t.Fatalf("linked env contents = %q", contents)
+	}
+}
+
+// terminal answers a prompt with answer and shows it on screen.
+func terminal(answer string, screen io.Writer) io.ReadWriter {
+	return struct {
+		io.Reader
+		io.Writer
+	}{strings.NewReader(answer), screen}
 }
 
 func TestEnsurePasswordRequiresHome(t *testing.T) {

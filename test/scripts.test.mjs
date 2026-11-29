@@ -151,7 +151,7 @@ test("bootstrap installer refuses to overwrite an existing gateway installation"
   await assert.rejects(readFile(fixture.calls));
 });
 
-test("setup installs Node dependencies, builds Go, and delegates password creation", async () => {
+test("setup installs Node dependencies, builds Go, and delegates password and instance name creation", async () => {
   const root = temporaryDirectory();
   const project = path.join(root, "project");
   const fakeBin = path.join(root, "fake-bin");
@@ -167,8 +167,11 @@ if [ "$*" = "exec -- go build -o tmp/gripi ./cmd/gripi" ]; then
   mkdir -p tmp
   cat > tmp/gripi <<'EOF'
 #!/bin/sh
-[ "$1" = password ] || exit 2
-printf 'GRIPI_ADMIN_PASSWORD=0123456789abcdef01234567\n' > "$GRIPI_ENV_PATH"
+case "$1" in
+  password) printf 'GRIPI_ADMIN_PASSWORD=0123456789abcdef01234567\n' > "$GRIPI_ENV_PATH" ;;
+  name) printf 'GRIPI_INSTANCE_NAME=office\n' >> "$GRIPI_ENV_PATH" ;;
+  *) exit 2 ;;
+esac
 EOF
   chmod +x tmp/gripi
 fi
@@ -177,7 +180,7 @@ fi
   assert.equal(result.status, 0, result.stderr);
   // Workers run the uploaded gateway binary, so it must be static.
   assert.deepEqual((await readFile(calls, "utf8")).trim().split("\n"), ["exec -- npm ci", "CGO_ENABLED=0 exec -- go build -o tmp/gripi ./cmd/gripi"]);
-  assert.equal(await readFile(envPath, "utf8"), "GRIPI_ADMIN_PASSWORD=0123456789abcdef01234567\n");
+  assert.equal(await readFile(envPath, "utf8"), "GRIPI_ADMIN_PASSWORD=0123456789abcdef01234567\nGRIPI_INSTANCE_NAME=office\n");
 });
 
 test("password wrapper requires and delegates to the built Go gateway", async () => {
