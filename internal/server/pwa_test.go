@@ -30,7 +30,7 @@ func TestHandlerServesThePWAResources(t *testing.T) {
 	if err := json.Unmarshal(manifestResponse.Body.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Name != "Gripi · office" || manifest.ShortName != "office" || manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) != 2 || manifest.Icons[1].Purpose != "maskable" {
+	if manifest.Name != "Gripi (office)" || manifest.ShortName != "Gripi (office)" || manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) != 2 || manifest.Icons[1].Purpose != "maskable" {
 		t.Fatalf("manifest = %#v", manifest)
 	}
 
@@ -66,7 +66,7 @@ func TestPageShowsTheInstanceNameWithItsAddressOnHover(t *testing.T) {
 	page := serve(t, handler, http.MethodGet, "/", "")
 	notificationTest := serve(t, handler, http.MethodGet, "/notification-test", "")
 
-	appTitle := `<meta name="apple-mobile-web-app-title" content="office">`
+	appTitle := `<meta name="apple-mobile-web-app-title" content="Gripi (office)">`
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), appTitle) || !strings.Contains(page.Body.String(), `<div class="sidebar-server-origin" title="http://app.test">office</div>`) {
 		t.Fatalf("page = %d %s", page.Code, page.Body.String())
 	}
