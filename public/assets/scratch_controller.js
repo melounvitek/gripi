@@ -150,28 +150,21 @@ export class ScratchController {
       const incognito = event.target.closest("[data-scratch-incognito-toggle]");
       if (incognito) this.tellOverlay({ scratchOpen: incognito.getAttribute("aria-pressed") === "true" ? { new: "1" } : { incognito: "1" } });
     });
-    this.watchFirstMessage();
     this.window.addEventListener("message", (event) => {
       if (event.origin !== this.window.location.origin || event.source !== this.window.parent) return;
       if (event.data === "gripi:scratch-focus") this.focusConversation();
     });
   }
 
-  // An empty session is no longer empty once its conversation shows a message, which names it, as Pi does once it saves
-  // it. A slash command, such as /model, shows none.
-  watchFirstMessage() {
-    const conversation = this.document.getElementById("conversation-scroll");
-    if (!conversation || !this.document.body.classList.contains("scratch-fresh")) return;
-    const observer = new this.window.MutationObserver(() => {
-      const message = conversation.querySelector("article.message");
-      if (!message) return;
-      observer.disconnect();
-      this.document.body.classList.remove("scratch-fresh");
-      const name = this.document.querySelector("[data-scratch-name]");
-      const first = conversation.querySelector('article[data-role="user"] .message-body');
-      if (name && !name.textContent && first) name.textContent = first.textContent.trim().split("\n")[0];
-    });
-    observer.observe(conversation, { childList: true, subtree: true });
+  // Pi took a message, so the session is no longer empty, and its first message names it, as Pi does once it saves it.
+  // A slash command that Gripi answers, such as /model, sends Pi none.
+  userMessageShown() {
+    const body = this.document.body;
+    if (!this.page || !body.classList.contains("scratch-fresh")) return;
+    body.classList.remove("scratch-fresh");
+    const name = this.document.querySelector("[data-scratch-name]");
+    const first = this.document.querySelector('#conversation-scroll article[data-role="user"] .message-body');
+    if (name && !name.textContent && first) name.textContent = first.textContent.trim().split("\n")[0];
   }
 
   openRecent(row) {

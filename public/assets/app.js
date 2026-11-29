@@ -1598,6 +1598,7 @@ function renderEvent(event) {
 
   if (["message_start", "message_update", "message_end"].includes(event.type)) {
     const outcome = liveMessageRenderer.renderMessageEvent(event);
+    if (liveMessageParser.eventMessage(event)?.role === "user") scratchController.userMessageShown();
     // Render first: a coalesced tool delta can also carry previously unseen text.
     if (["toolcall_start", "toolcall_delta", "toolcall_end"].includes(event.assistantMessageEvent?.type)) {
       liveMessageRenderer.clearLiveAssistantStreaming();

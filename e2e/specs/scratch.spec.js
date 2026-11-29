@@ -80,6 +80,10 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   await expect(modelDialog).toBeHidden();
   await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeVisible();
   await expect(frame.locator("[data-scratch-name]")).toHaveText("");
+  // So does one that Gripi answers in the conversation.
+  await sendPrompt(frame, "/login");
+  await expect(frame.getByText("/login isn’t available in Gripi.")).toBeVisible();
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeVisible();
 
   await frame.locator("#image-input").setInputFiles({ name: "scratch.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 40, height: 40 } }) });
   await sendPrompt(frame, question);

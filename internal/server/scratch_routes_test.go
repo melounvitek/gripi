@@ -389,10 +389,15 @@ func TestIncognitoScratchSessionsBelongToTheirWorkspace(t *testing.T) {
 		t.Fatalf("choose a model = %d %s", response.Code, response.Body.String())
 	}
 	var next scratchPayload
-	request = formActionRequest("/scratch/open", map[string]string{"incognito": "1"}, true)
-	request.Header.Set("Cookie", "gripi_workspace=workspace-b")
-	if response := serveAction(handler, request); response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &next) != nil {
-		t.Fatalf("a new incognito session = %d %s", response.Code, response.Body.String())
+	for _, fields := range []map[string]string{{"new": "1"}, {"incognito": "1"}} {
+		request = formActionRequest("/scratch/open", fields, true)
+		request.Header.Set("Cookie", "gripi_workspace=workspace-b")
+		if response := serveAction(handler, request); response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &next) != nil {
+			t.Fatalf("open %v = %d %s", fields, response.Code, response.Body.String())
+		}
+	}
+	if next.Session == scratch["workspace-b"].Session {
+		t.Fatal("workspace-b's incognito session didn't end")
 	}
 	if model := scratchModel(t, handler, "workspace-b", next.Session); model != "e2e/fixture-model medium" {
 		t.Fatalf("another workspace's scratch session runs %s", model)
