@@ -1598,6 +1598,7 @@ function renderEvent(event) {
 
   if (["message_start", "message_update", "message_end"].includes(event.type)) {
     const outcome = liveMessageRenderer.renderMessageEvent(event);
+    if (liveMessageParser.eventMessage(event)?.role === "user") scratchController.userMessageShown();
     // Render first: a coalesced tool delta can also carry previously unseen text.
     if (["toolcall_start", "toolcall_delta", "toolcall_end"].includes(event.assistantMessageEvent?.type)) {
       liveMessageRenderer.clearLiveAssistantStreaming();
@@ -1946,6 +1947,8 @@ async function refreshSessionInBackground(controller, generation) {
   if (!liveAgentRunning) voiceCallController.replyFinishedOnPage();
   resetEventCursor();
   updateSessionHeaderName(payload.title);
+  // The refresh skipped the events of the messages that Pi took, which the conversation shows instead.
+  if (document.querySelector('#conversation-scroll article[data-role="user"]:not([data-optimistic])')) scratchController.userMessageShown();
   refreshSessionStatus(generation).catch(() => {});
   if (!restorePreservedConversationScroll(scrollSnapshot)) conversationController.scrollToBottom("auto", { force: true });
   conversationController.updateJumpControls();
@@ -2740,7 +2743,7 @@ function bindPageLifetimeControls() {
 
 function bindSessionControls() {
   promptTextarea?.addEventListener("keydown", (event) => {
-    if (event.isComposing) return;
+    if (event.isComposing || scratchController.handleComposerKey(event)) return;
 
     if (promptTextarea.value.startsWith("/") && commandList?.classList.contains("is-visible")) {
       const commands = visibleCommands();
@@ -3536,8 +3539,8 @@ document.addEventListener("submit", async (event) => {
       return;
     }
     const payload = await response.json();
-    // The scratch session has ended, and goes on as the new session.
-    if (form.getAttribute("action") === "/scratch/continue") scratchController.discarded();
+    // The scratch session goes on as the new session.
+    if (form.getAttribute("action") === "/scratch/continue") scratchController.continued();
     closeModal(modal);
     await switchSession(payload.redirect || `/?session=${encodeURIComponent(payload.session)}`, { push: true, focus: true });
   } catch (_error) {

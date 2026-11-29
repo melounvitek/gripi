@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -139,10 +140,13 @@ type pageView struct {
 	// VoiceEnabled offers Hermes sessions a voice conversation.
 	VoiceEnabled bool
 	// ScratchPage is the page of the user's scratch session, which the scratch overlay shows, and ScratchGone tells that
-	// the session has ended. ScratchExists tells that the user has one.
-	ScratchPage   bool
-	ScratchGone   bool
-	ScratchExists bool
+	// the session has ended. ScratchIncognito tells that Pi keeps it only in memory, and ScratchFresh that it is still
+	// empty, when its page lists ScratchRecent, the user's saved scratch sessions, the latest first.
+	ScratchPage      bool
+	ScratchGone      bool
+	ScratchIncognito bool
+	ScratchFresh     bool
+	ScratchRecent    []*agent.Session
 	// SubSession tells that the selected session is linked under another, so its page leaves notifying to the sidebar,
 	// which shows only the replies to the user's own turns as completed.
 	SubSession bool
@@ -183,10 +187,10 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		return nil, err
 	}
 	hermesPanel := params.Get("session_only") == "1" && app.agentOf(params.Get("session")) == "hermes"
-	// Pages never list a scratch session; only the scratch overlay's page shows it, and once it has ended, that page
-	// says so rather than show another session, also of a key that names one.
+	// Only the scratch overlay's page shows a scratch session, and once it has ended, that page says so rather than show
+	// another session, also of a key that names one.
 	scratchPage := params.Get("session_only") == "1" && params.Get("scratch") == "1"
-	scratchOwned := scratchPage && app.ownsScratch(request, params.Get("session"))
+	scratchIncognito := scratchPage && app.ownsScratch(request, params.Get("session"))
 	// Pages don't list Hermes's conversations, so the Hermes panel's page adds its own.
 	if hermesPanel {
 		if session, saved := app.sessionStore.Session(params.Get("session")); saved {
@@ -206,7 +210,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		if app.rpcClients.Registered(pending.Path) && (app.ownsSession == nil || app.ownsSession(request, pending.Path)) {
 			unresolvedPendingCWDs[pending.CWD] = true
 		}
-		if knownPaths[pending.Path] || app.scratch.contains(pending.Path) {
+		if knownPaths[pending.Path] || app.scratch.contains(pending.Path) || app.scratch.inRoot(pending.CWD) {
 			continue
 		}
 		all = append(all, &agent.Session{Path: pending.Path, ID: pending.ID, CWD: pending.CWD, DisplayName: "New session (pending first assistant response)", CreatedAt: pending.CreatedAt, ModifiedAt: pending.CreatedAt, ConversationActivityAt: pending.CreatedAt, Agent: app.agentOf(pending.Path)})
@@ -237,9 +241,21 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	}
 	app.rememberSessionHashes(all)
 	params = request.URL.Query()
-	// A page shows Hermes's conversations only in the Hermes panel, the session-only page of one of them.
+	// A page shows Hermes's conversations only in the Hermes panel, the session-only page of one of them, and saved
+	// scratch sessions only in the scratch overlay's page.
+	var scratchSaved *agent.Session
+	var scratchRecent []*agent.Session
+	scratchFolder, _ := app.scratchFolder(request)
 	if !commandRequest(request) {
 		all = slices.DeleteFunc(all, func(session *agent.Session) bool {
+			if app.scratch.inRoot(session.CWD) {
+				if scratchPage && session.CWD == scratchFolder && session.Path == params.Get("session") {
+					scratchSaved = session
+				} else if scratchPage && session.CWD == scratchFolder {
+					scratchRecent = append(scratchRecent, session)
+				}
+				return true
+			}
 			return session.Agent == "hermes" && !(hermesPanel && session.Path == params.Get("session"))
 		})
 	}
@@ -254,9 +270,15 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		selectedProject = ""
 	}
 	var selected *agent.Session
-	if scratchOwned {
+	if scratchIncognito {
 		cwd, _ := app.pendingSessions.CWD(params.Get("session"))
 		selected = &agent.Session{Path: params.Get("session"), CWD: cwd, DisplayName: "Scratch", Agent: app.agentOf(params.Get("session"))}
+	} else if scratchSaved != nil {
+		selected = scratchSaved
+	} else if scratchPage && app.savedScratchSession(request, params.Get("session")) {
+		// Pi names a saved scratch session after its first message, once it saves it.
+		cwd, _ := app.pendingSessions.CWD(params.Get("session"))
+		selected = &agent.Session{Path: params.Get("session"), CWD: cwd, Agent: app.agentOf(params.Get("session"))}
 	} else if scratchPage {
 		selected = &agent.Session{DisplayName: "Scratch"}
 	} else if params.Get("no_session") != "1" {
@@ -280,16 +302,25 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	var selectedSync *agent.SyncResult
 	externalFollow := make(map[string]bool)
 	if app.guard != nil {
-		for _, session := range all {
+		inspected := all
+		// The scratch overlay's page inspects its saved scratch session too, which no list holds.
+		if scratchSaved != nil {
+			inspected = append(slices.Clip(all), scratchSaved)
+		}
+		for _, session := range inspected {
+			includePosition := includeConversation && session == selected
+			var state *agent.SyncResult
 			// Do not attribute appends while an owned pending client could manage this file.
 			if knownPaths[session.Path] && (app.rpcClients.Active(session.Path) || !unresolvedPendingCWDs[session.CWD]) {
-				includePosition := includeConversation && session == selected
-				state := app.guard.InspectIfAvailable(request.Context(), session.Path, includePosition)
-				if includePosition {
-					selectedSync = state
-				}
+				state = app.guard.InspectIfAvailable(request.Context(), session.Path, includePosition)
 			}
-			if state := app.guard.KnownBlocked(session.Path); state != nil && state.Mode == agent.SyncExternalFollow {
+			known := app.guard.KnownBlocked(session.Path)
+			// Uninspected, such as beside a pending session, as a saved scratch session is beside the empty one, the page
+			// shows what the guard knows already.
+			if includePosition {
+				selectedSync = cmp.Or(state, known)
+			}
+			if known != nil && known.Mode == agent.SyncExternalFollow {
 				externalFollow[session.Path] = true
 			}
 		}
@@ -309,7 +340,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	if err != nil {
 		return nil, err
 	}
-	view := &pageView{Request: request, Nonce: requestNonce(request), ServerOrigin: absoluteRedirectURL(request, "", app.config.TrustProxyHeaders), InstanceName: app.config.InstanceName, Params: params, Sessions: all, Selected: selected, SelectedProject: selectedProject, SearchQuery: strings.TrimSpace(params.Get("session_search")), Unread: unread, Pinned: pinned, SessionOnly: params.Get("session_only") == "1", GatewayInstanceID: app.instanceID, Home: app.config.Home, BrowserAccessEnabled: !app.config.BrowserAuthDisabled, WorkspaceAccessEnabled: app.config.MultiUserMode, ResourceMonitoringEnabled: app.config.ResourceMonitoringEnabled, SidebarMetadataDeferred: metadataDeferred, SidebarActivity: make(map[string]sidebarActivity), HermesEnabled: app.config.HermesPath != "", HermesPanel: hermesPanel, VoiceEnabled: app.voice != nil, ScratchPage: scratchPage, ScratchGone: scratchPage && !scratchOwned, ScratchExists: app.scratch.key(currentWorkspaceID(request)) != ""}
+	view := &pageView{Request: request, Nonce: requestNonce(request), ServerOrigin: absoluteRedirectURL(request, "", app.config.TrustProxyHeaders), InstanceName: app.config.InstanceName, Params: params, Sessions: all, Selected: selected, SelectedProject: selectedProject, SearchQuery: strings.TrimSpace(params.Get("session_search")), Unread: unread, Pinned: pinned, SessionOnly: params.Get("session_only") == "1", GatewayInstanceID: app.instanceID, Home: app.config.Home, BrowserAccessEnabled: !app.config.BrowserAuthDisabled, WorkspaceAccessEnabled: app.config.MultiUserMode, ResourceMonitoringEnabled: app.config.ResourceMonitoringEnabled, SidebarMetadataDeferred: metadataDeferred, SidebarActivity: make(map[string]sidebarActivity), HermesEnabled: app.config.HermesPath != "", HermesPanel: hermesPanel, VoiceEnabled: app.voice != nil, ScratchPage: scratchPage, ScratchGone: scratchPage && selected.Path == "", ScratchIncognito: scratchIncognito, ScratchRecent: scratchRecent}
 	view.ExternalFollow = externalFollow
 	if view.SearchQuery != "" {
 		view.SessionFound = params.Get("session_found")
@@ -409,7 +440,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 			read = func() (agent.Window, error) {
 				return app.sessionStore.Window(selected.Path, leafID, leafSupplied, nil, nil)
 			}
-		} else if scratchOwned {
+		} else if scratchIncognito {
 			read = func() (agent.Window, error) {
 				window, err := app.scratchWindow(request.Context(), selected.Path, nil, nil)
 				// Without its history, such as when Pi doesn't answer in time, the page shows the live run.
@@ -439,6 +470,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 			}
 		}
 		view.Window = window
+		view.ScratchFresh = scratchPage && selected.Path != "" && len(window.Messages) == 0 && !snapshot.AgentRunning
 		view.Attachments = make(map[*agent.Message]sessions.AttachmentMatch)
 		if saved {
 			view.Attachments = (sessions.AttachmentStore{Root: app.config.AttachmentsRoot, Keys: app.sessionStore}).Match(selected.Path, window.Messages)
@@ -819,7 +851,7 @@ func templateFunctions(markdownRenderer interface{ Render(string) string }) temp
 			return relationData{view, session, current}
 		},
 		"messageData":    func(view *pageView, message *agent.Message) messageData { return messageData{view, message} },
-		"sidebarLoadURL": sidebarLoadURL, "filtersClearURL": filtersClearURL, "agentLabel": agentLabel, "hermesGlyph": hermesGlyph, "scratchGlyph": scratchGlyph, "serverIcon": serverIcon,
+		"sidebarLoadURL": sidebarLoadURL, "filtersClearURL": filtersClearURL, "agentLabel": agentLabel, "hermesGlyph": hermesGlyph, "scratchGlyph": scratchGlyph, "incognitoGlyph": incognitoGlyph, "serverIcon": serverIcon,
 		"messageClass": messageClass, "messageRoleLabel": messageRoleLabel, "messageFingerprint": messageFingerprint, "messageTime": func(value time.Time) string { return messageTimeLabel(value, time.Now()) },
 		"messageBody": func(message *agent.Message) template.HTML {
 			if (message.Role == "assistant" || message.Role == "custom" || message.Thinking) && !message.Compact {
@@ -1377,8 +1409,13 @@ func agentLabel(name string) string {
 }
 
 // hermesGlyph is Hermes's caduceus, which marks the Hermes panel and its button.
-// scratchGlyph is an incognito hat and glasses, as browsers show their private windows.
+// scratchGlyph is a note with a folded corner.
 func scratchGlyph() template.HTML {
+	return `<svg class="scratch-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h14v9.5L13.5 19H5z"/><path d="M13.5 19v-5.5H19"/><path d="M8.5 8.5h7M8.5 12h4"/></svg>`
+}
+
+// incognitoGlyph is an incognito hat and glasses, as browsers show their private windows.
+func incognitoGlyph() template.HTML {
 	return `<svg class="scratch-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 10 8 4.5h8L17.5 10"/><path d="M3 10.5h18"/><circle cx="7.5" cy="16" r="2.8"/><circle cx="16.5" cy="16" r="2.8"/><path d="M10.3 16q1.7-1.2 3.4 0"/></svg>`
 }
 

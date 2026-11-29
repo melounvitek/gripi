@@ -3,17 +3,15 @@ import path from "node:path";
 import { prompts, replies, sessions } from "../support/contract.mjs";
 import { expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
 
-const question = "Scratch question that no session holds";
-
-// Each test starts without a scratch session.
+// Each test starts with a new scratch session, which ends an incognito one.
 test.beforeEach(async ({ page }) => {
-  expect((await page.request.post("/scratch/discard", { headers: { Accept: "application/json" } })).ok()).toBe(true);
+  expect((await page.request.post("/scratch/open", { form: { new: "1" }, headers: { Accept: "application/json" } })).ok()).toBe(true);
   await page.goto("/");
   await selectSession(page, sessions.marker);
 });
 
 function scratchButton(page) {
-  return page.getByRole("button", { name: "Scratch session, not saved" });
+  return page.getByRole("button", { name: "Scratch session", exact: true });
 }
 
 // The button blinks while Pi works, and shows a dot when Pi finished while the overlay was hidden.
@@ -52,21 +50,49 @@ async function expectLoadedImage(image) {
   await expect.poll(() => image.evaluate((element) => element.naturalWidth)).toBeGreaterThan(0);
 }
 
-test("a scratch session opens over the page, keeps its conversation and images, and is never listed or stored", async ({ page }) => {
+function recentRows(frame) {
+  return frame.getByRole("listbox", { name: "Recent scratch sessions" }).getByRole("option");
+}
+
+async function startIncognito(page) {
+  const frame = scratch(page);
+  await frame.getByRole("button", { name: "incognito", exact: true }).click();
+  await expect(frame.getByText("incognito · not saved")).toBeVisible();
+  await expect(overlay(page)).not.toHaveClass(/is-loading/);
+}
+
+test("a scratch session opens over the page, is saved, and only a new scratch session lists it", async ({ page }) => {
   const url = page.url();
-  await expect(scratchButton(page)).not.toHaveClass(/is-active/);
+  const question = `Scratch question ${Date.now()}`;
   await openScratch(page);
-  await expect(scratchButton(page)).toHaveClass(/is-active/);
   await expect(page.locator(".app-shell")).toHaveJSProperty("inert", true);
   const frame = scratch(page);
-  await expect(frame.getByText("not saved")).toBeVisible();
-  await expect(frame.getByText("no folder")).toBeVisible();
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  await expect(composer).toBeFocused();
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeVisible();
+
+  // A slash command, such as /model, leaves the session empty.
+  await composer.fill("/model");
+  await frame.locator(".prompt-form").evaluate((form) => form.requestSubmit());
+  const modelDialog = frame.getByRole("dialog", { name: "Model & thinking" });
+  await expect(modelDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(modelDialog).toBeHidden();
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeVisible();
+  await expect(frame.locator("[data-scratch-name]")).toHaveText("");
+  // So does one that Gripi answers in the conversation.
+  await sendPrompt(frame, "/login");
+  await expect(frame.getByText("/login isn’t available in Gripi.")).toBeVisible();
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeVisible();
 
   await frame.locator("#image-input").setInputFiles({ name: "scratch.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 40, height: 40 } }) });
   await sendPrompt(frame, question);
   await expect(message(frame, "assistant", replies.standard)).toBeVisible();
   await expectRunFinished(frame);
   await expectLoadedImage(message(frame, "user", question).locator("img"));
+  await expect(frame.locator("[data-scratch-name]")).toHaveText(question);
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeHidden();
+  const key = await scratchKey(page);
 
   // Ctrl+Shift+N hides it, and the page is as it was.
   await page.keyboard.press("Control+Shift+N");
@@ -74,34 +100,107 @@ test("a scratch session opens over the page, keeps its conversation and images, 
   await expect(page.locator(".app-shell")).toHaveJSProperty("inert", false);
   expect(page.url()).toBe(url);
 
-  // After a reload, Ctrl+Shift+N shows it again, with its conversation from Pi.
+  // After a reload, Ctrl+Shift+N shows it again, with its conversation.
   await page.reload();
-  await expect(scratchButton(page)).toHaveClass(/is-active/);
   await page.keyboard.press("Control+Shift+N");
   await expect(overlay(page)).toBeVisible();
   await expect(message(scratch(page), "assistant", replies.standard)).toBeVisible();
   await expectLoadedImage(message(scratch(page), "user", question).locator("img"));
-  const key = await scratchKey(page);
+  await expect(scratch(page).locator("[data-scratch-name]")).toHaveText(question);
+  expect(await scratchKey(page)).toBe(key);
   await page.keyboard.press("Control+Shift+N");
   await expect(overlay(page)).toBeHidden();
 
-  // No list shows it, and the browser keeps nothing of it.
+  // The sidebar and the palette don't list it.
   await page.keyboard.press("Control+K");
   const palette = page.getByRole("dialog", { name: "Go to or run" });
   await palette.getByRole("combobox").fill("Scratch question");
   await expect(palette.locator(".command-palette-name", { hasText: question })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".session-sidebar")).not.toContainText(question);
+
+  // A new scratch session lists it first, and from the empty composer, the arrow keys and Enter open it again.
+  await openScratch(page);
+  await scratch(page).getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, key);
+  await expect(overlay(page)).not.toHaveClass(/is-loading/);
+  await expect(composer).toBeFocused();
+  await expect(recentRows(scratch(page)).first()).toContainText(question);
+  await composer.press("ArrowDown");
+  await expect(recentRows(scratch(page)).first()).toHaveAttribute("aria-selected", "true");
+  await composer.press("Enter");
+  await expect.poll(() => scratchKey(page)).toBe(key);
+  await expect(message(scratch(page), "user", question)).toBeVisible();
+
+  // So does a click.
+  await scratch(page).getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, key);
+  await recentRows(scratch(page)).first().click();
+  await expect.poll(() => scratchKey(page)).toBe(key);
+  await expect(message(scratch(page), "user", question)).toBeVisible();
+});
+
+test("a scratch session's first message counts when the page restores it from the gateway after missed events", async ({ page }) => {
+  const question = `Scratch question ${Date.now()}`;
+  await openScratch(page);
+  const frame = scratch(page);
+  await page.route(/\/events(?:\?|$)/, (route) => route.fulfill({ json: { events: [], last_seq: 0, missed: true } }));
+  await sendPrompt(frame, question);
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  await expect(frame.locator("[data-scratch-name]")).toHaveText(question);
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeHidden();
+  await expect(frame.getByRole("button", { name: "continue in project…" })).toBeVisible();
+  await page.unroute(/\/events(?:\?|$)/);
+});
+
+test("an incognito scratch session is never listed or stored, and a new scratch session ends it", async ({ page }) => {
+  const question = `Incognito question ${Date.now()}`;
+  await openScratch(page);
+  await startIncognito(page);
+  const frame = scratch(page);
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(frame.getByRole("listbox", { name: "Recent scratch sessions" })).toHaveCount(0);
+  await expect(frame.getByText("no folder")).toBeVisible();
+  await expect(frame.getByLabel(/^Message to Pi$/)).toBeFocused();
+
+  await frame.locator("#image-input").setInputFiles({ name: "scratch.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 40, height: 40 } }) });
+  await sendPrompt(frame, question);
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  await expectRunFinished(frame);
+  await expectLoadedImage(message(frame, "user", question).locator("img"));
+  const key = await scratchKey(page);
+
+  // After a reload, the window shows it again, with its conversation from Pi.
+  await page.reload();
+  await openScratch(page);
+  await expect(message(scratch(page), "assistant", replies.standard)).toBeVisible();
+  await expectLoadedImage(message(scratch(page), "user", question).locator("img"));
+  expect(await scratchKey(page)).toBe(key);
+  await scratch(page).getByRole("button", { name: "Close the scratch session" }).click();
+
+  // No list shows it, and the browser keeps nothing of it.
+  await page.keyboard.press("Control+K");
+  const palette = page.getByRole("dialog", { name: "Go to or run" });
+  await palette.getByRole("combobox").fill("Incognito question");
+  await expect(palette.locator(".command-palette-name", { hasText: question })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".session-sidebar")).not.toContainText(question);
   const stored = await page.evaluate(() => JSON.stringify({ ...window.localStorage }) + JSON.stringify({ ...window.sessionStorage }));
   expect(stored).not.toContain(key);
 
-  // Discard ends it.
-  await scratchButton(page).click();
-  await scratch(page).getByRole("button", { name: "Discard the scratch session" }).click();
-  await expect(overlay(page)).toBeHidden();
-  await expect(scratchButton(page)).not.toHaveClass(/is-active/);
+  // A new session ends it, and its list doesn't show it.
   await openScratch(page);
-  await expect(message(scratch(page), "user", question)).toHaveCount(0);
+  await scratch(page).getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, key);
+  await expect(overlay(page)).not.toHaveClass(/is-loading/);
+  await expect(scratch(page).getByText("incognito · not saved")).toBeHidden();
+  await expect(scratch(page).locator(".scratch-recent")).not.toContainText(question);
+
+  // Turning incognito off before the first message goes back to a saved session.
+  await startIncognito(page);
+  await scratch(page).getByRole("button", { name: "incognito", exact: true }).click();
+  await expect(scratch(page).getByRole("button", { name: "incognito", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(scratch(page).getByText("incognito · not saved")).toBeHidden();
 });
 
 test("a scratch reply's link to a session opens it in the page, and the scratch session waits behind it", async ({ page }) => {
@@ -115,7 +214,8 @@ test("a scratch reply's link to a session opens it in the page, and the scratch 
   await expect(scratch(page).getByRole("link", { name: "the history session" })).toBeVisible();
 });
 
-test("a scratch session continues in a project as a saved session, and the scratch session ends", async ({ page }) => {
+test("a scratch session continues in a project, and leaves the scratch sessions", async ({ page }) => {
+  const question = `Scratch question for a project ${Date.now()}`;
   await openScratch(page);
   const frame = scratch(page);
   await sendPrompt(frame, question);
@@ -147,11 +247,11 @@ test("a scratch session continues in a project as a saved session, and the scrat
     await expect(message(page, "user", question)).toBeVisible();
     await expect(message(page, "assistant", replies.standard)).toBeVisible();
     await expect(page.locator(`.session-row[data-session-path="${continued}"]`)).toBeVisible();
-    await expect(scratchButton(page)).not.toHaveClass(/is-active/);
 
-    // The next scratch session starts empty.
+    // The next scratch session starts empty, and doesn't list it.
     await openScratch(page);
     await expect(message(scratch(page), "user", question)).toHaveCount(0);
+    await expect(scratch(page).locator(".scratch-recent")).not.toContainText(question);
   } finally {
     // Leftover sessions push seeded ones off the first sidebar page for later tests.
     expect((await page.request.post("/sessions/delete", { form: { session: continued } })).ok()).toBe(true);
@@ -164,7 +264,7 @@ test("a scratch session that works goes on while hidden, and Esc twice stops it,
   await sendPrompt(frame, prompts.abortStart);
   await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
 
-  await frame.getByRole("button", { name: "Hide the scratch session" }).click();
+  await frame.getByRole("button", { name: "Close the scratch session" }).click();
   await expect(overlay(page)).toBeHidden();
 
   await openScratch(page);
@@ -182,28 +282,32 @@ test("a hidden scratch session shows on its button that Pi works, and then that 
   const frame = scratch(page);
   await sendPrompt(frame, prompts.longCommand);
   await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
-  await frame.getByRole("button", { name: "Hide the scratch session" }).click();
+  await frame.getByRole("button", { name: "Close the scratch session" }).click();
   await expect(overlay(page)).toBeHidden();
   await expect.poll(() => scratchButtonState(page)).toBe("working");
 
   await expect.poll(() => scratchButtonState(page)).toBe("finished");
   await openScratch(page);
   await expectRunFinished(frame);
-  await frame.getByRole("button", { name: "Hide the scratch session" }).click();
+  await frame.getByRole("button", { name: "Close the scratch session" }).click();
   await expect(overlay(page)).toBeHidden();
   expect(await scratchButtonState(page)).toBe("idle");
 
-  // A session that ends elsewhere while Pi works there didn't finish.
+  // An incognito session that ends elsewhere while Pi works there didn't finish.
   await openScratch(page);
+  await frame.getByRole("button", { name: "+ new" }).click();
+  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toBeVisible();
+  await startIncognito(page);
   await sendPrompt(frame, prompts.abortStart);
   await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
-  await frame.getByRole("button", { name: "Hide the scratch session" }).click();
+  await frame.getByRole("button", { name: "Close the scratch session" }).click();
   await expect.poll(() => scratchButtonState(page)).toBe("working");
-  expect((await page.request.post("/scratch/discard", { headers: { Accept: "application/json" } })).ok()).toBe(true);
+  expect((await page.request.post("/scratch/open", { form: { new: "1" }, headers: { Accept: "application/json" } })).ok()).toBe(true);
   await expect.poll(() => scratchButtonState(page)).toBe("idle");
 });
 
-test("in a scratch session, Ctrl+K does nothing and Ctrl+N starts it over", async ({ page }) => {
+test("in a scratch session, Ctrl+K does nothing and Ctrl+N starts a new one", async ({ page }) => {
+  const question = `Scratch question ${Date.now()}`;
   await openScratch(page);
   await sendPrompt(scratch(page), question);
   await expectRunFinished(scratch(page));
@@ -218,13 +322,12 @@ test("in a scratch session, Ctrl+K does nothing and Ctrl+N starts it over", asyn
   await expect(message(scratch(page), "user", question)).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: "Go to or run" })).toBeHidden();
   await expect(page.getByRole("dialog", { name: "New session", exact: true })).toBeHidden();
-  await expect(scratchButton(page)).toHaveClass(/is-active/);
 });
 
 test("while a scratch session starts, its overlay says so, and keys around it do nothing but hide it", async ({ page }) => {
   let start;
   const started = new Promise((resolve) => { start = resolve; });
-  await page.route("**/scratch/new", async (route) => {
+  await page.route("**/scratch/open", async (route) => {
     await started;
     await route.continue();
   });
@@ -243,13 +346,15 @@ test("while a scratch session starts, its overlay says so, and keys around it do
   await expect(page.getByRole("dialog", { name: "New session", exact: true })).toBeHidden();
   await expect(page.locator('input[name="session_search"]')).toBeHidden();
 
+  const opened = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/open");
   start();
-  await expect(scratchButton(page)).toHaveClass(/is-active/);
+  await opened;
 });
 
-test("a scratch session that ends elsewhere says so in its overlay", async ({ page }) => {
+test("an incognito scratch session that ends elsewhere says so in its overlay", async ({ page }) => {
   await openScratch(page);
-  expect((await page.request.post("/scratch/discard", { headers: { Accept: "application/json" } })).ok()).toBe(true);
+  await startIncognito(page);
+  expect((await page.request.post("/scratch/open", { form: { new: "1" }, headers: { Accept: "application/json" } })).ok()).toBe(true);
   await expect(scratch(page).getByText("This scratch session has ended.")).toBeVisible();
   await expect(scratch(page).getByLabel(/^Message to Pi$/)).toBeHidden();
 
@@ -258,7 +363,8 @@ test("a scratch session that ends elsewhere says so in its overlay", async ({ pa
   await expect(scratch(page).getByText("This scratch session has ended.")).toBeHidden();
 });
 
-test("the desktop app's menu finds in a scratch session and starts it over while its overlay shows, and does nothing else", async ({ page }) => {
+test("the desktop app's menu finds in a scratch session and starts a new one while its overlay shows, and does nothing else", async ({ page }) => {
+  const question = `Scratch question ${Date.now()}`;
   await openScratch(page);
   await sendPrompt(scratch(page), question);
   await expectRunFinished(scratch(page));

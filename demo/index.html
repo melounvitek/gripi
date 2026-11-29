@@ -147,13 +147,12 @@
     .scratch-glyph { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .sidebar-scratch-button { position: relative; display: inline-flex; margin-left: auto; align-items: center; }
     .sidebar-scratch-button + .sidebar-new-session-button { margin-left: 0; }
-    .sidebar-scratch-button.is-active { color: var(--accent); }
     body.scratch-working .sidebar-scratch-button { color: var(--success); animation: progress-blink 1000ms ease-in-out infinite; }
     body.scratch-done:not(.scratch-working) .sidebar-scratch-button::after { content: ""; position: absolute; top: 0; right: 0.15rem; width: 0.7rem; height: 0.7rem; border: 2px solid var(--sidebar); border-radius: 999px; background: var(--success); }
     .scratch-page-header h1 { display: flex; align-items: center; gap: 0.45rem; }
     /* Like a window's title bar, the scratch window stops Pi, hides and closes in its corner, with the whole of each
        control in its header, also on a phone. */
-    .session-header.scratch-page-header { min-height: calc(2.75rem + 1px); padding-right: 11rem; }
+    .session-header.scratch-page-header { min-height: calc(2.75rem + 1px); padding-right: 8.25rem; }
     .scratch-window-controls { position: absolute; top: 0; right: 0; display: flex; }
     .scratch-window-controls button, .scratch-window-controls button:hover { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
     .scratch-window-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
@@ -164,19 +163,38 @@
     .scratch-window-controls .scratch-window-stop.is-visible:not(:disabled)::before { inset: 0.5rem 0.25rem; border-radius: 0.3rem; }
     @media (hover: hover) and (pointer: fine) {
       .scratch-window-controls button:hover { background: #ffffff0f; color: var(--text); }
-      .scratch-window-controls :is(.scratch-window-close, .scratch-window-stop:not(:disabled)):hover { background: var(--danger-soft); color: var(--danger); }
+      .scratch-window-controls .scratch-window-stop:not(:disabled):hover { background: var(--danger-soft); color: var(--danger); }
     }
     .scratch-page-header h1 .scratch-glyph { color: var(--accent); }
     .scratch-note { color: var(--muted); font: 400 0.75rem var(--mono); }
-    .scratch-title { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
-    .scratch-action.scratch-continue { font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
-    body.scratch-gone :is(.scratch-continue, .scratch-continue-separator) { display: none; }
-    /* On a phone, the button goes below the title. */
+    .scratch-title { grid-column: 2; grid-row: 1; display: flex; min-height: 2.1rem; align-items: center; gap: 0.45rem; min-width: 0; }
+    .scratch-name { min-width: 0; overflow: hidden; color: var(--copy); font: 400 0.78rem var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+    .scratch-incognito-note { color: var(--accent); white-space: nowrap; }
+    .session-header.scratch-page-header:has(.scratch-incognito-note) { border-bottom: 1px dashed var(--accent-line-55); }
+    .scratch-actions { display: flex; flex: none; align-items: center; gap: 0.45rem; }
+    .scratch-actions .scratch-action { font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+    body:is(.scratch-fresh, .scratch-gone) .scratch-actions { display: none; }
+    /* On a phone, the actions go below the title. */
     @media (max-width: 760px) {
       .scratch-title { flex-wrap: wrap; row-gap: 0; }
-      .scratch-continue-separator { display: none; }
-      .scratch-action.scratch-continue { margin-left: -0.35rem; }
+      .scratch-name { flex: 1 1 0; }
+      .scratch-actions { flex-basis: 100%; }
+      .scratch-actions > .scratch-note:first-child { display: none; }
+      .scratch-actions > .scratch-action:first-of-type { margin-left: -0.35rem; }
     }
+    /* An empty scratch session lists the saved ones, like Pi CLI's /resume, and offers incognito in its status line. */
+    .conversation-scroll > .empty.scratch-recent { display: grid; gap: 0.5rem; max-width: 34rem; margin: 1.5rem auto 0; padding: 0; border: 0; background: transparent; font: 0.86rem var(--mono); }
+    .picker-row.scratch-recent-row { grid-template-columns: 2ch minmax(0, 1fr) auto; column-gap: 1ch; }
+    .scratch-recent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .scratch-recent-age { color: var(--muted); }
+    .scratch-recent-row[aria-selected="true"] .scratch-recent-name { color: var(--accent); }
+    .scratch-recent-hint { margin: 0.25rem 0 0; padding-left: calc(2ch + 0.25rem); color: var(--muted-soft); font-size: 0.76rem; }
+    @media (pointer: coarse) { .scratch-recent-hint { display: none; } }
+    .scratch-incognito-toggle, .scratch-incognito-toggle:hover { flex: none; gap: 0.35rem; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; letter-spacing: 0; text-transform: none; }
+    body:not(.scratch-fresh) .scratch-incognito-toggle { display: none; }
+    .scratch-incognito-toggle .scratch-glyph { width: 14px; height: 14px; }
+    .scratch-incognito-toggle[aria-pressed="true"], .scratch-incognito-toggle[aria-pressed="true"] .session-status-value { color: var(--accent); }
+    @media (hover: hover) and (pointer: fine) { .scratch-incognito-toggle:hover, .scratch-incognito-toggle:hover .session-status-value { background: transparent; color: var(--text); } }
     .scratch-gone-notice { grid-column: 1 / -1; margin: 0.4rem 0 0; color: var(--muted); font: 0.8rem var(--mono); }
     body.scratch-gone .prompt-form { display: none; }
     /* The panel has a column of its own on wide screens, lies over the conversation on narrower ones, and fills a phone's screen. */

@@ -31,6 +31,7 @@ type Config struct {
 	SessionTagsPath           string
 	EnvironmentPath           string
 	ScratchModelPath          string
+	ScratchRoot               string
 	BrowserAccessPath         string
 	WorkspaceSecretPath       string
 	WorkspaceAccessPath       string
@@ -201,6 +202,7 @@ func Load(environ []string) (Config, error) {
 		SessionTagsPath:           valueOr(values, "GRIPI_SESSION_TAGS_PATH", filepath.Join(home, ".pi", "gripi", "session-tags.json")),
 		EnvironmentPath:           valueOr(values, "GRIPI_ENVIRONMENT_PATH", filepath.Join(home, ".pi", "gripi", "environment.json")),
 		ScratchModelPath:          valueOr(values, "GRIPI_SCRATCH_MODEL_PATH", filepath.Join(home, ".pi", "gripi", "scratch-model.json")),
+		ScratchRoot:               valueOr(values, "GRIPI_SCRATCH_ROOT", filepath.Join(home, ".pi", "gripi", "scratch")),
 		BrowserAccessPath:         valueOr(values, "GRIPI_BROWSER_ACCESS_PATH", filepath.Join(home, ".pi", "gripi", "browser-access.json")),
 		WorkspaceSecretPath:       valueOr(values, "GRIPI_WORKSPACE_SECRET_PATH", filepath.Join(home, ".pi", "gripi", "workspace-secret")),
 		WorkspaceAccessPath:       valueOr(values, "GRIPI_WORKSPACE_ACCESS_PATH", filepath.Join(home, ".pi", "gripi", "workspace-access.json")),

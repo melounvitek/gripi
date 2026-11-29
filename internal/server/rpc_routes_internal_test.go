@@ -779,6 +779,49 @@ func (store *runStartingStore) Window(key, leafID string, leafSupplied bool, cur
 	return window, err
 }
 
+// The scratch overlay's page tells, as any session's page, that Pi CLI goes on with its saved scratch session.
+func TestScratchPageExposesExternalFollow(t *testing.T) {
+	root := t.TempDir()
+	scratch := filepath.Join(root, "scratch")
+	if err := os.Mkdir(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "session.jsonl")
+	writeSessionRecords(t, path, []map[string]any{{"type": "session", "version": 3, "id": "session", "timestamp": "2026-01-01T00:00:00Z", "cwd": scratch}, {"type": "message", "id": "old", "parentId": nil, "timestamp": "2026-01-01T00:00:01Z", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "Old"}}}}})
+	registry := agent.NewRegistry(func(string) (agent.Client, error) { return nil, os.ErrNotExist }, nil)
+	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test", scratch: scratchSessions{root: scratch}}
+	app.guard = sessionfile.NewSynchronizer(registry)
+	request := httptest.NewRequest(http.MethodGet, "http://app.test/?"+url.Values{"scratch": {"1"}, "session": {path}, "session_only": {"1"}}.Encode(), nil)
+	if _, err := app.preparePage(request, true); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = json.NewEncoder(file).Encode(map[string]any{"type": "message", "id": "external", "parentId": "old", "timestamp": "2026-01-01T00:00:02Z", "message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": "External"}}}})
+	_ = file.Close()
+	view, err := app.preparePage(request, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Selected.Path != path || view.SessionSyncMode != agent.SyncExternalFollow || view.Window.TreeLeafID != "external" {
+		t.Fatalf("scratch page: selected=%s mode=%s leaf=%s", view.Selected.Path, view.SessionSyncMode, view.Window.TreeLeafID)
+	}
+	// Beside the empty scratch session, which Pi hasn't saved yet, the page isn't inspected, and shows what the guard knows.
+	empty := filepath.Join(root, "empty.jsonl")
+	if err := registry.Register(empty, &remapClient{}); err != nil {
+		t.Fatal(err)
+	}
+	app.pendingSessions.Remember(empty, scratch, "empty")
+	if view, err = app.preparePage(request, true); err != nil {
+		t.Fatal(err)
+	}
+	if view.SessionSyncMode != agent.SyncExternalFollow || view.Window.TreeLeafID != "external" {
+		t.Fatalf("scratch page beside an empty one: mode=%s leaf=%s", view.SessionSyncMode, view.Window.TreeLeafID)
+	}
+}
+
 func TestPreparePageExposesExternalFollowAndUsesPersistedLeaf(t *testing.T) {
 	root := t.TempDir()
 	project := filepath.Join(root, "project")

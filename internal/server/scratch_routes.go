@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,22 +14,29 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/melounvitek/gripi/internal/agent"
 	"github.com/melounvitek/gripi/internal/state"
 )
 
-// scratchSessions are the scratch sessions of the gateway's users, one each at most: sessions that Pi keeps only in
-// memory, which run without a project folder and are never listed.
+// scratchSessions are the scratch sessions of the gateway's users. Saved ones are Pi's sessions in a folder of the
+// scratch root, which only the scratch window lists. Incognito ones, one for each user at most, are sessions that Pi
+// keeps only in memory, which run in a temporary folder and are never listed.
 type scratchSessions struct {
 	// changing lets one scratch session start or end at a time.
 	changing sync.Mutex
 	folders  *scratchFolders
-	mu       sync.Mutex
-	// byOwner holds each user's scratch session by the workspace that started it, "" in single-user mode.
+	// root holds the folders of the saved scratch sessions, as Pi records them, without links.
+	root string
+	mu   sync.Mutex
+	// byOwner holds each user's incognito session by the workspace that started it, "" in single-user mode.
 	byOwner map[string]*scratchSession
-	// ended holds the keys of the scratch sessions that ended or are ending. They stay scratch keys, so that a request
+	// shown holds the saved scratch session that each user's window showed last, which it shows again while the user has
+	// no incognito one.
+	shown map[string]string
+	// ended holds the keys of the incognito sessions that ended or are ending. They stay scratch keys, so that a request
 	// that was already under way can't start a saved session under one.
 	ended  map[string]bool
 	models scratchModels
@@ -83,9 +92,9 @@ func (models *scratchModels) set(owner string, model scratchModel) error {
 }
 
 // rememberScratchModel keeps the model and thinking level just chosen in the session at path for the user's next
-// scratch session, when path is their current one.
+// scratch session, when path is a scratch session.
 func (app *application) rememberScratchModel(request *http.Request, path string, model scratchModel) {
-	if model.Provider == "" || model.ModelID == "" || path != app.scratch.key(currentWorkspaceID(request)) {
+	if model.Provider == "" || model.ModelID == "" || !app.isScratch(path) {
 		return
 	}
 	if err := app.scratch.models.set(app.environmentUser(request), model); err != nil {
@@ -155,6 +164,36 @@ func (app *application) refuseScratchRoutes(mux *http.ServeMux) http.Handler {
 		}
 		mux.ServeHTTP(response, request)
 	})
+}
+
+// inRoot tells whether cwd is the folder of saved scratch sessions.
+func (scratch *scratchSessions) inRoot(cwd string) bool {
+	return scratch.root != "" && (cwd == scratch.root || strings.HasPrefix(cwd, scratch.root+string(filepath.Separator)))
+}
+
+// isScratch tells whether the session at path is a scratch session, incognito or saved.
+func (app *application) isScratch(path string) bool {
+	return app.scratch.contains(path) || app.scratch.inRoot(app.currentSessionCWD(path))
+}
+
+// scratchFolder is the folder of the user's saved scratch sessions: the scratch root, or in multi-user mode a folder in
+// it named after the workspace. The workspace's ID lets its user in, so the folder is named by its hash.
+func (app *application) scratchFolder(request *http.Request) (string, error) {
+	if app.scratch.root == "" {
+		return "", errors.New("saved scratch sessions have no folder")
+	}
+	if !app.config.MultiUserMode {
+		return app.scratch.root, nil
+	}
+	sum := sha256.Sum256([]byte(currentWorkspaceID(request)))
+	return filepath.Join(app.scratch.root, hex.EncodeToString(sum[:8])), nil
+}
+
+// savedScratchSession tells whether path is a saved scratch session of the user, which Pi has saved or still keeps.
+func (app *application) savedScratchSession(request *http.Request, path string) bool {
+	folder, err := app.scratchFolder(request)
+	return err == nil && path != "" && !app.scratch.contains(path) && app.validOwnedSessionPath(request, path) &&
+		app.knownOrPendingSession(request, path) && app.currentSessionCWD(path) == folder
 }
 
 func (scratch *scratchSessions) session(owner string) *scratchSession {
@@ -260,8 +299,7 @@ func (scratch *scratchSessions) image(owner, token string) (scratchImage, bool) 
 }
 
 func (app *application) registerScratchRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /scratch/new", app.newScratchSession)
-	mux.HandleFunc("POST /scratch/discard", app.discardScratchSession)
+	mux.HandleFunc("POST /scratch/open", app.openScratchSession)
 	mux.HandleFunc("POST /scratch/continue", app.continueScratchSession)
 	mux.HandleFunc("GET /scratch/images/{token}", app.scratchPromptImage)
 }
@@ -307,17 +345,24 @@ func (app *application) ownsScratch(request *http.Request, path string) bool {
 	return path != "" && !commandRequest(request) && !fromWorker && app.scratch.key(currentWorkspaceID(request)) == path
 }
 
-// newScratchSession opens the user's scratch session, and starts one when there is none.
-func (app *application) newScratchSession(response http.ResponseWriter, request *http.Request) {
-	if app.scratch.folders == nil {
-		http.Error(response, "Scratch sessions are unavailable on this gateway.", http.StatusServiceUnavailable)
+// openScratchSession answers with the session for the user's scratch window: with session, that saved scratch session;
+// with incognito, a new incognito one; with new, a new saved one; and otherwise the one that the window showed last, or
+// a new saved one when that one is gone. The window shows one session, so any other ends the incognito one.
+func (app *application) openScratchSession(response http.ResponseWriter, request *http.Request) {
+	if !parseForm(response, request) {
 		return
 	}
 	app.scratch.changing.Lock()
 	defer app.scratch.changing.Unlock()
 	owner := currentWorkspaceID(request)
+	path, fresh, incognito := request.FormValue("session"), request.FormValue("new") != "", request.FormValue("incognito") != ""
+	if path != "" && !app.savedScratchSession(request, path) {
+		http.NotFound(response, request)
+		return
+	}
 	if current := app.scratch.session(owner); current != nil {
-		if !app.scratchGone(current.key) && app.scratch.key(owner) == current.key {
+		// A second incognito one, such as from another tab, shows the one there is.
+		if path == "" && !fresh && !app.scratchGone(current.key) && app.scratch.key(owner) == current.key {
 			app.showScratchSession(response, request, current.key)
 			return
 		}
@@ -326,22 +371,71 @@ func (app *application) newScratchSession(response http.ResponseWriter, request 
 			return
 		}
 	}
-	dir, err := app.scratch.folders.create()
-	if err != nil {
-		writeInternalError(response, "create scratch session folder", err)
+	if incognito {
+		if app.scratch.folders == nil {
+			http.Error(response, "Incognito sessions are unavailable on this gateway.", http.StatusServiceUnavailable)
+			return
+		}
+		key, err := app.startIncognitoSession(request, owner)
+		if err != nil {
+			app.writeActionRPCError(response, err)
+			return
+		}
+		app.showScratchSession(response, request, key)
 		return
 	}
-	key, err := app.startScratchSession(request, owner, dir)
-	if err != nil {
-		_ = os.RemoveAll(dir)
-		app.writeActionRPCError(response, err)
-		return
+	if path == "" && !fresh {
+		app.scratch.mu.Lock()
+		path = app.scratch.shown[owner]
+		app.scratch.mu.Unlock()
+		if !app.savedScratchSession(request, path) {
+			path = ""
+		}
 	}
-	app.showScratchSession(response, request, key)
+	if path == "" {
+		var err error
+		if path, err = app.newSavedScratchSession(request); err != nil {
+			app.writeActionRPCError(response, err)
+			return
+		}
+	}
+	app.scratch.mu.Lock()
+	app.scratch.shown[owner] = path
+	app.scratch.mu.Unlock()
+	app.showScratchSession(response, request, path)
 }
 
-func (app *application) startScratchSession(request *http.Request, owner, dir string) (string, error) {
+// newSavedScratchSession returns the user's saved scratch session that is still empty, and starts one when there is none.
+func (app *application) newSavedScratchSession(request *http.Request) (string, error) {
+	folder, err := app.scratchFolder(request)
+	if err != nil {
+		return "", err
+	}
+	for _, pending := range app.pendingSessions.Entries() {
+		if pending.CWD == folder && app.rpcClients.Registered(pending.Path) && !app.sessionStore.Exists(pending.Path) &&
+			!app.sessionWorking(pending.Path) && (app.ownsSession == nil || app.ownsSession(request, pending.Path)) {
+			app.chooseScratchModel(request, pending.Path)
+			return pending.Path, nil
+		}
+	}
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return "", err
+	}
+	key, err := app.startNewSession(request, folder, "", "")
+	if err != nil {
+		return "", err
+	}
+	app.chooseScratchModel(request, key)
+	return key, nil
+}
+
+// startIncognitoSession starts an incognito session for the owner, in a temporary folder.
+func (app *application) startIncognitoSession(request *http.Request, owner string) (string, error) {
 	variables, err := app.piEnvironment(app.environmentUser(request))
+	if err != nil {
+		return "", err
+	}
+	dir, err := app.scratch.folders.create()
 	if err != nil {
 		return "", err
 	}
@@ -364,8 +458,15 @@ func (app *application) startScratchSession(request *http.Request, owner, dir st
 		}, nil
 	})
 	if err != nil {
+		_ = os.RemoveAll(dir)
 		return "", err
 	}
+	app.chooseScratchModel(request, key)
+	return key, nil
+}
+
+// chooseScratchModel gives the scratch session key the model and thinking level last chosen in one.
+func (app *application) chooseScratchModel(request *http.Request, key string) {
 	user := app.environmentUser(request)
 	model, err := app.scratch.models.get(user)
 	if err == nil && model.Provider != "" {
@@ -383,31 +484,26 @@ func (app *application) startScratchSession(request *http.Request, owner, dir st
 			logInternalError("forget the model last chosen in a scratch session", err)
 		}
 	}
-	return key, nil
-}
-
-func (app *application) discardScratchSession(response http.ResponseWriter, request *http.Request) {
-	app.scratch.changing.Lock()
-	defer app.scratch.changing.Unlock()
-	owner := currentWorkspaceID(request)
-	if current := app.scratch.session(owner); current != nil {
-		if err := app.endScratchSession(owner, current); err != nil {
-			writeInternalError(response, "end scratch session", err)
-			return
-		}
-	}
-	writeJSON(response, map[string]bool{"ok": true})
 }
 
 // continueScratchSession continues the user's scratch session fork_from in a folder, as Pi's fork of it there, which Pi
-// saves, and ends the scratch session. Pi CLI can't save a session that it keeps only in memory.
+// saves, and ends the scratch session. A saved one moves there as any session does. Pi CLI can't save a session that
+// it keeps only in memory.
 func (app *application) continueScratchSession(response http.ResponseWriter, request *http.Request) {
 	if !parseForm(response, request) {
 		return
 	}
 	cwd, message, valid := validatedCWD(request.FormValue("cwd"), app.config.Home)
+	// There, it would be a scratch session again, or one that no list shows.
+	if valid && app.scratch.inRoot(cwd) {
+		message, valid = "Pick a folder outside the scratch sessions' folder.", false
+	}
 	if !valid {
 		writeJSONStatus(response, http.StatusUnprocessableEntity, map[string]any{"valid": false, "error": message})
+		return
+	}
+	if app.savedScratchSession(request, request.FormValue("fork_from")) {
+		app.newSessionAtCWD(response, request)
 		return
 	}
 	app.scratch.changing.Lock()
