@@ -244,12 +244,13 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	// scratch sessions only in the scratch overlay's page.
 	var scratchSaved *agent.Session
 	var scratchRecent []*agent.Session
+	scratchFolder, _ := app.scratchFolder(request)
 	if !commandRequest(request) {
 		all = slices.DeleteFunc(all, func(session *agent.Session) bool {
 			if app.scratch.inRoot(session.CWD) {
-				if scratchPage && session.Path == params.Get("session") {
+				if scratchPage && session.CWD == scratchFolder && session.Path == params.Get("session") {
 					scratchSaved = session
-				} else if scratchPage {
+				} else if scratchPage && session.CWD == scratchFolder {
 					scratchRecent = append(scratchRecent, session)
 				}
 				return true
@@ -300,7 +301,12 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	var selectedSync *agent.SyncResult
 	externalFollow := make(map[string]bool)
 	if app.guard != nil {
-		for _, session := range all {
+		inspected := all
+		// The scratch overlay's page inspects its saved scratch session too, which no list holds.
+		if scratchSaved != nil {
+			inspected = append(slices.Clip(all), scratchSaved)
+		}
+		for _, session := range inspected {
 			// Do not attribute appends while an owned pending client could manage this file.
 			if knownPaths[session.Path] && (app.rpcClients.Active(session.Path) || !unresolvedPendingCWDs[session.CWD]) {
 				includePosition := includeConversation && session == selected

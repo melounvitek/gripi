@@ -1,3 +1,5 @@
+import { pointPickerCursor } from "./dom.js";
+
 // The scratch overlay shows the page of the user's scratch session, saved or incognito, in a frame over the page, which
 // stays as it is. On that page, the controller passes on to the overlay what the page's buttons, keys and links to
 // sessions ask for.
@@ -167,13 +169,13 @@ export class ScratchController {
   // one it is on, as in the composer's list of slash commands.
   handleComposerKey(event) {
     const list = this.page && this.document.querySelector("[data-scratch-recent]");
-    if (!list || event.target.value !== "" || event.altKey || event.ctrlKey || event.metaKey) return false;
+    // Images with no text make a message too.
+    const attached = this.document.querySelector(".attachment-tray")?.childElementCount;
+    if (!list || event.target.value !== "" || attached || event.altKey || event.ctrlKey || event.metaKey) return false;
     const rows = [...list.querySelectorAll("[data-scratch-open]")];
     const current = rows.findIndex((row) => row.getAttribute("aria-selected") === "true");
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const next = rows[event.key === "ArrowDown" ? Math.min(current + 1, rows.length - 1) : Math.max(current - 1, 0)];
-      for (const row of rows) row.setAttribute("aria-selected", String(row === next));
-      next.scrollIntoView({ block: "nearest" });
+      pointPickerCursor(event.target, rows, event.key === "ArrowDown" ? Math.min(current + 1, rows.length - 1) : Math.max(current - 1, 0));
     } else if (event.key === "Enter" && !event.shiftKey && current >= 0) {
       this.openRecent(rows[current]);
     } else {

@@ -27,6 +27,11 @@ func scratchRoot(path string) string {
 	if path == "" {
 		return ""
 	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		logInternalError("find the folder of saved scratch sessions", err)
+		return ""
+	}
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		logInternalError("make the folder of saved scratch sessions", err)
 		return path
