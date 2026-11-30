@@ -91,8 +91,11 @@ install_linux() {
   local desktop_path="$applications_dir/${DESKTOP_ID}.desktop"
 
   mkdir -p "$install_dir" "$applications_dir"
-  cp "$appimage_path" "$target_path"
-  chmod +x "$target_path"
+  # Linux refuses to write over the app while it runs, so move the new one in its place. The app keeps the old one until
+  # it restarts.
+  cp "$appimage_path" "$target_path.new"
+  chmod +x "$target_path.new"
+  mv -f "$target_path.new" "$target_path"
   cp "$ROOT_DIR/electron/assets/icons/1024x1024.png" "$icon_path"
 
   cat > "$desktop_path" <<DESKTOP
