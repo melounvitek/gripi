@@ -172,7 +172,7 @@ function installAppMenu() {
           }
         },
         {
-          label: "Scratch Session",
+          label: "Quick Session",
           accelerator: "CmdOrCtrl+Shift+N",
           click: () => {
             if (mainWindow) mainWindow.webContents.send("gateway:scratch-session-requested");

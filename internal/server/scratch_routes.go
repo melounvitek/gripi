@@ -158,7 +158,7 @@ func (app *application) refuseScratchRoutes(mux *http.ServeMux) http.Handler {
 				defer request.MultipartForm.RemoveAll()
 			}
 			if app.scratch.contains(request.FormValue("session")) {
-				http.Error(response, "A scratch session doesn’t offer this.", http.StatusConflict)
+				http.Error(response, "A quick session doesn’t offer this.", http.StatusConflict)
 				return
 			}
 		}
@@ -496,7 +496,7 @@ func (app *application) continueScratchSession(response http.ResponseWriter, req
 	cwd, message, valid := validatedCWD(request.FormValue("cwd"), app.config.Home)
 	// There, it would be a scratch session again, or one that no list shows.
 	if valid && app.scratch.inRoot(cwd) {
-		message, valid = "Pick a folder outside the scratch sessions' folder.", false
+		message, valid = "Pick a folder outside the quick sessions' folder.", false
 	}
 	if !valid {
 		writeJSONStatus(response, http.StatusUnprocessableEntity, map[string]any{"valid": false, "error": message})

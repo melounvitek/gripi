@@ -47,7 +47,7 @@ export class NewSessionFormController {
     form.setAttribute("action", fork?.scratch ? "/scratch/continue" : "/sessions/new_at_cwd");
     form.closest("[data-modal]").querySelector("#new-session-modal-title").textContent = fork?.scratch ? "Continue in project" : fork ? "Move to another folder" : "New session";
     const note = form.querySelector("[data-new-session-fork-note]");
-    if (fork?.scratch) note.textContent = "Pi copies this scratch session into the folder you pick, and Gripi discards it. Files that Pi made in its scratch folder stay behind.";
+    if (fork?.scratch) note.textContent = "Pi copies this quick session into the folder you pick, and Gripi discards it. Files that Pi made in the quick session's folder stay behind.";
     else note.textContent = fork ? `Pi copies “${fork.name}” into the folder you pick, and Gripi deletes the original.` : "";
     note.hidden = !fork;
     if (this.projects(form).length) this.showProjects(form);

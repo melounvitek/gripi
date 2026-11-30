@@ -169,6 +169,8 @@
     .scratch-title { grid-column: 2; grid-row: 1; display: flex; min-height: 2.1rem; align-items: center; gap: 0.45rem; min-width: 0; }
     .scratch-name { min-width: 0; overflow: hidden; color: var(--copy); font: 400 0.78rem var(--mono); text-overflow: ellipsis; white-space: nowrap; }
     .scratch-incognito-note { color: var(--accent); white-space: nowrap; }
+    /* A new quick session says what sets it apart, until its first message names it. */
+    body:not(.scratch-fresh) .scratch-subtitle { display: none; }
     .session-header.scratch-page-header:has(.scratch-incognito-note) { border-bottom: 1px dashed var(--accent-line-55); }
     .scratch-actions { display: flex; flex: none; align-items: center; gap: 0.45rem; }
     .scratch-actions .scratch-action { font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
@@ -192,7 +194,7 @@
     .scratch-incognito-toggle, .scratch-incognito-toggle:hover { flex: none; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1; letter-spacing: 0; text-transform: none; }
     body:not(.scratch-fresh) .scratch-incognito-toggle { display: none; }
     .scratch-incognito-toggle .scratch-glyph { width: 14px; height: 14px; }
-    .scratch-incognito-toggle[aria-pressed="true"], .scratch-incognito-toggle[aria-pressed="true"] .session-status-value { color: var(--accent); }
+    .scratch-incognito-toggle[data-scratch-incognito-toggle="leave"], .scratch-incognito-toggle[data-scratch-incognito-toggle="leave"] .session-status-value { color: var(--accent); }
     @media (hover: hover) and (pointer: fine) { .scratch-incognito-toggle:hover, .scratch-incognito-toggle:hover .session-status-value { background: transparent; color: var(--text); } }
     .scratch-gone-notice { grid-column: 1 / -1; margin: 0.4rem 0 0; color: var(--muted); font: 0.8rem var(--mono); }
     body.scratch-gone .prompt-form { display: none; }

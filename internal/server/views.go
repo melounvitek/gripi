@@ -269,7 +269,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	var selected *agent.Session
 	if scratchIncognito {
 		cwd, _ := app.pendingSessions.CWD(params.Get("session"))
-		selected = &agent.Session{Path: params.Get("session"), CWD: cwd, DisplayName: "Scratch", Agent: app.agentOf(params.Get("session"))}
+		selected = &agent.Session{Path: params.Get("session"), CWD: cwd, DisplayName: "Quick session", Agent: app.agentOf(params.Get("session"))}
 	} else if scratchSaved != nil {
 		selected = scratchSaved
 	} else if scratchPage && app.savedScratchSession(request, params.Get("session")) {
@@ -277,7 +277,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		cwd, _ := app.pendingSessions.CWD(params.Get("session"))
 		selected = &agent.Session{Path: params.Get("session"), CWD: cwd, Agent: app.agentOf(params.Get("session"))}
 	} else if scratchPage {
-		selected = &agent.Session{DisplayName: "Scratch"}
+		selected = &agent.Session{DisplayName: "Quick session"}
 	} else if params.Get("no_session") != "1" {
 		for _, session := range all {
 			if session.Path == params.Get("session") {
@@ -1394,9 +1394,9 @@ func agentLabel(name string) string {
 }
 
 // hermesGlyph is Hermes's caduceus, which marks the Hermes panel and its button.
-// scratchGlyph is a note with a folded corner.
+// scratchGlyph is a lightning bolt, for a quick session.
 func scratchGlyph() template.HTML {
-	return `<svg class="scratch-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h14v9.5L13.5 19H5z"/><path d="M13.5 19v-5.5H19"/><path d="M8.5 8.5h7M8.5 12h4"/></svg>`
+	return `<svg class="scratch-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg>`
 }
 
 // incognitoGlyph is an incognito hat and glasses, as browsers show their private windows.

@@ -142,7 +142,7 @@ func TestScratchSessionsAreSavedAndListedOnlyInTheScratchWindow(t *testing.T) {
 		Message string `json:"message"`
 	}
 	decodeActionJSON(t, response, &result)
-	if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a scratch session") {
+	if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a quick session") {
 		t.Fatalf("/name in a saved scratch session = %d %+v", response.Code, result)
 	}
 }
@@ -477,7 +477,7 @@ func TestIncognitoScratchSessionRefusesWhatNeedsASavedSession(t *testing.T) {
 			Message string `json:"message"`
 		}
 		decodeActionJSON(t, response, &result)
-		if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a scratch session") {
+		if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a quick session") {
 			t.Errorf("prompt %q = %d %+v", message, response.Code, result)
 		}
 	}
