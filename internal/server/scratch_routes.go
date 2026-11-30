@@ -133,7 +133,7 @@ func scratchPromptTooLarge(message string, images []*multipart.FileHeader) bool 
 	return size > scratchPromptBytes
 }
 
-var errScratchGone = &agent.RequestError{Message: "This scratch session has ended."}
+var errScratchGone = &agent.RequestError{Message: "This quick session has ended."}
 
 // scratchRefusedRoutes need a saved session or keep something about it. Discard ends a scratch session instead of
 // delete. Pi itself would offer more of them for a session that it keeps only in memory.

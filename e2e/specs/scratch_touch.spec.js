@@ -61,7 +61,11 @@ test("on a phone, one tap turns incognito on and off, starts a new scratch sessi
 
   await sendPrompt(frame, question);
   await expectRunFinished(frame);
-  await frame.getByRole("button", { name: "+ new" }).tap();
+  // The outline is smaller than the button, which a tap near its edge still reaches.
+  const newButton = frame.getByRole("button", { name: "+ new" });
+  const { width, height } = await newButton.boundingBox();
+  expect(height).toBeGreaterThanOrEqual(44);
+  await newButton.tap({ position: { x: width / 2, y: 3 } });
   const latest = frame.getByRole("listbox", { name: "Recent quick sessions" }).getByRole("option").first();
   await expect(latest).toContainText(question);
   await latest.tap();

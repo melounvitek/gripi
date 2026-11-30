@@ -170,11 +170,10 @@
     .scratch-name { min-width: 0; overflow: hidden; color: var(--copy); font: 400 0.78rem var(--mono); text-overflow: ellipsis; white-space: nowrap; }
     .scratch-incognito-note { color: var(--accent); white-space: nowrap; }
     /* A new quick session says what sets it apart, until its first message names it. */
-    body:not(.scratch-fresh) .scratch-subtitle { display: none; }
+    body:is(:not(.scratch-fresh), .scratch-gone) .scratch-subtitle { display: none; }
     .session-header.scratch-page-header:has(.scratch-incognito-note) { border-bottom: 1px dashed var(--accent-line-55); }
     .scratch-actions { display: flex; flex: none; align-items: center; gap: 0.45rem; }
-    /* The actions are outlined, as secondary buttons are, so that they read as buttons beside the session's name. */
-    .scratch-actions .scratch-action { min-height: 1.6rem; padding: 0 0.55rem; border-color: var(--border-strong); color: var(--copy); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+    .scratch-actions .scratch-action { min-height: 1.6rem; padding: 0 0.55rem; border-color: var(--border-strong); background: transparent; color: var(--copy); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
     @media (hover: hover) and (pointer: fine) { .scratch-actions .scratch-action:hover { border-color: var(--accent-line-55); background: var(--accent-tint-04); } }
     /* On a touch screen, each action keeps a finger-sized height around an outline as small as the mouse's. */
     @media (pointer: coarse) {

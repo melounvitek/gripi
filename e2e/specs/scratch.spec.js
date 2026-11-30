@@ -70,6 +70,7 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   const composer = frame.getByLabel(/^Message to Pi$/);
   await expect(composer).toBeFocused();
   await expect(frame.getByRole("button", { name: "go incognito" })).toBeVisible();
+  await expect(frame.getByText("outside projects · not in the sidebar")).toBeVisible();
 
   // A slash command, such as /model, leaves the session empty.
   await composer.fill("/model");
@@ -92,6 +93,7 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   await expectLoadedImage(message(frame, "user", question).locator("img"));
   await expect(frame.locator("[data-scratch-name]")).toHaveText(question);
   await expect(frame.getByRole("button", { name: "go incognito" })).toBeHidden();
+  await expect(frame.getByText("outside projects · not in the sidebar")).toBeHidden();
   const key = await scratchKey(page);
 
   // Ctrl+Shift+N hides it, and the page is as it was.
@@ -107,6 +109,7 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   await expect(message(scratch(page), "assistant", replies.standard)).toBeVisible();
   await expectLoadedImage(message(scratch(page), "user", question).locator("img"));
   await expect(scratch(page).locator("[data-scratch-name]")).toHaveText(question);
+  await expect(scratch(page).getByText("outside projects · not in the sidebar")).toBeHidden();
   expect(await scratchKey(page)).toBe(key);
   await page.keyboard.press("Control+Shift+N");
   await expect(overlay(page)).toBeHidden();
