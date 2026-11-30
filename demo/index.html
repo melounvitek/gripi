@@ -173,15 +173,20 @@
     body:not(.scratch-fresh) .scratch-subtitle { display: none; }
     .session-header.scratch-page-header:has(.scratch-incognito-note) { border-bottom: 1px dashed var(--accent-line-55); }
     .scratch-actions { display: flex; flex: none; align-items: center; gap: 0.45rem; }
-    .scratch-actions .scratch-action { font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+    /* The actions are outlined, as secondary buttons are, so that they read as buttons beside the session's name. */
+    .scratch-actions .scratch-action { min-height: 1.6rem; padding: 0 0.55rem; border-color: var(--border-strong); color: var(--copy); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+    @media (hover: hover) and (pointer: fine) { .scratch-actions .scratch-action:hover { border-color: var(--accent-line-55); background: var(--accent-tint-04); } }
+    /* On a touch screen, each action keeps a finger-sized height around an outline as small as the mouse's. */
+    @media (pointer: coarse) {
+      .scratch-actions .scratch-action { position: relative; min-height: 2.75rem; border-color: transparent; }
+      .scratch-actions .scratch-action::before { content: ""; position: absolute; inset: calc((2.75rem - 1.6rem) / 2) 0; border: 1px solid var(--border-strong); border-radius: 0.3rem; }
+    }
     body:is(.scratch-fresh, .scratch-gone) .scratch-actions { display: none; }
     /* On a phone, the actions go below the title. */
     @media (max-width: 760px) {
       .scratch-title { flex-wrap: wrap; row-gap: 0; }
       .scratch-name { flex: 1 1 0; }
       .scratch-actions { flex-basis: 100%; }
-      .scratch-actions > .scratch-note:first-child { display: none; }
-      .scratch-actions > .scratch-action:first-of-type { margin-left: -0.35rem; }
     }
     /* An empty scratch session lists the saved ones, like Pi CLI's /resume, and offers incognito in its status line. */
     .conversation-scroll > .empty.scratch-recent { display: grid; gap: 0.5rem; max-width: 34rem; margin: 1.5rem auto 0; padding: 0; border: 0; background: transparent; font: 0.86rem var(--mono); }
