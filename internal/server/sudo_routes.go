@@ -336,6 +336,19 @@ func (requests *sudoRequests) of(session string) []sudoRequestView {
 	return views
 }
 
+// oldest returns each session's oldest pending request, which its page shows first.
+func (requests *sudoRequests) oldest() map[string]sudoRequestView {
+	requests.mu.Lock()
+	defer requests.mu.Unlock()
+	oldest := make(map[string]sudoRequestView)
+	for _, request := range requests.pending {
+		if found, ok := oldest[request.view.Session]; !ok || request.view.ExpiresAt.Before(found.ExpiresAt) {
+			oldest[request.view.Session] = request.view
+		}
+	}
+	return oldest
+}
+
 var plainShellWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
 // shellWords quotes each word that is not plain, which also escapes control and bidirectional characters.
@@ -433,13 +446,12 @@ func (app *application) notifyAtOnce(owners []string, session, id, kind, body st
 	if found, ok := app.sessionStore.Session(session); ok && strings.TrimSpace(found.DisplayName) != "" {
 		title = agent.NotificationPreview(found.DisplayName)
 	}
-	digest := sha256.Sum256([]byte(id))
 	notification := map[string]any{
 		"type":  "gripi-notification",
 		"title": title,
 		"body":  agent.NotificationBody(body),
 		"plain": true,
-		"tag":   "gripi-" + kind + ":" + hex.EncodeToString(digest[:16]),
+		"tag":   notificationTag(kind, id),
 		"url":   completedReplyURL(session, app.agentOf(session)),
 	}
 	payload, _ := json.Marshal(notification)
@@ -457,6 +469,12 @@ func (app *application) notifyAtOnce(owners []string, session, id, kind, body st
 			}
 		}()
 	}
+}
+
+// notificationTag names the notification of a request, so that a device shows one for each request, without its ID.
+func notificationTag(kind, id string) string {
+	digest := sha256.Sum256([]byte(id))
+	return "gripi-" + kind + ":" + hex.EncodeToString(digest[:16])
 }
 
 // runSudoOnWorker runs the command with sudo on the worker that runs the session, as the request said.

@@ -40,6 +40,16 @@ var projectColors = []string{
 }
 
 type sidebarActivity struct{ Busy, Compacting bool }
+
+// sudoNotification is the notification of a pending `gripi sudo` request in one of the user's sessions, of which the
+// sidebar notifies when Web Push doesn't, also for a session that it doesn't list.
+type sudoNotification struct {
+	Tag     string `json:"tag"`
+	Session string `json:"session"`
+	Title   string `json:"title"`
+	Body    string `json:"body"`
+}
+
 type sidebarSessionData struct {
 	View     *pageView
 	Session  *agent.Session
@@ -103,6 +113,7 @@ type pageView struct {
 	Unread                    map[string]bool
 	ExternalFollow            map[string]bool
 	CompletedReplies          map[string]sessions.Completion
+	SudoNotificationsJSON     string
 	Pinned                    map[string]bool
 	UnreadCount               int
 	SessionsLimit             int
@@ -348,10 +359,16 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	if err != nil {
 		return nil, err
 	}
+	pendingSudo := app.sudoRequests.oldest()
+	sudoNotifications := []sudoNotification{}
 	listed := make(map[string]bool, len(all))
 	for _, session := range all {
 		listed[session.Path] = true
+		if request, ok := pendingSudo[session.Path]; ok {
+			sudoNotifications = append(sudoNotifications, sudoNotification{Tag: notificationTag("sudo", request.ID), Session: session.Path, Title: session.DisplayName, Body: agent.NotificationBody("sudo: " + request.Display)})
+		}
 	}
+	view.SudoNotificationsJSON = jsonData(sudoNotifications)
 	view.SessionParents = make(map[string]string)
 	for path, parent := range links {
 		if listed[path] && listed[parent] {

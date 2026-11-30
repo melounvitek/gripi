@@ -251,6 +251,45 @@ test("a remembered password needs only approval for the session's next command",
   expect((await readFile(process.env.GRIPI_E2E_SUDO_HASHES, "utf8")).split("\n").filter((line) => line === hash)).toHaveLength(2);
 });
 
+test("the desktop app notifies of a request in a session that you aren't looking at, also when the sidebar doesn't list it", async ({ page, isMobile }) => {
+  test.skip(isMobile, "The desktop app");
+  await page.addInitScript(() => {
+    window.notifications = [];
+    window.gripiElectron = { showNotification: async (notification) => window.notifications.push(notification) };
+  });
+  const session = path.join(root, "sessions", "e2e", "sudo.jsonl");
+  const elsewhere = path.join(root, "sessions", "e2e", "sudo-mobile.jsonl");
+  // The sidebar shows only this session's project, without the other session.
+  const shown = new URLSearchParams({ session, project: path.join(root, "projects", "prompt-project") });
+  await page.goto(`/?${shown}`);
+  await expect(page.getByRole("heading", { level: 1, name: sessions.sudo })).toBeVisible();
+  await expect(page.locator(`.session-row[data-session-path="${elsewhere}"]`)).toHaveCount(0);
+  gripiSudo(session, ["echo", "here"]);
+  await expect(sudoPrompt(page)).toBeVisible();
+  gripiSudo(elsewhere, ["echo", "elsewhere"]);
+  const query = new URLSearchParams({ session: elsewhere });
+  await expect.poll(async () => (await (await page.request.get(`/events?${query}`)).json()).sudo_requests.length).toBe(1);
+
+  // While a session works, the sidebar refreshes every 2.5 seconds; focus refreshes it at once.
+  const refreshSidebar = () => page.evaluate(() => new Promise((resolve) => {
+    document.addEventListener("gripi:sidebar-replaced", resolve, { once: true });
+    window.dispatchEvent(new Event("focus"));
+  }));
+  query.set("project", shown.get("project"));
+  const notified = [{
+    type: "gripi-notification",
+    title: sessions.sudoMobile,
+    body: "sudo: echo elsewhere",
+    url: `/?${query}`,
+    tag: expect.stringMatching(/^gripi-sudo:[0-9a-f]{32}$/)
+  }];
+  await refreshSidebar();
+  await expect.poll(() => page.evaluate(() => window.notifications)).toEqual(notified);
+  // Only once, while it stays pending.
+  await refreshSidebar();
+  expect(await page.evaluate(() => window.notifications)).toEqual(notified);
+});
+
 test("a phone cancels with one tap on actions big enough to tap", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Touch flow");
   const session = await openSession(page, "sudo-mobile", sessions.sudoMobile);
