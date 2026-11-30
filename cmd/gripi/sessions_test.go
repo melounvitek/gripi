@@ -42,11 +42,11 @@ func cannedSessions(count int) []gateway.LocalSession {
 	for index := range sessions {
 		sessions[index] = gateway.LocalSession{
 			ID: fmt.Sprintf("session-%02d", index), Path: fmt.Sprintf("/sessions/%02d.jsonl", index), Name: fmt.Sprintf("Task %02d", index),
-			CWD: fmt.Sprintf("/work/project-%02d", index), State: "idle", Tags: []string{}, UpdatedAt: gateway.Timestamp{Time: time.Date(2026, 1, 1, 0, 0, index, 0, time.UTC)},
+			CWD: fmt.Sprintf("/work/project-%02d", index), State: "idle", UpdatedAt: gateway.Timestamp{Time: time.Date(2026, 1, 1, 0, 0, index, 0, time.UTC)},
 		}
 	}
 	sessions[0].State, sessions[0].Unread, sessions[0].Name = "working", true, "Fix the\nflaky   test"
-	sessions[0].Pinned, sessions[0].Tags = true, []string{"cli", "urgent"}
+	sessions[0].Pinned = true
 	return sessions
 }
 
@@ -57,14 +57,14 @@ func TestListPrintsTheLatestSessionsAsATable(t *testing.T) {
 	if code != 0 || len(lines) != 21 {
 		t.Fatalf("gripi list = %d with %d lines, stderr %q:\n%s", code, len(lines), stderr, stdout)
 	}
-	if header := strings.Fields(lines[0]); !reflect.DeepEqual(header, []string{"ID", "STATE", "UNREAD", "PINNED", "UPDATED", "PROJECT", "TAGS", "NAME"}) {
+	if header := strings.Fields(lines[0]); !reflect.DeepEqual(header, []string{"ID", "STATE", "UNREAD", "PINNED", "UPDATED", "PROJECT", "NAME"}) {
 		t.Fatalf("header = %q", lines[0])
 	}
 	first, second := strings.Fields(lines[1]), strings.Fields(lines[2])
-	if strings.Join(append(first[:4:4], first[5:]...), " ") != "session-00 working yes yes project-00 cli,urgent Fix the flaky test" {
-		t.Fatalf("busy, unread, pinned and tagged row = %q", lines[1])
+	if strings.Join(append(first[:4:4], first[5:]...), " ") != "session-00 working yes yes project-00 Fix the flaky test" {
+		t.Fatalf("busy, unread and pinned row = %q", lines[1])
 	}
-	if strings.Join(append(second[:4:4], second[5:]...), " ") != "session-01 idle - - project-01 - Task 01" {
+	if strings.Join(append(second[:4:4], second[5:]...), " ") != "session-01 idle - - project-01 Task 01" {
 		t.Fatalf("idle row = %q", lines[2])
 	}
 	if !strings.Contains(stderr, "20 of 25") || !strings.Contains(stderr, "--all") {
@@ -115,8 +115,6 @@ func TestListFiltersSessionsBeforeTheLimit(t *testing.T) {
 		ids       []string
 	}{
 		{[]string{"--state", "working"}, []string{"session-00"}},
-		{[]string{"--tag", "cli", "--tag", "urgent"}, []string{"session-00"}},
-		{[]string{"--tag", "cli", "--tag", "missing"}, []string{}},
 		{[]string{"--name", "FLAKY"}, []string{"session-00"}},
 		{[]string{"--pinned"}, []string{"session-00"}},
 		{[]string{"--unread", "--state", "idle"}, []string{}},

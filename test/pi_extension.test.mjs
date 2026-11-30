@@ -165,7 +165,7 @@ console.log(JSON.stringify({ args: process.argv.slice(2), token: process.env.GRI
 
 test("a Pi that finds sessions for Gripi searches and reads them with gripi, within the sidebar's filters", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "gripi-find-tools-"));
-  const variables = { GRIPI_FIND_SESSIONS: await fakeGripi(directory), GRIPI_FIND_CWD: "/home/me/project", GRIPI_FIND_TAG: "bug", GRIPI_USER_TOKEN: "piu_alice" };
+  const variables = { GRIPI_FIND_SESSIONS: await fakeGripi(directory), GRIPI_FIND_CWD: "/home/me/project", GRIPI_USER_TOKEN: "piu_alice" };
   const previous = Object.fromEntries(Object.keys(variables).map((name) => [name, process.env[name]]));
   t.after(async () => {
     for (const [name, value] of Object.entries(previous)) {
@@ -181,7 +181,7 @@ test("a Pi that finds sessions for Gripi searches and reads them with gripi, wit
   assert.deepEqual([...tools.keys()], ["search_sessions", "show_session"]);
   const text = async (name, params) => JSON.parse((await tools.get(name).execute("call", params, undefined)).content[0].text);
 
-  assert.deepEqual(await text("search_sessions", { text: "--all backup" }), { args: ["search", "--cwd", "/home/me/project", "--tag", "bug", "--", "--all backup"], token: "piu_alice" });
+  assert.deepEqual(await text("search_sessions", { text: "--all backup" }), { args: ["search", "--cwd", "/home/me/project", "--", "--all backup"], token: "piu_alice" });
   assert.deepEqual(await text("show_session", { id: "01a2-b3" }), { args: ["show", "--all", "--", "01a2-b3"], token: "piu_alice" });
   await assert.rejects(tools.get("search_sessions").execute("call", { text: "unreachable" }, undefined), { message: "gripi search: the gateway cannot be reached" });
 });

@@ -31,9 +31,6 @@ Session commands (need a running gateway on this machine):
   rename    Name a session
   pin       Pin a session in the browser's sidebar
   unpin     Unpin a session
-  tag       Add tags to a session
-  untag     Remove tags from a session
-  tags      List tags and how many sessions have each
   link      Show a session under another in the sidebar
   delete    Delete a session
   claim     Make a session that has no owner yours
@@ -72,9 +69,6 @@ var commands = []command{
 	{name: "rename", summary: "Name a session", run: renameSession, help: renameHelp},
 	{name: "pin", summary: "Pin a session in the browser's sidebar", run: pinSession("pin", true), help: pinHelp},
 	{name: "unpin", summary: "Unpin a session", run: pinSession("unpin", false), help: unpinHelp},
-	{name: "tag", summary: "Add tags to a session", run: tagSession("tag", true), help: tagHelp},
-	{name: "untag", summary: "Remove tags from a session", run: tagSession("untag", false), help: untagHelp},
-	{name: "tags", summary: "List tags and how many sessions have each", run: listTags, help: tagsHelp},
 	{name: "link", summary: "Show a session under another in the sidebar", run: linkSession, help: linkHelp},
 	{name: "delete", summary: "Delete a session", run: deleteSession, help: deleteHelp},
 	{name: "claim", summary: "Make a session that has no owner yours", run: claimSession, help: claimHelp},
