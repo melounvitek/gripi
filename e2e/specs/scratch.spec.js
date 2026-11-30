@@ -140,6 +140,14 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   await expect(message(scratch(page), "user", question)).toBeVisible();
 });
 
+test("the incognito toggle keeps its size when hovered", async ({ page }) => {
+  await openScratch(page);
+  const toggle = scratch(page).getByRole("button", { name: "incognito", exact: true });
+  const box = await toggle.boundingBox();
+  await toggle.hover();
+  expect(await toggle.boundingBox()).toEqual(box);
+});
+
 test("a scratch session's first message counts when the page restores it from the gateway after missed events", async ({ page }) => {
   const question = `Scratch question ${Date.now()}`;
   await openScratch(page);

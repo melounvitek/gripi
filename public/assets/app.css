@@ -170,7 +170,7 @@
     .scratch-recent-row[aria-selected="true"] .scratch-recent-name { color: var(--accent); }
     .scratch-recent-hint { margin: 0.25rem 0 0; padding-left: calc(2ch + 0.25rem); color: var(--muted-soft); font-size: 0.76rem; }
     @media (pointer: coarse) { .scratch-recent-hint { display: none; } }
-    .scratch-incognito-toggle, .scratch-incognito-toggle:hover { flex: none; gap: 0.35rem; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; letter-spacing: 0; text-transform: none; }
+    .scratch-incognito-toggle, .scratch-incognito-toggle:hover { flex: none; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1; letter-spacing: 0; text-transform: none; }
     body:not(.scratch-fresh) .scratch-incognito-toggle { display: none; }
     .scratch-incognito-toggle .scratch-glyph { width: 14px; height: 14px; }
     .scratch-incognito-toggle[aria-pressed="true"], .scratch-incognito-toggle[aria-pressed="true"] .session-status-value { color: var(--accent); }
