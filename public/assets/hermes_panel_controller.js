@@ -74,7 +74,7 @@ export class HermesPanelController {
   sync() {
     const toggle = this.document.querySelector("[data-hermes-toggle]");
     toggle.setAttribute("aria-expanded", String(!this.panel.hidden));
-    toggle.title = this.document.body.classList.contains("hermes-replied") ? "Hermes replied" : "Hermes";
+    toggle.title = this.document.body.classList.contains("hermes-replied") ? "Hermes replied · ctrl+h" : "Hermes · ctrl+h";
   }
 
   toggle() {
