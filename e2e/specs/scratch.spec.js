@@ -188,6 +188,7 @@ test("an incognito scratch session is never listed or stored, and a new scratch 
   await expectLoadedImage(message(scratch(page), "user", question).locator("img"));
   expect(await scratchKey(page)).toBe(key);
   await scratch(page).getByRole("button", { name: "Close the quick session" }).click();
+  await expect(overlay(page)).toBeHidden();
 
   // No list shows it, and the browser keeps nothing of it.
   await page.keyboard.press("Control+K");
