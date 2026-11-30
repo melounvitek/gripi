@@ -75,7 +75,7 @@ test("pin and unpin all marked sessions from the menu of one of them", async ({ 
   await row(paths[1]).locator("a.session").click({ button: "right" });
   const menu = page.getByRole("menu");
   await expect(menu).toContainText("2 sessions");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Tags…", "Pin", "Open in new windows"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pin", "Open in new windows"]);
   await menu.getByRole("menuitem", { name: "Pin" }).click();
   for (const path of paths) await expect(row(path)).toHaveAttribute("data-pinned", "true");
   await expect.poll(() => markedPaths(page)).toEqual([]);
@@ -89,7 +89,7 @@ test("pin and unpin all marked sessions from the menu of one of them", async ({ 
   // With one marked session, its menu is the usual one.
   await markRow(row(paths[0]));
   await row(paths[0]).locator("a.session").click({ button: "right" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Rename…", "Tags…", "Pin", "Open in new window", "Delete session…"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Rename…", "Pin", "Open in new window", "Delete session…"]);
 });
 
 test("open marked sessions in new windows, moving this window off the current one", async ({ page, context }) => {

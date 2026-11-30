@@ -19,7 +19,7 @@ export class SessionActionsController {
     this.document.addEventListener("contextmenu", (event) => this.handleContextMenu(event));
     this.document.addEventListener("keydown", (event) => this.handleKeydown(event), true);
     this.document.addEventListener("submit", (event) => this.handleSubmit(event));
-    this.document.addEventListener("gripi:sidebar-tags", () => this.applyMarks());
+    this.document.addEventListener("gripi:sidebar-replaced", () => this.applyMarks());
   }
 
   handleClick(event) {
@@ -249,7 +249,6 @@ export class SessionActionsController {
     if (!target || action === "delete" && (target.current || target.busy)) return;
     this.closeMenu();
     if (target.targets) this.clearMarks();
-    if (action === "tags") this.callbacks.editTags?.(target);
     if (action === "rename") this.openRename(target);
     if (action === "pin") {
       this.restoreFocus();

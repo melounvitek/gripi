@@ -264,15 +264,10 @@ test("commands open what their own controls open and leave a composer draft alon
     await expect(opened).toBeHidden();
   }
 
-  // Opened from the composer, these two give the focus back to it.
+  // Opened from the composer, Rename… gives the focus back to it.
   await page.keyboard.press("Control+k");
   await command(page, "Rename…").click();
   await expect(page.getByRole("dialog", { name: "Rename session" }).getByLabel("Name")).toHaveValue(sessions.marker);
-  await page.keyboard.press("Escape");
-  await expect(composer(page)).toBeFocused();
-  await page.keyboard.press("Control+k");
-  await command(page, "Tags…").click();
-  await expect(page.getByRole("dialog", { name: "Session tags" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(composer(page)).toBeFocused();
 
@@ -320,7 +315,7 @@ test("without an open session only the commands that need none are listed", asyn
   test.skip(isMobile, "Keyboard flow");
   await open(page);
   await expect(dialog(page).getByRole("group", { name: "Recent sessions" }).getByRole("option")).toHaveCount(5);
-  await expect(dialog(page).getByRole("group", { name: "Gripi" }).getByRole("option")).toHaveText([/New session…/, /Quick session/, /Environment…/, /Hide sidebar/, /Show only a project…/, /Show only a tag…/, /Turn on notifications/]);
+  await expect(dialog(page).getByRole("group", { name: "Gripi" }).getByRole("option")).toHaveText([/New session…/, /Quick session/, /Environment…/, /Hide sidebar/, /Show only a project…/, /Turn on notifications/]);
   await expect(dialog(page).getByRole("group", { name: "This session" })).toHaveCount(0);
 });
 
@@ -480,7 +475,7 @@ async function copySession(page, name) {
   return { file, title, entries };
 }
 
-test("the filter commands open the sidebar's project list and tag chooser", async ({ page, isMobile }) => {
+test("the filter command opens the sidebar's project list", async ({ page, isMobile }) => {
   test.skip(isMobile, "Keyboard flow");
   await open(page);
   await openSession(page, "contract ready", sessions.marker);
@@ -500,15 +495,6 @@ test("the filter commands open the sidebar's project list and tag chooser", asyn
   await page.keyboard.press("Enter");
   await expect(allProjects).toBeHidden();
   await expect.poll(() => new URL(page.url()).searchParams.get("project")).toBeTruthy();
-
-  // Anchored to the composer, like Tags…, which then gets the focus back.
-  await run(page, "Show only a tag…");
-  const tags = page.getByRole("dialog", { name: "Filter by tag" });
-  await expect(tags).toBeVisible();
-  await expect(tags.getByRole("button", { name: "All tags" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(tags).toBeHidden();
-  await expect(composer(page)).toBeFocused();
 });
 
 test("the notification and gateway update commands do what their sidebar controls do", async ({ page, isMobile }) => {

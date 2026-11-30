@@ -18,7 +18,7 @@ import (
 )
 
 // sidebarRow finds the rows of a sidebar, and where the fold of sub-sessions starts, with what it says, and ends.
-var sidebarRow = regexp.MustCompile(`<div class="session-row([^"]*)" data-session-tags="[^"]*" data-session-path="([^"]*)"|<details class="worker-fold"[^>]*><summary>(.*?)</summary>|</details>`)
+var sidebarRow = regexp.MustCompile(`<div class="session-row([^"]*)" data-session-path="([^"]*)"|<details class="worker-fold"[^>]*><summary>(.*?)</summary>|</details>`)
 
 var htmlTag = regexp.MustCompile(`<[^>]*>`)
 

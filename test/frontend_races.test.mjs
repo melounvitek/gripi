@@ -199,7 +199,6 @@ test("a filter change stops Pi's search, whose late answer would undo it", async
   const select = { value: "", closest: () => null };
   const form = { querySelector: (selector) => (selector.startsWith("input") ? input : null), querySelectorAll: () => [] };
   const sidebar = {
-    dataset: { selectedTag: "" },
     classList: { toggle() {} },
     querySelector: (selector) => ({ ".sidebar-session-search": form, "[data-sidebar-project-filter]": select })[selector] || null,
   };

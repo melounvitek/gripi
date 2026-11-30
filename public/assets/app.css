@@ -83,10 +83,7 @@
     .session-header-actions form { margin: 0; }
     .session-header-action { padding: 0.42rem 0.65rem; font-size: 0.7rem; }
     :is(.session-header-window-action, [data-hermes-pop-out]) .ui-icon { width: 0.95rem; height: 0.95rem; }
-    .session-header-window-action, .session-header-tag-action { display: inline-flex; align-items: center; justify-content: center; min-width: 2.1rem; min-height: 2.1rem; border: 1px solid transparent; border-radius: 0.3rem; background: transparent; color: var(--muted); font-weight: 600; line-height: 1; text-decoration: none; }
-    .session-header-tag-action { padding: 0; }
-    .session-header-tag-action svg, .tag-filter-toggle > svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; }
-    .session-header-tag-action:hover { background: transparent; color: var(--text); }
+    .session-header-window-action { display: inline-flex; align-items: center; justify-content: center; min-width: 2.1rem; min-height: 2.1rem; border: 1px solid transparent; border-radius: 0.3rem; background: transparent; color: var(--muted); font-weight: 600; line-height: 1; text-decoration: none; }
     .session-header-window-action:hover { color: var(--text); background: #ffffff08; }
     /* The Hermes tab on the window's edge opens and closes the panel, on whose edge it rides while the panel is open, beside
        the conversation's scrollbar. Its line turns orange when Hermes replies while the panel is closed. */
@@ -488,12 +485,12 @@
     .sidebar-search-toggle.is-active { color: var(--accent); }
     .sidebar-project-filter-form { margin: 0; }
     .sidebar-filter-row { display: flex; align-items: center; gap: 0.15rem; }
-    .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle) { height: 2.25rem; min-height: 0; padding-block: 0; }
+    .sidebar-filter-row .project-select-trigger { height: 2.25rem; min-height: 0; padding-block: 0; }
     .sidebar-filter-row .project-select-trigger { grid-template-columns: 2ch minmax(0, 1fr) auto; padding-inline: 0.5rem 0.4rem; border: 0; border-radius: 0.25rem; background: transparent; font-size: 0.74rem; }
     .sidebar-filter-row .project-select:has(option[value=""]:checked) .project-select-trigger { grid-template-columns: minmax(0, 1fr) auto; color: var(--muted); }
     .sidebar-filter-row .project-select:has(option[value=""]:checked) .project-monogram { display: none; }
-    .sidebar-filter-row :is(.project-select-trigger:is(:hover, [aria-expanded="true"]), .tag-filter-toggle:hover) { background: #ffffff08; }
-    .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
+    .sidebar-filter-row .project-select-trigger:is(:hover, [aria-expanded="true"]) { background: #ffffff08; }
+    .sidebar-filter-row .project-select-trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
     .sidebar-project-filter { flex: 1 1 auto; min-width: 0; padding: 0.5rem 0.65rem; color: var(--muted); font-size: 0.8rem; font-weight: 500; background: var(--bg); }
     /* The spinner shows only when a filter is slow, so fast typing does not flicker. */
     .sidebar-filter-spinner { flex: none; width: 0.9rem; height: 0.9rem; margin-left: auto; border: 2px solid var(--accent-tint-14); border-top-color: var(--accent); border-radius: 999px; opacity: 0; pointer-events: none; }
@@ -525,13 +522,12 @@
     .sidebar-load-more.is-loading { pointer-events: none; opacity: 0.82; }
     .sidebar-load-more.is-loading .sidebar-load-more-spinner { display: inline-block; }
     .session-row { position: relative; display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; margin: 1px 0; padding: 0.25rem 0.5rem; border-radius: 0.25rem; transition: background 120ms ease; }
-    .session-row > .session-details { display: contents; }
     /* Every row starts with the same fixed slot: the project letters, or the terminal icon of a session active outside Gripi. */
     .session-row .session-project { order: -1; flex: 0 0 0.875rem; margin: 0; font-size: 0.7rem; }
     .session-row.is-external .session-project { display: none; }
     /* A worker is a compact line under its parent, joined to it by a tree guide. The row's ::before marks a selected row. */
     .session-row.is-worker { min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; }
-    .session-row.is-worker :is(.session-project, .session-tags, .session-external-indicator) { display: none; }
+    .session-row.is-worker :is(.session-project, .session-external-indicator) { display: none; }
     .session-row.is-worker .session-title { color: var(--muted); font-family: var(--mono); font-size: 0.78rem; }
     .session-row.is-worker > a.session::before, .worker-fold > summary::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 0.45rem; border-left: 1px solid var(--border-strong); background: linear-gradient(var(--border-strong), var(--border-strong)) 0 50% / 100% 1px no-repeat; }
     .session-row.is-worker:not(:has(+ .is-worker, + .worker-fold)) > a.session::before, .worker-fold:not([open]) > summary::before { bottom: 50%; background-position: 0 100%; }
@@ -555,9 +551,9 @@
     }
     @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
       .session-row:is(:hover, :has(:focus-visible)) .session-meta { visibility: hidden; }
-      /* Hover controls float over the end of the title, which fades under them. Rows with tags or a fork mark keep room for the controls instead, so those stay visible. */
-      .session-row:not(:has(.session-tags, .session-fork-indicator)):is(:hover, :has(:focus-visible)) .session-content { -webkit-mask-image: linear-gradient(to left, transparent 1.3rem, #000 2.3rem); mask-image: linear-gradient(to left, transparent 1.3rem, #000 2.3rem); }
-      .session-row:has(.session-tags, .session-fork-indicator) .session-meta { min-width: 2.5rem; }
+      /* Hover controls float over the end of the title, which fades under them. Rows with a fork mark keep room for the controls instead, so the mark stays visible. */
+      .session-row:not(:has(.session-fork-indicator)):is(:hover, :has(:focus-visible)) .session-content { -webkit-mask-image: linear-gradient(to left, transparent 1.3rem, #000 2.3rem); mask-image: linear-gradient(to left, transparent 1.3rem, #000 2.3rem); }
+      .session-row:has(.session-fork-indicator) .session-meta { min-width: 2.5rem; }
       /* Ctrl numbers take the time's place, so they line up whatever the title length; touch rows show them over the actions button. */
       body.session-shortcuts-visible .session-row:has(.session-shortcut) .session-meta { visibility: hidden; }
     }
@@ -981,7 +977,7 @@
     .project-select-option { min-width: 0; display: flex; align-items: center; gap: 1ch; padding: 0.22rem 0.25rem; border-radius: 0.2rem; color: var(--text); cursor: pointer; }
     .project-select-option.is-active { background: var(--accent-tint-04); color: var(--accent); }
     .picker-cursor, .picker-check { flex: none; visibility: hidden; color: var(--accent); }
-    .picker-row[aria-selected="true"] .picker-cursor, .tree-session-row.is-active .picker-cursor, .model-picker-row[aria-current="true"] .picker-check, .project-select-option.is-active .picker-cursor, .project-select-option[aria-selected="true"] .picker-check, .tag-picker-option:focus-visible .picker-cursor, .tag-picker-option[aria-pressed="true"] .picker-check { visibility: visible; }
+    .picker-row[aria-selected="true"] .picker-cursor, .tree-session-row.is-active .picker-cursor, .model-picker-row[aria-current="true"] .picker-check, .project-select-option.is-active .picker-cursor, .project-select-option[aria-selected="true"] .picker-check { visibility: visible; }
     .project-select-option-label { min-width: 0; overflow-wrap: anywhere; }
     /* Like Pi CLI's /model selector: plain mono lines rather than cards. */
     .picker-card { gap: 0.75rem; font-family: var(--mono); font-size: 0.86rem; }
@@ -1163,10 +1159,8 @@
     .message-body--revealing { -webkit-mask-image: linear-gradient(to bottom, #000 calc(var(--reveal-edge) - 32px), transparent var(--reveal-edge)); mask-image: linear-gradient(to bottom, #000 calc(var(--reveal-edge) - 32px), transparent var(--reveal-edge)); }
     @media (prefers-reduced-motion: reduce) { body.scratch-working .sidebar-scratch-button, .sidebar-pi-search-dot, .jump-button.is-loading::after, .session-pin-toggle.is-loading::after, .voice-call-view[data-state] .voice-call-state::before, .voice-call-view[data-state] .voice-call-bars span, .composer-stop-button.is-visible:not(:disabled)::before, .session-running-indicator::before, .session-compacting-indicator::before, .message--assistant.message--streaming .message-body--markdown > :last-child:not(.message-code-block):not(ul):not(ol)::after, .message--assistant.message--streaming .message-body--markdown > ul:last-child > li:last-child::after, .message--assistant.message--streaming .message-body--markdown > ol:last-child > li:last-child::after, .message--assistant.message--streaming .message-body--markdown > blockquote:last-child > :last-child::after { animation: none; opacity: 1; } }
     @media (max-width: 760px), (pointer: coarse) {
-      /* Touch rows: one line with the leading slot, title, tags, time and the 44px actions button, whose menu holds Pin. */
+      /* Touch rows: one line with the leading slot, title, time and the 44px actions button, whose menu holds Pin. */
       .session-row { min-height: 2.75rem; padding: 0 2.9rem 0 0.5rem; }
-      .session-row .session-tags { gap: 0; }
-      .session-row .session-tag-icon { width: 16px; padding: 1px; }
       .session-row .session-title { font-size: 0.95rem; }
       .session-row.is-worker { min-height: 2.5rem; padding: 0 2.9rem 0 0.7rem; }
       .session-row.is-worker .session-title { font-size: 0.85rem; }
@@ -1177,8 +1171,6 @@
       .session-shortcut { right: calc(0.15rem + (2.75rem - 1.35rem) / 2); }
     }
     @media (pointer: coarse) {
-      /* Row tags are glyphs too small to tap, so taps open the session; the tag filter and the actions menu handle tags. */
-      .session-row :is(.session-tag-icon, .tag-overflow) { pointer-events: none; }
       /* Opening a new window misbehaves in an installed Safari web app, so touch devices do without it. */
       .session-header-window-action, .session-actions-menu [data-session-action="window"], .sidebar-open-pinned-button, [data-hermes-pop-out] { display: none; }
       .session-header-view-option { min-height: 2.75rem; }
@@ -1277,66 +1269,10 @@
       .session-header-project-separator { display: none; }
     }
 
-    .tag-filter-toggle { display: inline-flex; align-items: center; gap: 0.35rem; flex: 0 1 auto; min-width: 0; padding-inline: 0.5rem 0.4rem; border: 0; border-radius: 0.25rem; background: transparent; color: var(--muted); font: 500 0.74rem var(--mono); text-transform: none; letter-spacing: normal; }
-    .tag-filter-toggle.is-active { color: var(--tag-fg); }
-    .tag-filter-toggle span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .session-tags { display: flex; align-items: center; flex: none; gap: 2px; }
-    .session-tags > button { z-index: 1; }
-    .session-tag-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 24px; padding: 3px; border: 0; border-radius: 4px; background: transparent; color: var(--tag-fg); }
-    .session-tag-icon:hover { background: transparent; }
-    .session-tag-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-    .session-tag-tooltip { position: fixed; z-index: 100; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel-soft); box-shadow: var(--shadow-soft); color: var(--tag-fg); font: 12px var(--sans); overflow-wrap: anywhere; }
-    .session-tag-tooltip[hidden] { display: none; }
-    @media (hover: hover) and (pointer: fine) {
-      .session-tag-icon:hover { background: var(--tag-bg); color: var(--tag-fg); }
-    }
-    .tag-overflow { display: inline-flex; flex: none; align-items: center; gap: 1ch; min-width: 0; padding: 0.3rem 0.4rem; border: 0; border-radius: 0.25rem; background: transparent; color: var(--muted); font: 0.74rem var(--mono); text-transform: none; letter-spacing: normal; }
-    .header-tags:empty { display: none; }
-    .tag-overflow:hover { background: transparent; }
-    .tag-picker { position: fixed; inset: 0; width: min(340px, calc(100vw - 24px)); max-height: min(600px, 85dvh); margin: auto; padding: 0.6rem; border: 1px solid var(--border-strong); border-radius: 0.35rem; background: var(--panel); color: var(--text); font: 0.8rem var(--mono); box-shadow: 0 16px 42px #00000080; overflow-y: auto; }
-    .tag-picker[hidden] { display: none; }
-    .tag-picker::backdrop { background: #0006; }
-    .tag-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 0.25rem; }
-    .tag-picker-heading h2 { color: var(--muted); font: inherit; text-transform: none; letter-spacing: normal; }
-    .tag-picker-heading button { padding: 0 0.4rem; border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; }
-    .tag-picker-context { margin: 0 0 0.4rem; padding-left: 0.25rem; overflow-wrap: anywhere; }
-    .tag-picker input[type="search"] { width: 100%; margin: 0.4rem 0; padding: 0.45rem 0.55rem; font: inherit; }
-    .tag-picker-options { display: grid; }
-    .tag-picker-option { display: flex; align-items: center; gap: 1ch; width: 100%; padding: 0.22rem 0.25rem; border: 0; border-radius: 0.2rem; background: transparent; color: var(--tag-fg, var(--text)); font: inherit; text-transform: none; letter-spacing: normal; text-align: left; cursor: pointer; overflow-wrap: anywhere; transition: none; }
-    .tag-picker-option:hover { background: transparent; }
-    .tag-picker-option:is(:focus-visible, :has(:focus-visible)) { background: var(--accent-tint-04); }
-    .tag-picker-option[aria-pressed]:focus-visible { outline: none; }
-    .tag-picker-option input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--tag-fg, #bbbcc6); }
-    .tag-picker-option .tag-count { flex: none; margin-left: auto; color: var(--muted-soft); }
-    .tag-picker-option:has(:disabled) { opacity: 0.65; cursor: wait; }
-    .tag-picker-context, .tag-picker-footer, .tag-picker [role="status"] { color: var(--muted-soft); font-size: 0.7rem; line-height: 1.6; }
-    .tag-picker-footer { padding: 0.5rem 0.25rem 0; margin: 0.5rem 0 0; border-top: 1px solid var(--border); }
-    .tag-picker-error { color: var(--danger); }
-    @media (hover: hover) and (pointer: fine) {
-      .tag-overflow:hover { background: #ffffff08; color: var(--tag-fg, var(--text)); }
-      .tag-picker-option:hover { background: var(--accent-tint-04); }
-      .tag-picker-option:hover .picker-cursor { visibility: visible; }
-    }
-    @media (min-width: 761px) {
-      .tag-picker { inset: var(--tag-picker-top, 12px) auto auto var(--tag-picker-left, 12px); margin: 0; }
-      .tag-picker::backdrop { background: transparent; }
-    }
     @media (max-width: 760px), (pointer: coarse) {
-      .session-header-tag-action { position: relative; min-width: 2.4rem; min-height: 2.4rem; }
-      .session-header-tag-action::after { content: ""; position: absolute; inset: -3px; }
-      .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle), .sidebar-search-toggle { position: relative; }
-      .sidebar-filter-row :is(.project-select-trigger, .tag-filter-toggle)::after { content: ""; position: absolute; inset: -4px 0; }
+      .sidebar-filter-row .project-select-trigger, .sidebar-search-toggle { position: relative; }
+      .sidebar-filter-row .project-select-trigger::after { content: ""; position: absolute; inset: -4px 0; }
       .sidebar-search-toggle::after { content: ""; position: absolute; inset: -0.5rem 0; }
       .sidebar-session-search input { font-size: 16px; }
       .sidebar-pi-search { min-height: 2.75rem; padding: 0 0.6rem; }
-      .header-tags :is(.session-tag-icon, .tag-overflow) { min-width: 44px; min-height: 44px; }
-      .tag-overflow { min-height: 44px; }
-      .tag-picker { font-size: 0.95rem; }
-      .tag-picker-heading button { min-width: 44px; min-height: 44px; }
-      .tag-picker input[type="search"] { padding: 0.6rem 0.65rem; font-size: 16px; }
-      .tag-picker-option { min-height: 2.75rem; }
-      .tag-picker-option input { width: 20px; height: 20px; }
-    }
-    @media (max-width: 760px) {
-      .tag-picker { inset: auto 0.75rem calc(0.75rem + env(safe-area-inset-bottom)); width: auto; max-width: none; max-height: 85dvh; margin: 0; }
     }

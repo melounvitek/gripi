@@ -78,17 +78,6 @@ for (const touch of [false, true]) {
         await expectNormalRowShape(link, touch);
       }
 
-      await activate(actions);
-      await activate(page.locator('[data-session-action="tags"]'));
-      const tags = page.getByRole("dialog", { name: "Session tags", exact: true });
-      const tag = `external-${touch ? "touch" : "desktop"}`;
-      await tags.getByRole("searchbox", { name: "Find or create a tag" }).fill(tag);
-      await activate(tags.getByRole("button", { name: `Create “${tag}”`, exact: true }));
-      await expect(tags.getByRole("checkbox", { name: tag, exact: true })).toBeChecked();
-      await activate(tags.getByRole("button", { name: "Close tag picker", exact: true }));
-      await expect(row).toHaveAttribute("data-session-tags", JSON.stringify([tag]));
-      await expectNormalRowShape(link, touch);
-
       await activate(link);
       await expect(page.getByRole("heading", { level: 1, name: copiedSession.title })).toBeVisible();
       if (touch) await expect(page.locator("#mobile-session-toggle")).not.toBeChecked();

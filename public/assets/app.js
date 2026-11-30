@@ -38,7 +38,6 @@ import { BrowserAccessRequestController, WorkspaceAccessRequestController } from
 import { ProjectSelectController } from "./project_select_controller.js";
 import { NewSessionFormController } from "./new_session_form_controller.js";
 import { SessionActionsController } from "./session_actions_controller.js";
-import { SessionTagsController } from "./session_tags_controller.js";
 import { SidebarController } from "./sidebar_controller.js";
 import { ConversationController } from "./conversation_controller.js";
 import { CommandPaletteController } from "./command_palette_controller.js";
@@ -90,15 +89,7 @@ const sidebarController = new SidebarController(
     showGripiNotification(name, body, url, tag).catch(() => {});
   }
 );
-const sessionTagsController = new SessionTagsController(document, window, {
-  openModal,
-  closeModal,
-  invalidate: () => sidebarController.invalidate(),
-  refresh: () => sidebarController.refresh({ force: true }),
-  filter: (url) => sidebarController.applyFilters(url)
-});
 const sessionActionsController = new SessionActionsController(document, window, {
-  editTags: (target) => sessionTagsController.open(target.path, target.row.querySelector("[data-session-actions-toggle]"), target.targets?.map((each) => each.path)),
   currentSessionPath: () => currentSessionPath(),
   detachSession: (paths) => detachSession(paths).catch(() => {}),
   openModal: (modal) => openModal(modal),
@@ -409,7 +400,6 @@ function commandPaletteCommands() {
   const pi = !hermesSession();
   const sidebarHidden = document.body.classList.contains("desktop-sidebar-hidden");
   const projectFilter = document.querySelector("[data-sidebar-project-filter]");
-  const tagChooser = document.querySelector("[data-tag-chooser]");
   const notificationToggle = document.querySelector("[data-notification-toggle]");
   const gatewayUpdate = document.querySelector("[data-gateway-update]:not([hidden]) [data-gateway-update-button]:not([hidden])");
   const hermesPanel = hermesPanelController.panel;
@@ -443,8 +433,6 @@ function commandPaletteCommands() {
           sessionActionsController.openRename(target);
         }
       },
-      // Anchored to the composer, which gets the focus back.
-      target && { label: "Tags…", run: () => sessionTagsController.open(target.path, promptTextarea) },
       target && { label: target.pinned ? "Unpin" : "Pin", run: () => sessionActionsController.togglePin(target).catch(() => {}) },
       currentSessionFindController.available && { label: "Find in session", keys: "ctrl+f", run: requestCurrentSessionFind },
       otherView && { label: `${otherView.dataset.conversationView === "brief" ? "Brief" : "Full"} activity`, run: () => otherView.click() }
@@ -456,8 +444,6 @@ function commandPaletteCommands() {
       // On narrow screens the sidebar is a drawer instead.
       window.matchMedia("(min-width: 761px)").matches && { label: sidebarHidden ? "Show sidebar" : "Hide sidebar", run: () => sidebarController.setDesktopVisibility(!sidebarHidden, true) },
       projectFilter && { label: "Show only a project…", run: () => sidebarController.openProjectFilter() },
-      // Anchored to the composer, like Tags… above.
-      tagChooser && { label: "Show only a tag…", run: () => sessionTagsController.open("", promptTextarea) },
       notificationToggle && { label: notificationsEnabled() ? "Turn off notifications" : "Turn on notifications", run: () => notificationToggle.click() },
       gatewayUpdate && { label: `${gatewayUpdate.textContent}…`, run: () => gatewayUpdate.click() }
     ]]
@@ -3320,8 +3306,6 @@ function addSessionViewFormParams(formData) {
   if (sessionSearch) formData.set("session_search", sessionSearch);
   const sessionFound = new URLSearchParams(window.location.search).get("session_found");
   if (sessionFound) formData.set("session_found", sessionFound);
-  const tag = new URLSearchParams(window.location.search).get("tag");
-  if (tag) formData.set("tag", tag);
   if (new URLSearchParams(window.location.search).get("session_only") === "1") formData.set("session_only", "1");
 }
 
@@ -3973,7 +3957,6 @@ function bootstrapPage() {
   }).catch(() => {});
   sidebarController.initialize();
   sessionActionsController.initialize();
-  sessionTagsController.initialize();
   hermesPanelController.initialize();
   scratchController.initialize();
   bindPageLifetimeControls();
