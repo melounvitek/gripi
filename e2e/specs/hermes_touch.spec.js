@@ -39,7 +39,7 @@ test("the Hermes tab opens the panel over the whole screen, which goes back to G
 
   const { session } = await (await page.request.get("/hermes/current")).json();
   expect((await page.request.post("/prompt", { form: { session, message: "Ping from the desk" } })).ok()).toBe(true);
-  await expect(tab).toHaveAttribute("title", "Hermes replied");
+  await expect(tab).toHaveAttribute("title", "Hermes replied · ctrl+h");
 });
 
 test("the panel closes on the first tap while Hermes is starting, and stays closed after a reload", async ({ page }) => {

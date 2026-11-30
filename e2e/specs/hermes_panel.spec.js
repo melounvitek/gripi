@@ -172,16 +172,16 @@ test("a reply while the panel is closed marks the Hermes tab", async ({ page }) 
   await expect(panel(page).getByLabel("Message to Hermes")).toBeVisible();
   await hermesButton(page).click();
   await expect(page.locator("#hermes-panel")).toBeHidden();
-  await expect(hermesButton(page)).toHaveAttribute("title", "Hermes");
+  await expect(hermesButton(page)).toHaveAttribute("title", "Hermes · ctrl+h");
 
   // Another device asks the same conversation.
   const { session } = await (await page.request.get("/hermes/current")).json();
   expect((await page.request.post("/prompt", { form: { session, message: "Ping from the phone" } })).ok()).toBe(true);
-  await expect(hermesButton(page)).toHaveAttribute("title", "Hermes replied");
+  await expect(hermesButton(page)).toHaveAttribute("title", "Hermes replied · ctrl+h");
 
   await hermesButton(page).click();
   await expect(message(panel(page), "assistant", `${hermes.run.replyPrefix}Ping from the phone`)).toBeVisible();
-  await expect(hermesButton(page)).toHaveAttribute("title", "Hermes");
+  await expect(hermesButton(page)).toHaveAttribute("title", "Hermes · ctrl+h");
 });
 
 test("Hermes starting leaves the cursor where you've put it meanwhile", async ({ page }) => {
