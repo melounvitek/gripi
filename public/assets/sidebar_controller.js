@@ -5,12 +5,12 @@ const DESKTOP_SIDEBAR_HIDDEN_KEY = "gripi:desktop-sidebar-hidden";
 const DESKTOP_SIDEBAR_MEDIA = "(min-width: 761px)";
 
 export class SidebarController {
-  constructor(document, window, projectSelectController, gatewayUpdateController, notifyFinalReply) {
+  constructor(document, window, projectSelectController, gatewayUpdateController, notify) {
     this.document = document;
     this.window = window;
     this.projectSelectController = projectSelectController;
     this.gatewayUpdateController = gatewayUpdateController;
-    this.notifyFinalReply = notifyFinalReply;
+    this.notify = notify;
     this.element = null;
     this.refreshTimer = null;
     this.searchTimer = null;
@@ -20,6 +20,7 @@ export class SidebarController {
     this.temporarySessionsLimit = null;
     this.filterOperationActive = false;
     this.notifiedFinalReplyKeys = new Set();
+    this.notifiedSudoRequests = new Set();
     // The parents whose sub-sessions are unfolded, which every redraw of the sidebar keeps.
     this.openWorkerFolds = new Set();
     this.listenersBound = false;
@@ -32,6 +33,7 @@ export class SidebarController {
     this.bindPageListeners();
     this.applyDesktopVisibilityPreference();
     this.bind();
+    this.notifySudoRequests(false);
   }
 
   bind(element = this.document.querySelector(".session-sidebar")) {
@@ -291,7 +293,10 @@ export class SidebarController {
     } else if (visibilityToggleFocused) {
       this.element.querySelector("[data-sidebar-visibility-toggle]")?.focus({ preventScroll: true });
     }
-    if (notify) this.notifyBackgroundFinalReplies(previousReplyIds);
+    if (notify) {
+      this.notifyBackgroundFinalReplies(previousReplyIds);
+      this.notifySudoRequests();
+    }
     const refreshedScrollContainer = this.scrollContainer();
     if (refreshedScrollContainer) refreshedScrollContainer.scrollTop = scrollTop;
 
@@ -360,8 +365,18 @@ export class SidebarController {
       if (this.notifiedFinalReplyKeys.has(key)) return;
       this.notifiedFinalReplyKeys.add(key);
       const name = link.querySelector(".session-title")?.textContent.trim() || "a background session";
-      this.notifyFinalReply(name, notificationReplyPreview(link.dataset.completedReplyPreview), sessionUrl(sessionPath), `gripi-final-reply:${sessionPath}`, sessionPath);
+      this.notify(name, notificationReplyPreview(link.dataset.completedReplyPreview), sessionUrl(sessionPath), `gripi-final-reply:${sessionPath}`, sessionPath);
     });
+  }
+
+  // Web Push tells of a sudo request at once. Without it, such as in the desktop app, the sidebar's refreshes do, for
+  // all the user's sessions, also those that it doesn't list, but not for the requests that the page loaded with.
+  notifySudoRequests(notify = true) {
+    for (const { tag, session, title, body } of JSON.parse(this.element?.dataset.sudoNotifications || "[]")) {
+      if (this.notifiedSudoRequests.has(tag)) continue;
+      this.notifiedSudoRequests.add(tag);
+      if (notify) this.notify(title, body, sessionUrl(session), tag, session);
+    }
   }
 
   changeProjectFilter(select) {

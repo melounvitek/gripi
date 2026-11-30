@@ -938,7 +938,8 @@ async function showGripiNotification(title, body, url, tag) {
   const worker = await ensureNotificationWorker();
   if (!worker) return;
   if (worker.active) {
-    worker.active.postMessage({ type: "gripi-notification", title, body, url, tag });
+    // Each body here is plain text already, such as a reply's preview or a sudo command, which Markdown mustn't change.
+    worker.active.postMessage({ type: "gripi-notification", title, body, url, tag, plain: true });
   } else {
     await worker.showNotification(title, { body, tag, renotify: true, icon: "/app-icon.svg", badge: "/assets/notification-badge.png", data: { url } });
   }
