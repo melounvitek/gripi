@@ -141,7 +141,7 @@ var scratchRefusedRoutes = map[string]bool{
 	"POST /sessions/new": true, "POST /sessions/rename": true, "POST /sessions/delete": true, "GET /sessions/fork_messages": true,
 	"GET /sessions/tree_entries": true, "POST /sessions/tree": true, "POST /sessions/tree/label": true, "POST /sessions/fork": true,
 	"POST /sessions/clone": true, "POST /sessions/export": true, "POST /sessions/takeover": true, "POST /sessions/pin": true,
-	"GET /sessions/tags": true, "POST /sessions/tags": true, "POST /sessions/mark_read": true, "POST /workers/move": true,
+	"POST /sessions/mark_read": true, "POST /workers/move": true,
 	"POST /workers/return": true, "POST /workers/forward": true, "POST /workers/unforward": true,
 }
 

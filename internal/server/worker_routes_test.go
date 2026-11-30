@@ -60,18 +60,12 @@ func TestWorkerCommandsReachOnlyTheSessionsOnTheWorker(t *testing.T) {
 	handler := startGateway(t, cfg)
 	local := localHandler(t, handler)
 	worker := workerHandler(handler, workerPlacement{sessions: []string{alpha}})
-	if response := command(local, http.MethodPost, "/sessions/tags", url.Values{"session": {beta}, "tag": {"main-only"}, "assigned": {"true"}}); response.Code != http.StatusOK {
-		t.Fatalf("tag on main = %d %s", response.Code, response.Body.String())
-	}
 
 	if listed := localSessions(t, worker, ""); len(listed) != 1 || listed[0].Path != alpha {
 		t.Fatalf("worker's sessions = %+v", listed)
 	}
 	if listed := localSessions(t, worker, "?session="+url.QueryEscape(beta)); len(listed) != 0 {
 		t.Fatalf("worker's listing of a session on main = %+v", listed)
-	}
-	if tags := command(worker, http.MethodGet, "/tags", nil); tags.Code != http.StatusOK || strings.Contains(tags.Body.String(), "main-only") {
-		t.Fatalf("worker's tags = %d %s", tags.Code, tags.Body.String())
 	}
 
 	for _, request := range []struct {
@@ -84,7 +78,6 @@ func TestWorkerCommandsReachOnlyTheSessionsOnTheWorker(t *testing.T) {
 		{http.MethodPost, "/abort", url.Values{"session": {beta}}},
 		{http.MethodPost, "/sessions/rename", url.Values{"session": {beta}, "name": {"Renamed by the worker"}}},
 		{http.MethodPost, "/sessions/pin", url.Values{"session": {beta}, "pinned": {"true"}}},
-		{http.MethodPost, "/sessions/tags", url.Values{"session": {beta}, "tag": {"main-only"}, "assigned": {"false"}}},
 		{http.MethodPost, "/sessions/delete", url.Values{"session": {beta}}},
 		{http.MethodPost, "/sudo", url.Values{"session": {beta}, "cwd": {project}, "argv": {"true"}}},
 	} {
@@ -118,7 +111,7 @@ func TestWorkerCommandsReachOnlyTheSessionsOnTheWorker(t *testing.T) {
 	if _, err := os.Stat(project + "/ran"); err == nil {
 		t.Fatal("a worker ran a shell command in a session on main")
 	}
-	if onMain := localSessions(t, local, "?session="+url.QueryEscape(beta)); len(onMain) != 1 || onMain[0].Pinned || onMain[0].Name == "Renamed by the worker" || !slices.Contains(onMain[0].Tags, "main-only") {
+	if onMain := localSessions(t, local, "?session="+url.QueryEscape(beta)); len(onMain) != 1 || onMain[0].Pinned || onMain[0].Name == "Renamed by the worker" {
 		t.Fatalf("session on main after the worker's requests = %+v", onMain)
 	}
 
@@ -131,7 +124,6 @@ func TestWorkerCommandsReachOnlyTheSessionsOnTheWorker(t *testing.T) {
 	}{
 		{"/sessions/rename", url.Values{"session": {alpha}, "name": {"Renamed by the worker"}}},
 		{"/sessions/pin", url.Values{"session": {alpha}, "pinned": {"true"}}},
-		{"/sessions/tags", url.Values{"session": {alpha}, "tag": {"on-worker"}, "assigned": {"true"}}},
 		{"/prompt", url.Values{"session": {alpha}, "message": {"Show the deterministic browser response"}}},
 		{"/abort", url.Values{"session": {alpha}}},
 	} {
@@ -139,12 +131,9 @@ func TestWorkerCommandsReachOnlyTheSessionsOnTheWorker(t *testing.T) {
 		if response.Code != http.StatusOK && response.Code != http.StatusAccepted {
 			t.Fatalf("%s %v on the worker = %d %s", request.route, request.fields, response.Code, response.Body.String())
 		}
-		if request.route == "/sessions/tags" && strings.Contains(response.Body.String(), "main-only") {
-			t.Fatalf("tags after tagging on the worker = %s", response.Body.String())
-		}
 	}
 	session := waitForLocalSession(t, worker, alpha, func(session gateway.LocalSession) bool { return session.State == "idle" })
-	if session.Name != "Renamed by the worker" || !session.Pinned || !slices.Contains(session.Tags, "on-worker") {
+	if session.Name != "Renamed by the worker" || !session.Pinned {
 		t.Fatalf("session on the worker = %+v", session)
 	}
 }
@@ -166,26 +155,15 @@ func TestWorkerCommandsReachNoHermesSession(t *testing.T) {
 	t.Cleanup(func() { _ = handler.(interface{ Close(context.Context) error }).Close(context.Background()) })
 	local := localHandler(t, handler)
 	worker := workerHandler(handler, workerPlacement{sessions: []string{pi}})
-	for key, tag := range map[string]string{pi: "pi-tag", "hermes:hermes-chat": "hermes-tag"} {
-		if response := command(local, http.MethodPost, "/sessions/tags", url.Values{"session": {key}, "tag": {tag}, "assigned": {"true"}}); response.Code != http.StatusOK {
-			t.Fatalf("tag %s on main = %d %s", key, response.Code, response.Body.String())
-		}
-	}
 
 	if listed := localSessions(t, local, ""); len(listed) != 2 {
 		t.Fatalf("main's sessions = %+v", listed)
-	}
-	if tags := command(local, http.MethodGet, "/tags", nil); !strings.Contains(tags.Body.String(), "hermes-tag") {
-		t.Fatalf("main's tags = %d %s", tags.Code, tags.Body.String())
 	}
 	if listed := localSessions(t, worker, ""); len(listed) != 1 || listed[0].Path != pi {
 		t.Fatalf("worker's sessions = %+v", listed)
 	}
 	if listed := localSessions(t, worker, "?session=hermes:hermes-chat"); len(listed) != 0 {
 		t.Fatalf("worker's listing of the Hermes session = %+v", listed)
-	}
-	if tags := command(worker, http.MethodGet, "/tags", nil); !strings.Contains(tags.Body.String(), "pi-tag") || strings.Contains(tags.Body.String(), "hermes-tag") {
-		t.Fatalf("worker's tags = %d %s", tags.Code, tags.Body.String())
 	}
 }
 

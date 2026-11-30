@@ -35,7 +35,7 @@ func TestLifecycleDecisionsBeforePromptEventsArrive(t *testing.T) {
 			handler, err := gateway.NewPiHandler(config.Config{
 				Address: "127.0.0.1:4567", Environment: "test", Home: root,
 				SessionsRoot: sessionsRoot, AttachmentsRoot: filepath.Join(root, "attachments"),
-				ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"), SessionTagsPath: filepath.Join(root, "tags.json"),
+				ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"),
 				BrowserAccessPath: filepath.Join(root, "browser.json"), BrowserAuthDisabled: true,
 				PiCommand: []string{"node", fakePi}, RPCIdleTimeout: time.Hour,
 			}, gripi.WebFiles)

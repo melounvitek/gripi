@@ -25,7 +25,7 @@ These go to the computer where the user last used this session. When `gripi pc` 
 
 - `gripi list` and `gripi search` find sessions, `gripi show` reads them.
 - Link to a session as `[<name>](/sessions/<id>)`, with its full ID. A click on it opens the session in Gripi.
-- Tag, rename, pin or delete a session only when the user asks.
+- Rename, pin or delete a session only when the user asks.
 
 ## Sub-sessions
 

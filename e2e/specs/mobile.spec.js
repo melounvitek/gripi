@@ -439,7 +439,7 @@ test("hide the new-window header link on wide touch screens", async ({ page }) =
   // Tablets and phones in landscape are wide enough for the link, but installed Safari web apps misbehave there too.
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Edit session tags" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Agent activity", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open session in new window" })).toBeHidden();
 });
 
@@ -541,6 +541,29 @@ test("the sidebar search field is large enough that iPhones do not zoom into it"
   const search = page.getByRole("searchbox", { name: "Search sessions" });
   // iOS zooms the page when a focused field's text is smaller than 16px.
   expect(await search.evaluate((field) => Number.parseFloat(getComputedStyle(field).fontSize))).toBeGreaterThanOrEqual(16);
+});
+
+test("the sidebar filters open on the first tap just above their controls", async ({ page }) => {
+  await page.goto("/");
+  await page.locator('label[aria-label="Open sessions"]').tap();
+  // Taps land where the drawer ends up.
+  await expect(page.locator(".session-sidebar")).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
+  const row = page.locator(".sidebar-filter-row");
+  const search = page.getByRole("button", { name: "Search sessions", exact: true });
+  // Hit the extended touch target just above the visible border.
+  const tapAbove = async (control) => {
+    const bounds = await control.boundingBox();
+    await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y - 2);
+  };
+  // Chromium moves taps onto a nearby button, so only a hit test shows the target beyond the small icon.
+  const { x, y, width } = await search.boundingBox();
+  expect(await page.evaluate(([left, top]) => !!document.elementFromPoint(left, top)?.closest("[data-sidebar-search-toggle]"), [x + width / 2, y - 6])).toBe(true);
+  await expect(row).toBeHidden();
+  await tapAbove(search);
+  await expect(search).toHaveAttribute("aria-expanded", "true");
+  await expect(row).toBeVisible();
+  await tapAbove(row.locator(".project-select-trigger"));
+  await expect(page.getByRole("listbox")).toBeVisible();
 });
 
 test("filter sessions while typing without closing the drawer or leaving the search field", async ({ page }) => {

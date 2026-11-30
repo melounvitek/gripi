@@ -23,7 +23,6 @@ func TestLoadReadsGatewayEnvWithoutOverridingProcessEnvironment(t *testing.T) {
 		"GRIPI_ADMIN_PASSWORD=from-process",
 		"GRIPI_SESSIONS_ROOT=/from/process",
 		"GRIPI_PINNED_SESSIONS_PATH=/isolated/pinned.json",
-		"GRIPI_SESSION_TAGS_PATH=/isolated/tags.json",
 		"GRIPI_ENVIRONMENT_PATH=/isolated/environment.json",
 		"GRIPI_SCRATCH_MODEL_PATH=/isolated/scratch-model.json",
 		"GRIPI_SCRATCH_ROOT=/isolated/scratch",
@@ -44,9 +43,6 @@ func TestLoadReadsGatewayEnvWithoutOverridingProcessEnvironment(t *testing.T) {
 	}
 	if cfg.PinnedSessionsPath != "/isolated/pinned.json" {
 		t.Fatalf("PinnedSessionsPath = %q", cfg.PinnedSessionsPath)
-	}
-	if cfg.SessionTagsPath != "/isolated/tags.json" {
-		t.Fatalf("SessionTagsPath = %q", cfg.SessionTagsPath)
 	}
 	if cfg.EnvironmentPath != "/isolated/environment.json" {
 		t.Fatalf("EnvironmentPath = %q", cfg.EnvironmentPath)
@@ -103,9 +99,6 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.SessionsRoot != filepath.Join(home, ".pi", "agent", "sessions") {
 		t.Fatalf("SessionsRoot = %q", cfg.SessionsRoot)
-	}
-	if cfg.SessionTagsPath != filepath.Join(home, ".pi", "gripi", "session-tags.json") {
-		t.Fatalf("SessionTagsPath = %q", cfg.SessionTagsPath)
 	}
 	if cfg.EnvironmentPath != filepath.Join(home, ".pi", "gripi", "environment.json") {
 		t.Fatalf("EnvironmentPath = %q", cfg.EnvironmentPath)

@@ -348,16 +348,15 @@ test("keeps refreshing the sidebar while the search field is focused", async ({ 
   await page.clock.install();
   await page.goto("/");
   await searchSessions(page, "History Desktop");
-  const row = page.locator(".sessions-list .session-row");
-  const form = { session: await row.getAttribute("data-session-path"), tag: "refresh-while-searching" };
-  await page.request.post("/sessions/tags", { form: { ...form, assigned: "true" } });
+  const session = await page.locator(".sessions-list .session-row").getAttribute("data-session-path");
+  await page.request.post("/sessions/pin", { form: { session, pinned: "true" } });
   try {
     await page.clock.runFor(10_100);
 
-    await expect(row.getByRole("button", { name: `Filter sessions by ${form.tag}`, exact: true })).toBeVisible();
+    await expect(page.locator(`.session-sidebar .session-row[data-session-path="${session}"]`)).toHaveAttribute("data-pinned", "true");
     await expect(page.getByRole("searchbox", { name: "Search sessions" })).toBeFocused();
   } finally {
-    await page.request.post("/sessions/tags", { form: { ...form, assigned: "false" } });
+    await page.request.post("/sessions/pin", { form: { session, pinned: "false" } });
   }
 });
 

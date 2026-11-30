@@ -38,7 +38,6 @@ const sessionFields = `Session fields:
               idle        nothing is running
   unread      true when a reply finished that nobody has opened in the browser
   pinned      true when the session is pinned in the browser's sidebar
-  tags        Tags of the session
   parent      Path of the session that 'gripi new --parent' or 'gripi link'
               put it under; JSON leaves it out for a session without one
   updated_at  Time of the latest message that the user sent or that ended a
@@ -64,7 +63,6 @@ const sessionFilterHelp = `Filters:
                    A path that starts with / or . matches that directory
                    and the directories below it instead, so --cwd . lists
                    the sessions of the current directory.
-  --tag <tag>      Only sessions with this tag; repeat it to require several
   --name <text>    Only sessions whose name contains the text, ignoring case
   --pinned         Only pinned sessions
   --unread         Only sessions with an unread reply
@@ -91,7 +89,7 @@ JSON array is empty.
 Examples:
   gripi list
   gripi list --state working --json | jq -r '.[].id'
-  gripi list --all --cwd ~/Work/project --tag release
+  gripi list --all --cwd ~/Work/project
 
 Exit codes:
 ` + sessionExitCodes
@@ -224,7 +222,7 @@ var sessionStates = []string{"working", "compacting", "waiting", "external", "co
 
 // sessionFilters are the flags that choose sessions in gripi list and gripi search.
 type sessionFilters struct {
-	states, tags   []string
+	states         []string
 	cwd, name      string
 	pinned, unread bool
 	since          time.Duration
@@ -242,10 +240,6 @@ func addSessionFilters(flags *flag.FlagSet) *sessionFilters {
 		}
 		return nil
 	})
-	flags.Func("tag", "", func(value string) error {
-		filters.tags = append(filters.tags, value)
-		return nil
-	})
 	flags.StringVar(&filters.cwd, "cwd", "", "")
 	flags.StringVar(&filters.name, "name", "", "")
 	flags.BoolVar(&filters.pinned, "pinned", false, "")
@@ -258,7 +252,7 @@ func addSessionFilters(flags *flag.FlagSet) *sessionFilters {
 }
 
 func (filters *sessionFilters) active() bool {
-	return len(filters.states) > 0 || len(filters.tags) > 0 || filters.cwd != "" || filters.name != "" || filters.pinned || filters.unread || filters.since > 0
+	return len(filters.states) > 0 || filters.cwd != "" || filters.name != "" || filters.pinned || filters.unread || filters.since > 0
 }
 
 // keep returns the sessions that match every filter.
@@ -273,7 +267,6 @@ func (filters *sessionFilters) keep(sessions []gateway.LocalSession) ([]gateway.
 	return slices.DeleteFunc(sessions, func(session gateway.LocalSession) bool {
 		switch {
 		case len(filters.states) > 0 && !slices.Contains(filters.states, session.State),
-			slices.ContainsFunc(filters.tags, func(tag string) bool { return !slices.Contains(session.Tags, tag) }),
 			directory != "" && session.CWD != directory && !strings.HasPrefix(session.CWD, strings.TrimSuffix(directory, "/")+"/"),
 			directory == "" && !strings.Contains(session.CWD, filters.cwd),
 			!strings.Contains(strings.ToLower(session.Name), strings.ToLower(filters.name)),
@@ -383,12 +376,8 @@ func printSessions(stdout io.Writer, sessions []gateway.LocalSession) {
 	} else {
 		fmt.Fprint(table, "ID\t")
 	}
-	fmt.Fprintln(table, "STATE\tUNREAD\tPINNED\tUPDATED\tPROJECT\tTAGS\tNAME")
+	fmt.Fprintln(table, "STATE\tUNREAD\tPINNED\tUPDATED\tPROJECT\tNAME")
 	for _, session := range sessions {
-		tags := "-"
-		if len(session.Tags) > 0 {
-			tags = strings.Join(session.Tags, ",")
-		}
 		name := []rune(strings.Join(strings.Fields(session.Name), " "))
 		if len(name) > 60 {
 			name = append(name[:59], '…')
@@ -397,7 +386,7 @@ func printSessions(stdout io.Writer, sessions []gateway.LocalSession) {
 		if agents {
 			fmt.Fprintf(table, "%s\t", session.Agent)
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", session.State, yesOrDash(session.Unread), yesOrDash(session.Pinned), age(time.Since(session.UpdatedAt.Time)), filepath.Base(session.CWD), tags, string(name))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", session.State, yesOrDash(session.Unread), yesOrDash(session.Pinned), age(time.Since(session.UpdatedAt.Time)), filepath.Base(session.CWD), string(name))
 	}
 	table.Flush()
 }
@@ -980,8 +969,8 @@ const deleteHelp = `Usage:
 Deletes a session, then prints it as it was. The command does not ask first.
 
 The session file moves to Trash when the 'trash' or 'gio' command can do that
-on the gateway's machine; otherwise it is deleted for good. The session's pin,
-its tags and the files attached to its messages are always deleted for good.
+on the gateway's machine; otherwise it is deleted for good. The session's pin
+and the files attached to its messages are always deleted for good.
 
 The gateway refuses while Pi is running a turn in the session or compacting
 it; wait for it with 'gripi wait' or end it with 'gripi stop' first. A turn

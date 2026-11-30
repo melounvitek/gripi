@@ -33,7 +33,6 @@ type LocalSession struct {
 	State     string    `json:"state"`
 	Unread    bool      `json:"unread"`
 	Pinned    bool      `json:"pinned"`
-	Tags      []string  `json:"tags"`
 	Parent    string    `json:"parent,omitempty"`
 	UpdatedAt Timestamp `json:"updated_at"`
 	// ActivityAt is when the session file last changed, which tool calls do too, and never before UpdatedAt.
@@ -126,11 +125,9 @@ func (app *application) registerLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /sessions/new_at_cwd", app.newSessionAtCWD)
 	mux.HandleFunc("POST /sessions/rename", app.renameSession)
 	mux.HandleFunc("POST /sessions/pin", app.pinSession)
-	mux.HandleFunc("POST /sessions/tags", app.sessionTags)
 	mux.HandleFunc("POST /sessions/delete", app.deleteSession)
 	mux.HandleFunc("POST /sessions/claim", app.localClaim)
 	mux.HandleFunc("POST /sessions/parent", app.linkSession)
-	mux.HandleFunc("GET /tags", app.tags)
 	mux.HandleFunc("POST /sudo", app.sudo)
 	mux.HandleFunc("POST /pc/ssh-agent", app.pcSSHAgent)
 	mux.HandleFunc("POST /pc/run", app.pcRun)
@@ -233,10 +230,6 @@ func (app *application) localSessions(response http.ResponseWriter, request *htt
 		if only != "" && session.Path != only || !reachesSession(request, session.Path) {
 			continue
 		}
-		tags := view.SessionTags[session.Path]
-		if tags == nil {
-			tags = []string{}
-		}
 		// A session that Pi has not saved yet has no file, and a Hermes session is not a file.
 		activity := session.ConversationActivityAt
 		if info, err := os.Stat(session.Path); err == nil && info.ModTime().After(activity) {
@@ -245,7 +238,7 @@ func (app *application) localSessions(response http.ResponseWriter, request *htt
 		result = append(result, LocalSession{
 			ID: session.ID, Path: session.Path, Name: session.DisplayName, CWD: session.CWD,
 			State: app.localSessionState(session.Path), Unread: view.Unread[session.Path], Pinned: view.Pinned[session.Path],
-			Tags: tags, Parent: view.SessionParents[session.Path], UpdatedAt: Timestamp{session.ConversationActivityAt}, ActivityAt: Timestamp{activity}, LastReply: session.LatestAssistantResponsePreview,
+			Parent: view.SessionParents[session.Path], UpdatedAt: Timestamp{session.ConversationActivityAt}, ActivityAt: Timestamp{activity}, LastReply: session.LatestAssistantResponsePreview,
 			Agent: session.Agent,
 		})
 	}

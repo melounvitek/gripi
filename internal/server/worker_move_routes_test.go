@@ -568,7 +568,7 @@ func TestANewSessionThatPiHasNotSavedStaysOnItsWorkerAfterARestart(t *testing.T)
 	}
 }
 
-// Main's copy of a session on a worker comes back from there, so deleting it would only lose its name, tags and
+// Main's copy of a session on a worker comes back from there, so deleting it would only lose its name and
 // attachments, and a session that it started in place would stay there.
 func TestASessionOnAWorkerIsDeletedOrBranchedOnlyOnceItContinuesOnMain(t *testing.T) {
 	handler, alpha, _, project := fakePiGateway(t)

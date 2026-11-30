@@ -129,7 +129,7 @@ func fakePiConfig(t *testing.T) (cfg config.Config, alpha, beta, project string)
 	return config.Config{
 		Address: "127.0.0.1:4567", Environment: "test", Home: home,
 		SessionsRoot: sessionsRoot, AttachmentsRoot: filepath.Join(home, ".pi", "gripi", "attachments"),
-		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"), SessionTagsPath: filepath.Join(root, "tags.json"),
+		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"),
 		ScratchModelPath: filepath.Join(root, "scratch-model.json"), ScratchRoot: filepath.Join(home, ".pi", "gripi", "scratch"), BrowserAccessPath: filepath.Join(root, "browser.json"), BrowserAuthDisabled: true,
 		PiCommand: []string{"node", filepath.Join(filepath.Dir(file), "..", "..", "e2e", "support", "fake_pi.mjs")},
 	}, alpha, beta, project
@@ -206,16 +206,11 @@ func TestLocalSessionsReportFinishedRepliesWithoutMarkingThemRead(t *testing.T) 
 	handler, alpha, beta, project := fakePiGateway(t)
 	local := localHandler(t, handler)
 
-	response := httptest.NewRecorder()
-	local.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://gripi/sessions", nil))
-	if !strings.Contains(response.Body.String(), `"tags":[]`) {
-		t.Fatalf("untagged sessions need an empty list, not null: %s", response.Body.String())
-	}
 	all := localSessions(t, local, "")
 	if len(all) != 2 || all[0].Path != beta || all[1].Path != alpha {
 		t.Fatalf("sessions are not ordered by latest activity: %+v", all)
 	}
-	expected := gateway.LocalSession{ID: "alpha-0001", Path: alpha, Name: "Prompt for alpha-0001", CWD: project, State: "idle", Tags: []string{}, UpdatedAt: gateway.Timestamp{Time: time.Date(2026, 1, 1, 0, 0, 2, 0, time.UTC)}, LastReply: "Answer from alpha-0001"}
+	expected := gateway.LocalSession{ID: "alpha-0001", Path: alpha, Name: "Prompt for alpha-0001", CWD: project, State: "idle", UpdatedAt: gateway.Timestamp{Time: time.Date(2026, 1, 1, 0, 0, 2, 0, time.UTC)}, LastReply: "Answer from alpha-0001"}
 	if got := all[1]; got.ID != expected.ID || got.Name != expected.Name || got.CWD != expected.CWD || got.State != expected.State || got.Unread || got.Pinned || !got.UpdatedAt.Equal(expected.UpdatedAt.Time) || got.LastReply != expected.LastReply {
 		t.Fatalf("session = %+v, expected %+v", got, expected)
 	}

@@ -51,7 +51,7 @@ func TestSessionActionsRememberDiscoveredProjectOnlyOnSuccess(t *testing.T) {
 					t.Fatal(err)
 				}
 				response := httptest.NewRecorder()
-				app.replaceSessionFromAction(response, tagLifecycleRequest("/sessions/"+operation), parent, operation, "source")
+				app.replaceSessionFromAction(response, jsonActionRequest("/sessions/"+operation), parent, operation, "source")
 				wantStatus := http.StatusOK
 				if cancelled {
 					wantStatus = http.StatusConflict
@@ -101,7 +101,7 @@ func TestNewSessionProjectStorageFailureRollsBackCreation(t *testing.T) {
 				released = true
 				return nil
 			}
-			if _, err := app.startNewSession(tagLifecycleRequest("/sessions/new_at_cwd"), app.config.Home, "", ""); err == nil {
+			if _, err := app.startNewSession(jsonActionRequest("/sessions/new_at_cwd"), app.config.Home, "", ""); err == nil {
 				t.Fatal("creation accepted broken project storage")
 			}
 			if app.rpcClients.Active(newPath) {
@@ -127,7 +127,7 @@ func TestAForkThatCantBeSetUpLeavesNoCopy(t *testing.T) {
 		return &remapClient{state: map[string]any{"data": map[string]any{"sessionFile": forked}}}, nil
 	}
 	app.claimSession = func(*http.Request, string) (bool, error) { return false, errors.New("ownership storage failed") }
-	if _, err := app.startNewSession(tagLifecycleRequest("/scratch/continue"), app.config.Home, filepath.Join(t.TempDir(), "source.jsonl"), ""); err == nil {
+	if _, err := app.startNewSession(jsonActionRequest("/scratch/continue"), app.config.Home, filepath.Join(t.TempDir(), "source.jsonl"), ""); err == nil {
 		t.Fatal("the fork was set up")
 	}
 	if _, err := os.Stat(forked); !errors.Is(err, fs.ErrNotExist) {
@@ -139,7 +139,7 @@ func TestNewSessionRegistrationFailureRollsBackCreation(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		t.Run(fmt.Sprint(native), func(t *testing.T) {
 			root := t.TempDir()
-			state := sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pins"), filepath.Join(root, "tags"), NewPiStore(root, ""))
+			state := sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pins"), NewPiStore(root, ""))
 			client := &remapClient{state: map[string]any{"data": map[string]any{}}}
 			if native {
 				client.state = map[string]any{"data": map[string]any{"sessionFile": filepath.Join(root, "native.jsonl")}}
@@ -150,7 +150,7 @@ func TestNewSessionRegistrationFailureRollsBackCreation(t *testing.T) {
 			}
 			owned := map[string]bool{}
 			app := &application{config: config.Config{SessionsRoot: root}, sessionStore: NewPiStore(root, ""), gatewayState: state, rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), newRPCClient: func(string, string, string, string) (agent.Client, error) { return client, nil }, claimSession: func(_ *http.Request, path string) (bool, error) { owned[path] = true; return true, nil }, releaseSession: func(_ *http.Request, path string) error { delete(owned, path); return nil }}
-			if _, err := app.startNewSession(tagLifecycleRequest("/sessions/new_at_cwd"), root, "", ""); err == nil {
+			if _, err := app.startNewSession(jsonActionRequest("/sessions/new_at_cwd"), root, "", ""); err == nil {
 				t.Fatal("registration succeeded")
 			}
 			if len(owned) != 0 {
@@ -187,4 +187,10 @@ func (client *projectCreationClient) Fork(ctx context.Context, _ string) (agent.
 
 func (client *projectCreationClient) ForkMessages(context.Context) (json.RawMessage, error) {
 	return nil, errors.New("unexpected fork messages")
+}
+
+func jsonActionRequest(path string) *http.Request {
+	request := httptest.NewRequest(http.MethodPost, path, nil)
+	request.Header.Set("Accept", "application/json")
+	return request
 }

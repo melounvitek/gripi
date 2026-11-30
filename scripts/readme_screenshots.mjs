@@ -45,6 +45,8 @@ try {
       PATH: process.env.PATH,
       HOME: home,
       GRIPI_PORT: String(port),
+      // The sidebar shows it, instead of this machine's hostname.
+      GRIPI_INSTANCE_NAME: "home-server",
       GRIPI_BROWSER_AUTH_DISABLED: "1",
       GRIPI_NODE: process.execPath,
       GRIPI_PI: path.join(repoRoot, "e2e", "support", "fake_pi.mjs")
@@ -98,7 +100,6 @@ async function seed() {
   await Promise.all([state, sessionsRoot].map((directory) => mkdir(directory, { recursive: true })));
   const now = Date.now();
   const pinned = [];
-  const tags = {};
   const readCounts = {};
   const result = {};
   for (const session of sessions) {
@@ -108,13 +109,11 @@ async function seed() {
     const entries = sessionEntries(session, cwd, now - session.minutesAgo * 60_000);
     await writeFile(file, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
     if (session.pinned) pinned.push(file);
-    if (session.tags) tags[file] = session.tags;
     // Sessions missing from the read state start read.
     if (session.unread) readCounts[file] = 0;
     if (session.screenshot) result[session.screenshot] = file;
   }
   await writeFile(path.join(state, "pinned-sessions.json"), JSON.stringify(pinned));
-  await writeFile(path.join(state, "session-tags.json"), JSON.stringify(tags));
   await writeFile(path.join(state, "read-state.json"), JSON.stringify(readCounts));
   return result;
 }

@@ -99,8 +99,8 @@ func TestClaimGivesAUserASessionThatHasNoOwner(t *testing.T) {
 	if session := decodeSession(t, stdout); code != 0 || stderr != "" || session.Path != worker {
 		t.Fatalf("gripi claim = %d, stderr %q, session %+v", code, stderr, session)
 	}
-	if code, stdout, stderr := runCLI("tag", "0a1-worker", "run"); code != 0 || !strings.Contains(stdout, "run") {
-		t.Fatalf("gripi tag on the claimed session = %d, stdout %q, stderr %q", code, stdout, stderr)
+	if code, stdout, stderr := runCLI("pin", "0a1-worker", "--json"); code != 0 || !decodeSession(t, stdout).Pinned {
+		t.Fatalf("gripi pin on the claimed session = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if code, _, stderr := runCLI("claim", worker); code != 0 {
 		t.Fatalf("gripi claim on Alice's own session = %d, stderr %q", code, stderr)

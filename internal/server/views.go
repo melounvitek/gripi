@@ -97,12 +97,9 @@ type pageView struct {
 	SelectedProject           string
 	SearchQuery               string
 	SessionFound              string // the IDs of the sessions that Pi found for SearchQuery, separated by commas
-	SelectedTag               string
-	SessionTags               map[string][]string
 	SessionParents            map[string]string
 	SidebarWorkers            map[string][]*agent.Session
 	FoldedWorkers             map[string][]*agent.Session
-	TagColors                 map[string]string
 	Unread                    map[string]bool
 	ExternalFollow            map[string]bool
 	CompletedReplies          map[string]sessions.Completion
@@ -351,22 +348,6 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	if err != nil {
 		return nil, err
 	}
-	assignments, err := app.gatewayState.SessionTags()
-	if err != nil {
-		return nil, err
-	}
-	colors, err := app.gatewayState.TagColors()
-	if err != nil {
-		return nil, err
-	}
-	view.SessionTags = make(map[string][]string, len(all))
-	view.TagColors = make(map[string]string)
-	for _, session := range all {
-		view.SessionTags[session.Path] = assignments[session.Path]
-		for _, name := range assignments[session.Path] {
-			view.TagColors[name] = colors[name]
-		}
-	}
 	listed := make(map[string]bool, len(all))
 	for _, session := range all {
 		listed[session.Path] = true
@@ -377,7 +358,6 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 			view.SessionParents[path] = parent
 		}
 	}
-	view.SelectedTag, _ = sessions.NormalizeTag(params.Get("tag"))
 	// The sidebar tells by their activity which sub-sessions are done.
 	for _, session := range all {
 		activity := sidebarActivity{Busy: app.rpcClients.Busy(session.Path), Compacting: app.rpcClients.Compacting(session.Path)}
@@ -670,9 +650,6 @@ func (view *pageView) prepareSidebar() {
 			continue
 		}
 		view.SessionTotal++
-		if view.SelectedTag != "" && !slices.Contains(view.SessionTags[session.Path], view.SelectedTag) {
-			continue
-		}
 		if view.SelectedProject != "" && session.CWD != view.SelectedProject {
 			continue
 		}
@@ -817,8 +794,8 @@ func templateFunctions(markdownRenderer interface{ Render(string) string }) temp
 			}
 			return b
 		},
-		"base": filepath.Base, "urlquery": url.QueryEscape, "json": func(value any) string { data, _ := json.Marshal(value); return string(data) },
-		"projectColor": projectColor, "projectMonogram": projectMonogram, "tagStyle": tagStyle, "relativeTime": relativeTime, "compactRelativeTime": compactRelativeTime, "activityDay": activityDay, "formatTime": func(value time.Time) string {
+		"base": filepath.Base, "urlquery": url.QueryEscape,
+		"projectColor": projectColor, "projectMonogram": projectMonogram, "relativeTime": relativeTime, "compactRelativeTime": compactRelativeTime, "activityDay": activityDay, "formatTime": func(value time.Time) string {
 			if value.IsZero() {
 				return "unknown"
 			}
@@ -941,9 +918,6 @@ func plural(value int) string {
 }
 func sessionURL(view *pageView, session *agent.Session) string {
 	values := url.Values{"session": {session.Path}}
-	if view.SelectedTag != "" {
-		values.Set("tag", view.SelectedTag)
-	}
 	if view.SessionOnly {
 		values.Set("session_only", "1")
 	} else {
@@ -996,9 +970,6 @@ func sessionRoot(view *pageView, session *agent.Session) *agent.Session {
 }
 func sidebarLoadURL(view *pageView) string {
 	values := url.Values{}
-	if view.SelectedTag != "" {
-		values.Set("tag", view.SelectedTag)
-	}
 	if view.Selected != nil {
 		values.Set("session", view.Selected.Path)
 	}

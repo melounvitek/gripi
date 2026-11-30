@@ -38,7 +38,7 @@ func TestNoSessionMovesOnACopyThatHidesTheGatewaysOwnFiles(t *testing.T) {
 	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, "agent", "agent"))
 	for _, name := range []string{
 		"GRIPI_ENV_PATH", "GRIPI_SESSIONS_ROOT", "GRIPI_ATTACHMENTS_ROOT", "GRIPI_WEB_PUSH_VAPID_PATH", "GRIPI_PUSH_SUBSCRIPTIONS_PATH",
-		"GRIPI_SESSION_CWDS_PATH", "GRIPI_READ_STATE_PATH", "GRIPI_PINNED_SESSIONS_PATH", "GRIPI_SESSION_TAGS_PATH", "GRIPI_ENVIRONMENT_PATH", "GRIPI_SCRATCH_MODEL_PATH", "GRIPI_SCRATCH_ROOT",
+		"GRIPI_SESSION_CWDS_PATH", "GRIPI_READ_STATE_PATH", "GRIPI_PINNED_SESSIONS_PATH", "GRIPI_ENVIRONMENT_PATH", "GRIPI_SCRATCH_MODEL_PATH", "GRIPI_SCRATCH_ROOT",
 		"GRIPI_BROWSER_ACCESS_PATH", "GRIPI_WORKSPACE_SECRET_PATH", "GRIPI_WORKSPACE_ACCESS_PATH", "GRIPI_WORKSPACE_OWNERSHIP_PATH",
 		"GRIPI_WORKERS_PATH", "GRIPI_WORKER_PLACEMENTS_PATH", "GRIPI_RESTART_PATH", "GRIPI_SOCKET_PATH",
 	} {
@@ -144,9 +144,6 @@ func TestGripiOnAWorkerReachesOnlyTheSessionsOnTheWorker(t *testing.T) {
 		configured.ReadStatePath = filepath.Join(state, "read.json")
 		cfg = *configured
 	})
-	if code, _, stderr := runCLI("tag", "0a1-beta", "main-only"); code != 0 {
-		t.Fatalf("gripi tag on main = %d, stderr %q", code, stderr)
-	}
 	socket, stop, err := startWorkerSocket(cfg, browser, "beelink", fakePlacement{sessions: []string{alpha}})
 	if err != nil {
 		t.Fatal(err)
@@ -173,17 +170,14 @@ func TestGripiOnAWorkerReachesOnlyTheSessionsOnTheWorker(t *testing.T) {
 	if code, stdout, stderr := runCLI("show", "0a1-alpha"); code != 0 || stdout != "Answer from 0a1-alpha\n" {
 		t.Fatalf("gripi show = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if code, stdout, stderr := runCLI("tag", "0a1-alpha", "on-worker"); code != 0 || !strings.Contains(stdout, "on-worker") {
-		t.Fatalf("gripi tag = %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	if code, stdout, stderr := runCLI("tags"); code != 0 || !strings.Contains(stdout, "on-worker") || strings.Contains(stdout, "main-only") {
-		t.Fatalf("gripi tags = %d, stdout %q, stderr %q", code, stdout, stderr)
+	if code, stdout, stderr := runCLI("pin", "0a1-alpha", "--json"); code != 0 || !decodeSession(t, stdout).Pinned {
+		t.Fatalf("gripi pin = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	code, stdout, stderr := runCLI("send", "0a1-alpha", "Start the follow-up scenario", "--json")
 	if session := decodeSession(t, stdout); code != 0 || session.Path != alpha {
 		t.Fatalf("gripi send = %d, stderr %q, session %+v", code, stderr, session)
 	}
-	for _, command := range [][]string{{"show", "0a1-beta"}, {"send", beta, "Hello"}, {"tag", beta, "from-worker"}} {
+	for _, command := range [][]string{{"show", "0a1-beta"}, {"send", beta, "Hello"}, {"pin", beta}} {
 		if code, stdout, stderr := runCLI(command...); code != 1 || stdout != "" || !strings.Contains(stderr, "matches no session on worker beelink, where gripi reaches only the sessions on beelink; ask the user to run the command on main") {
 			t.Fatalf("gripi %q on a session on main = %d, stdout %q, stderr %q", command, code, stdout, stderr)
 		}

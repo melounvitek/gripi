@@ -130,7 +130,7 @@ func TestACommandThatRunsAtOnceDuringACompactionOwesNoReport(t *testing.T) {
 // promptFromParent links the session under the fixture's session and sends it a message from there, as gripi send does.
 func promptFromParent(t *testing.T, f *clearQueueFixture, path, message string) {
 	t.Helper()
-	f.app.gatewayState = sessions.NewGatewayState(filepath.Join(t.TempDir(), "read.json"), "", "", nil)
+	f.app.gatewayState = sessions.NewGatewayState(filepath.Join(t.TempDir(), "read.json"), "", nil)
 	if err := f.app.gatewayState.SetSessionParent(path, f.path); err != nil {
 		t.Fatal(err)
 	}

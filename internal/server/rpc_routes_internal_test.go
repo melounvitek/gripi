@@ -54,11 +54,8 @@ func TestCanonicalRPCSessionPathMovesPendingClientAndGatewayState(t *testing.T) 
 	}
 	pending := agent.NewPendingSessionRegistry(nil)
 	pending.Remember(pendingPath, project, "")
-	gatewayState := sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(sessionsRoot, ""))
+	gatewayState := sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(sessionsRoot, ""))
 	if err := gatewayState.SetPinned(pendingPath, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := gatewayState.SetTag(pendingPath, "work", true); err != nil {
 		t.Fatal(err)
 	}
 	metadata := filepath.Join(attachmentsRoot, sessions.SessionHash(pendingPath)+".jsonl")
@@ -87,10 +84,6 @@ func TestCanonicalRPCSessionPathMovesPendingClientAndGatewayState(t *testing.T) 
 	_, pinned, err := gatewayState.ReadAndObserve([]*agent.Session{{Path: realPath, CWD: project}}, nil, false, nil)
 	if err != nil || !pinned[realPath] {
 		t.Fatalf("migrated pin = %v, %v", pinned, err)
-	}
-	tags, err := gatewayState.SessionTags()
-	if err != nil || len(tags) != 1 || len(tags[realPath]) != 1 || tags[realPath][0] != "work" {
-		t.Fatalf("migrated tags = %v, %v", tags, err)
 	}
 	form := url.Values{"session": {pendingPath}, "pinned": {"false"}}
 	request := httptest.NewRequest(http.MethodPost, "/sessions/pin", strings.NewReader(form.Encode()))
@@ -140,9 +133,9 @@ func TestCanonicalRPCSessionPathNormalizesNativePhysicalPathToConfiguredRoot(t *
 		rpcClients:      registry,
 		pendingSessions: pending,
 		claimSession:    func(_ *http.Request, path string) (bool, error) { claimed = path; return true, nil },
-		gatewayState:    sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pins"), filepath.Join(root, "tags"), NewPiStore(configuredRoot, "")),
+		gatewayState:    sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pins"), NewPiStore(configuredRoot, "")),
 	}
-	if err := app.gatewayState.SetTag(pendingPath, "work", true); err != nil {
+	if err := app.gatewayState.SetPinned(pendingPath, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -153,9 +146,9 @@ func TestCanonicalRPCSessionPathNormalizesNativePhysicalPathToConfiguredRoot(t *
 	if registry.Active(pendingPath) || registry.Active(physicalPath) || !registry.Active(configuredPath) {
 		t.Fatalf("active paths: pending=%v physical=%v configured=%v", registry.Active(pendingPath), registry.Active(physicalPath), registry.Active(configuredPath))
 	}
-	tags, err := app.gatewayState.SessionTags()
-	if err != nil || len(tags) != 1 || len(tags[configuredPath]) != 1 || tags[configuredPath][0] != "work" {
-		t.Fatalf("symlink remapped tags = %v, %v", tags, err)
+	_, pinned, err := app.gatewayState.ReadAndObserve([]*agent.Session{{Path: configuredPath, CWD: project}}, nil, false, nil)
+	if err != nil || len(pinned) != 1 || !pinned[configuredPath] {
+		t.Fatalf("symlink remapped pin = %v, %v", pinned, err)
 	}
 	migrated, err := os.ReadFile(filepath.Join(attachmentsRoot, sessions.SessionHash(configuredPath)+".jsonl"))
 	if err != nil || string(migrated) != "gateway metadata\n" {
@@ -319,7 +312,7 @@ func TestPreparePageCanonicalizesSelectedPendingSessionBeforeBuildingView(t *tes
 	}
 	pending := agent.NewPendingSessionRegistry(nil)
 	pending.Remember(pendingPath, project, "")
-	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pinned"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: pending}
+	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pinned"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: pending}
 	app.guard = sessionfile.NewSynchronizer(registry)
 	request := httptest.NewRequest(http.MethodGet, "http://app.test/?session="+url.QueryEscape(pendingPath), nil)
 
@@ -348,7 +341,7 @@ func TestPreparePageOrdersPendingSessionByRecentActivity(t *testing.T) {
 	})
 	pending.Remember(pendingPath, project, "")
 	registry := agent.NewRegistry(func(string) (agent.Client, error) { return nil, os.ErrNotExist }, nil)
-	app := &application{config: config.Config{SessionsRoot: root, Home: root}, sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pinned"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: pending}
+	app := &application{config: config.Config{SessionsRoot: root, Home: root}, sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pinned"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: pending}
 	request := httptest.NewRequest(http.MethodGet, "http://app.test/?session="+url.QueryEscape(pendingPath), nil)
 
 	view, err := app.preparePage(request, false)
@@ -440,7 +433,7 @@ func TestPendingRemapRejectsADeletedDestination(t *testing.T) {
 	pending := agent.NewPendingSessionRegistry(nil)
 	pending.Remember("/pending", "/project", "")
 	root := t.TempDir()
-	gatewayState := sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), nil)
+	gatewayState := sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), nil)
 	if err := gatewayState.Forget("/real"); err != nil {
 		t.Fatal(err)
 	}
@@ -626,7 +619,7 @@ func TestSidebarRendersRPCActivityIndicators(t *testing.T) {
 			app := &application{
 				config:          config.Config{SessionsRoot: root, Home: root},
 				sessionStore:    NewPiStore(root, root),
-				gatewayState:    sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")),
+				gatewayState:    sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(root, "")),
 				rpcClients:      registry,
 				pendingSessions: agent.NewPendingSessionRegistry(nil),
 				heavyRequests:   make(chan struct{}, 1),
@@ -686,7 +679,7 @@ func TestPreparePageUsesManagedRPCLeafAndLiveSnapshot(t *testing.T) {
 	if err := registry.Register(path, client); err != nil {
 		t.Fatal(err)
 	}
-	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test"}
+	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test"}
 	app.guard = sessionfile.NewSynchronizer(registry)
 	request := httptest.NewRequest(http.MethodGet, "http://app.test/?session="+url.QueryEscape(path), nil)
 	view, err := app.preparePage(request, true)
@@ -728,7 +721,7 @@ func TestPreparePagePairsTheConversationWithTheRunStateOfTheSameMoment(t *testin
 			t.Fatal(err)
 		}
 		store := &runStartingStore{Store: NewPiStore(root, root), t: t, path: path, client: client, finishes: finishes}
-		app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: store, gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(root, "tags.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test"}
+		app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: store, gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test"}
 
 		view, err := app.preparePage(httptest.NewRequest(http.MethodGet, "http://app.test/?session="+url.QueryEscape(path), nil), true)
 		if err != nil {
@@ -789,7 +782,7 @@ func TestScratchPageExposesExternalFollow(t *testing.T) {
 	path := filepath.Join(root, "session.jsonl")
 	writeSessionRecords(t, path, []map[string]any{{"type": "session", "version": 3, "id": "session", "timestamp": "2026-01-01T00:00:00Z", "cwd": scratch}, {"type": "message", "id": "old", "parentId": nil, "timestamp": "2026-01-01T00:00:01Z", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "Old"}}}}})
 	registry := agent.NewRegistry(func(string) (agent.Client, error) { return nil, os.ErrNotExist }, nil)
-	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test", scratch: scratchSessions{root: scratch}}
+	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test", scratch: scratchSessions{root: scratch}}
 	app.guard = sessionfile.NewSynchronizer(registry)
 	request := httptest.NewRequest(http.MethodGet, "http://app.test/?"+url.Values{"scratch": {"1"}, "session": {path}, "session_only": {"1"}}.Encode(), nil)
 	if _, err := app.preparePage(request, true); err != nil {
@@ -831,7 +824,7 @@ func TestPreparePageExposesExternalFollowAndUsesPersistedLeaf(t *testing.T) {
 	path := filepath.Join(root, "session.jsonl")
 	writeSessionRecords(t, path, []map[string]any{{"type": "session", "version": 3, "id": "session", "timestamp": "2026-01-01T00:00:00Z", "cwd": project}, {"type": "message", "id": "old", "parentId": nil, "timestamp": "2026-01-01T00:00:01Z", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "Old"}}}}})
 	registry := agent.NewRegistry(func(string) (agent.Client, error) { return nil, os.ErrNotExist }, nil)
-	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test"}
+	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test"}
 	app.guard = sessionfile.NewSynchronizer(registry)
 	request := httptest.NewRequest(http.MethodGet, "http://app.test/?session="+url.QueryEscape(path), nil)
 	if _, err := app.preparePage(request, true); err != nil {
@@ -1208,7 +1201,7 @@ func TestPreparePageOmitsCompletedSubagentSnapshotPersistedOutsideInitialWindow(
 	if err := registry.Register(path, client); err != nil {
 		t.Fatal(err)
 	}
-	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test"}
+	app := &application{config: config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")}, adapter: agentpi.New(agentpi.Options{}), sessionStore: NewPiStore(root, root), gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(root, "")), rpcClients: registry, pendingSessions: agent.NewPendingSessionRegistry(nil), instanceID: "test"}
 	app.guard = sessionfile.NewSynchronizer(registry)
 
 	view, err := app.preparePage(httptest.NewRequest(http.MethodGet, "http://app.test/?session="+url.QueryEscape(path), nil), true)
@@ -1435,6 +1428,59 @@ func TestPendingClientMoveRollsBackWhenAttachmentMigrationFails(t *testing.T) {
 	}
 	if released != "" {
 		t.Fatalf("pre-existing ownership was released: %q", released)
+	}
+}
+
+func TestPendingSessionParentMigrationFailureRollsBackMetadataAndOwnership(t *testing.T) {
+	root := t.TempDir()
+	from, to := filepath.Join(root, "pending.jsonl"), filepath.Join(root, "native.jsonl")
+	state := sessions.NewGatewayState(filepath.Join(root, "read"), filepath.Join(root, "pins"), NewPiStore(root, ""))
+	if err := state.SetPinned(from, true); err != nil {
+		t.Fatal(err)
+	}
+	// Session parents move last, after the attachments and the pin.
+	if err := os.WriteFile(filepath.Join(root, "session-parents.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	registry := agent.NewRegistry(nil, nil)
+	if err := registry.Register(from, &remapClient{}); err != nil {
+		t.Fatal(err)
+	}
+	pending := agent.NewPendingSessionRegistry(nil)
+	pending.Remember(from, root, "")
+	attachments := filepath.Join(root, "attachments")
+	if err := os.Mkdir(attachments, 0700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(attachments, sessions.SessionHash(from)+".jsonl")
+	metadata := []byte("gateway metadata\n")
+	if err := os.WriteFile(source, metadata, 0600); err != nil {
+		t.Fatal(err)
+	}
+	released := ""
+	app := &application{config: config.Config{AttachmentsRoot: attachments}, gatewayState: state, rpcClients: registry, pendingSessions: pending,
+		claimSession:   func(*http.Request, string) (bool, error) { return true, nil },
+		releaseSession: func(_ *http.Request, path string) error { released = path; return nil },
+	}
+	if err := app.movePendingRPCClient(httptest.NewRequest(http.MethodGet, "/", nil), from, to); err == nil {
+		t.Fatal("migration read malformed session parents")
+	}
+	_, pins, err := state.ReadAndObserve(nil, nil, false, nil)
+	if err != nil || !pins[from] || pins[to] {
+		t.Fatalf("failed migration pins=%v, %v", pins, err)
+	}
+	contents, err := os.ReadFile(source)
+	if err != nil || string(contents) != string(metadata) {
+		t.Fatalf("failed migration attachments=%q, %v", contents, err)
+	}
+	if _, err := os.Stat(filepath.Join(attachments, sessions.SessionHash(to)+".jsonl")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed migration destination attachments: %v", err)
+	}
+	if !registry.Active(from) || registry.Active(to) || released != to {
+		t.Fatalf("failed migration active source=%v destination=%v released=%s", registry.Active(from), registry.Active(to), released)
+	}
+	if _, remapped := pending.Resolve(from); remapped {
+		t.Fatal("failed migration published an alias")
 	}
 }
 

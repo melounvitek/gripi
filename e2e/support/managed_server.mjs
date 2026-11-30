@@ -68,7 +68,6 @@ const serverEnv = {
   GRIPI_ATTACHMENTS_ROOT: fixture.attachmentsRoot,
   GRIPI_SESSION_CWDS_PATH: fixture.configuredCwdsPath,
   GRIPI_READ_STATE_PATH: path.join(fixture.state, "read-state.json"),
-  GRIPI_SESSION_TAGS_PATH: path.join(fixture.state, "session-tags.json"),
   GRIPI_ENVIRONMENT_PATH: path.join(fixture.state, "environment.json"),
   GRIPI_SCRATCH_MODEL_PATH: path.join(fixture.state, "scratch-model.json"),
   GRIPI_BROWSER_ACCESS_PATH: path.join(fixture.state, "browser-access.json"),

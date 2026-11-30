@@ -1565,26 +1565,11 @@ func (app *application) replaceSessionFromAction(response http.ResponseWriter, r
 				return nil, err
 			}
 		}
-		var tagRollback, projectRollback func() error
-		if operation != "new" && app.gatewayState != nil {
-			tagRollback, err = app.gatewayState.CopyTags(from, to)
-			if err != nil {
-				if stateRollback != nil {
-					err = errors.Join(err, stateRollback())
-				}
-				if claimed && app.releaseSession != nil {
-					err = errors.Join(err, app.releaseSession(request, to))
-				}
-				return nil, err
-			}
-		}
+		var projectRollback func() error
 		rollback := func() error {
 			var stateErr error
-			if tagRollback != nil {
-				stateErr = tagRollback()
-			}
 			if stateRollback != nil {
-				stateErr = errors.Join(stateErr, stateRollback())
+				stateErr = stateRollback()
 			}
 			if projectRollback != nil {
 				stateErr = errors.Join(stateErr, projectRollback())
@@ -1672,7 +1657,7 @@ func (app *application) startNewSession(request *http.Request, cwd, forkFrom, ag
 			}
 		}
 		if forkFrom != "" {
-			// The copy takes what Gripi keeps about the original, such as its pin and tags, as the original goes.
+			// The copy takes what Gripi keeps about the original, such as its pin, as the original goes.
 			stateRollback, err = app.migratePendingSessionState(forkFrom, path, true)
 			if err != nil {
 				return nil, errors.Join(err, rollback())
@@ -1953,7 +1938,7 @@ func (app *application) writePromptResult(response http.ResponseWriter, request 
 
 func (app *application) sessionRedirectPath(request *http.Request, path string) string {
 	values := url.Values{"session": []string{path}}
-	for _, key := range []string{"project", "session_search", "session_found", "session_only", "tag"} {
+	for _, key := range []string{"project", "session_search", "session_found", "session_only"} {
 		if value := request.FormValue(key); value != "" && (key != "session_only" || value == "1") {
 			values.Set(key, value)
 		}

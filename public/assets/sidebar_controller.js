@@ -261,10 +261,9 @@ export class SidebarController {
     const previousSearchQuery = previousSearchInput?.value;
     const previousSearchOpen = previousSearchForm?.classList.contains("is-open");
     const focusedControl = oldElement.contains(this.document.activeElement) ? this.document.activeElement : null;
-    const focusedControlSelector = ["a.session", "[data-session-pin-toggle]", "[data-session-actions-toggle]", "[data-tag-filter]", "[data-tag-edit]", "[data-tag-chooser]"].find((selector) => focusedControl?.matches(selector));
+    const focusedControlSelector = ["a.session", "[data-session-pin-toggle]", "[data-session-actions-toggle]"].find((selector) => focusedControl?.matches(selector));
     const focusedFold = focusedControl?.matches("[data-worker-fold] > summary") ? focusedControl.parentElement.dataset.workerFold : null;
     const focusedSessionPath = focusedControl?.closest(".session-row")?.dataset.sessionPath;
-    const focusedTag = focusedControl?.dataset.tagFilter;
     const focusedVisibilityToggle = this.document.activeElement?.closest?.("[data-sidebar-visibility-toggle]");
     const visibilityToggleFocused = !!focusedVisibilityToggle && oldElement.contains(focusedVisibilityToggle);
     this.projectSelectController.destroy(oldElement);
@@ -288,9 +287,7 @@ export class SidebarController {
       [...this.element.querySelectorAll("details[data-worker-fold]")].find((fold) => fold.dataset.workerFold === focusedFold)?.querySelector("summary").focus({ preventScroll: true });
     } else if (focusedControlSelector) {
       const focusedRow = [...this.element.querySelectorAll(".session-row")].find((row) => row.dataset.sessionPath === focusedSessionPath);
-      const root = focusedSessionPath ? focusedRow : this.element;
-      const replacement = [...(root?.querySelectorAll(focusedControlSelector) || [])].find((control) => focusedTag === undefined || control.dataset.tagFilter === focusedTag);
-      (replacement || focusedRow?.querySelector("[data-session-actions-toggle]") || this.element.querySelector("[data-sidebar-search-toggle]"))?.focus({ preventScroll: true });
+      (focusedRow?.querySelector(focusedControlSelector) || focusedRow?.querySelector("[data-session-actions-toggle]") || this.element.querySelector("[data-sidebar-search-toggle]"))?.focus({ preventScroll: true });
     } else if (visibilityToggleFocused) {
       this.element.querySelector("[data-sidebar-visibility-toggle]")?.focus({ preventScroll: true });
     }
@@ -300,7 +297,7 @@ export class SidebarController {
 
     const title = this.element.querySelector("a.session.selected .session-title")?.textContent.trim();
     if (title) this.document.dispatchEvent(new this.window.CustomEvent("gripi:sidebar-selected-title", { detail: { title } }));
-    this.document.dispatchEvent(new this.window.CustomEvent("gripi:sidebar-tags"));
+    this.document.dispatchEvent(new this.window.CustomEvent("gripi:sidebar-replaced"));
     return title || null;
   }
 
@@ -396,7 +393,7 @@ export class SidebarController {
   // What Pi searches: the search's text within the sidebar's filters.
   piSearchScope(form) {
     const project = this.element.querySelector("[data-sidebar-project-filter]")?.value || "";
-    return { query: this.searchQuery(form), project, tag: this.element.dataset.selectedTag || "" };
+    return { query: this.searchQuery(form), project };
   }
 
   // Asks a hidden Pi for the sessions about the search's text, which the sidebar then lists with those that match it.
@@ -412,7 +409,6 @@ export class SidebarController {
     this.syncPiSearch();
     const body = new URLSearchParams({ q: scope.query });
     if (scope.project) body.set("project", scope.project);
-    if (scope.tag) body.set("tag", scope.tag);
     let notice;
     try {
       const response = await fetch("/sessions/find_with_pi", { method: "POST", body, headers: { Accept: "application/json" }, signal: search.controller.signal });
@@ -439,7 +435,7 @@ export class SidebarController {
   // Pi's answer would take the sidebar back to the search and filters it was for.
   stopPiSearchOutside(url) {
     const params = new URL(url, this.window.location.href).searchParams;
-    const scope = { query: params.get("session_search")?.trim() || "", project: params.get("project") || "", tag: params.get("tag") || "" };
+    const scope = { query: params.get("session_search")?.trim() || "", project: params.get("project") || "" };
     if (JSON.stringify(scope) !== JSON.stringify(this.piSearch?.scope)) this.stopPiSearch();
   }
 
@@ -582,7 +578,7 @@ export class SidebarController {
     const input = form?.querySelector('input[name="session_search"]');
     if (!form || !input || !button) return false;
     // The filters stay open while one is on, so its count and clear link stay in sight.
-    const filtered = !!(input.value.trim() || this.element?.dataset.selectedTag || this.element?.querySelector("[data-sidebar-project-filter]")?.value);
+    const filtered = !!(input.value.trim() || this.element?.querySelector("[data-sidebar-project-filter]")?.value);
     form.classList.toggle("is-open", open || filtered);
     button.classList.toggle("is-active", filtered);
     button.setAttribute("aria-expanded", open || filtered ? "true" : "false");

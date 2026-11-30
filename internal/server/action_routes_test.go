@@ -44,7 +44,7 @@ func TestGoGatewayMutationRoutesUseNativeFakePiContracts(t *testing.T) {
 	cfg := config.Config{
 		Address: "127.0.0.1:4567", Environment: "test", Home: home,
 		SessionsRoot: sessionsRoot, AttachmentsRoot: attachmentsRoot,
-		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"), SessionTagsPath: filepath.Join(root, "tags.json"),
+		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"),
 		BrowserAccessPath: filepath.Join(root, "browser.json"), BrowserAuthDisabled: true,
 		PiCommand: []string{"node", fakePi}, RPCIdleTimeout: 0,
 	}
@@ -327,7 +327,7 @@ func TestGoGatewayRejectsInvalidMutationValuesBeforeStartingPi(t *testing.T) {
 	}
 	path := filepath.Join(sessionsRoot, "session.jsonl")
 	writeActionSession(t, path, project)
-	cfg := config.Config{Address: "127.0.0.1:4567", Environment: "test", Home: root, SessionsRoot: sessionsRoot, AttachmentsRoot: filepath.Join(root, "attachments"), ReadStatePath: filepath.Join(root, "read"), PinnedSessionsPath: filepath.Join(root, "pinned"), SessionTagsPath: filepath.Join(root, "tags.json"), BrowserAccessPath: filepath.Join(root, "browser"), BrowserAuthDisabled: true, PiCommand: []string{"false"}}
+	cfg := config.Config{Address: "127.0.0.1:4567", Environment: "test", Home: root, SessionsRoot: sessionsRoot, AttachmentsRoot: filepath.Join(root, "attachments"), ReadStatePath: filepath.Join(root, "read"), PinnedSessionsPath: filepath.Join(root, "pinned"), BrowserAccessPath: filepath.Join(root, "browser"), BrowserAuthDisabled: true, PiCommand: []string{"false"}}
 	handler, err := gateway.NewPiHandler(cfg, gripi.WebFiles)
 	if err != nil {
 		t.Fatal(err)
@@ -486,7 +486,7 @@ func TestSessionRenameAndDeleteUseNativePiSemantics(t *testing.T) {
 	cfg := config.Config{
 		Address: "127.0.0.1:4567", Environment: "test", Home: home,
 		SessionsRoot: sessionsRoot, AttachmentsRoot: attachmentsRoot,
-		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"), SessionTagsPath: filepath.Join(root, "tags.json"),
+		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"),
 		BrowserAccessPath: filepath.Join(root, "browser.json"), BrowserAuthDisabled: true,
 		PiCommand: []string{"node", fakePi}, RPCIdleTimeout: time.Hour,
 	}
@@ -655,7 +655,7 @@ func startConfirmCloneGateway(t *testing.T) (handler http.Handler, sessionPath s
 	cfg := config.Config{
 		Address: "127.0.0.1:4567", Environment: "test", Home: home,
 		SessionsRoot: sessionsRoot, AttachmentsRoot: filepath.Join(home, ".pi", "gripi", "attachments"),
-		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"), SessionTagsPath: filepath.Join(root, "tags.json"),
+		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"),
 		BrowserAccessPath: filepath.Join(root, "browser.json"), BrowserAuthDisabled: true,
 		PiCommand: []string{"node", filepath.Join(filepath.Dir(file), "..", "..", "e2e", "support", "fake_pi.mjs")}, RPCIdleTimeout: time.Hour,
 	}
