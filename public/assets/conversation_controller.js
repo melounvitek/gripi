@@ -871,10 +871,12 @@ export class ConversationController {
     }) || null;
   }
 
-  setJumpButton(button, target, label, ariaLabel) {
+  setJumpButton(button, target, ariaLabel) {
     if (!button) return;
-    button.textContent = label;
-    if (!button.classList.contains("is-loading")) button.setAttribute("aria-label", ariaLabel);
+    if (!button.classList.contains("is-loading")) {
+      button.setAttribute("aria-label", ariaLabel);
+      button.title = ariaLabel;
+    }
     button.dataset.jumpTarget = target;
   }
 
@@ -884,8 +886,8 @@ export class ConversationController {
     const allowJumpButtons = this.scrollIntent !== "keyboard" && !this.autoScrollEnabled;
     const showFirst = allowJumpButtons && this.scrollDirection === "up" && !this.nearTop();
     const showLatest = allowJumpButtons && this.scrollDirection === "down" && !this.nearBottom() && (!!messageBottomTarget || !this.latestReadableAssistantMessageIsVisible());
-    this.setJumpButton(this.jumpToFirstButton, messageTopTarget ? "message" : "conversation", messageTopTarget ? "↑" : "↑↑", messageTopTarget ? "Message top" : "Top");
-    this.setJumpButton(this.jumpToLatestButton, messageBottomTarget ? "message" : "conversation", messageBottomTarget ? "↓" : "↓↓", messageBottomTarget ? "Message bottom" : "Bottom");
+    this.setJumpButton(this.jumpToFirstButton, messageTopTarget ? "message" : "conversation", messageTopTarget ? "Message top" : "Top");
+    this.setJumpButton(this.jumpToLatestButton, messageBottomTarget ? "message" : "conversation", messageBottomTarget ? "Message bottom" : "Bottom");
     this.jumpToFirstButton?.classList.toggle("is-visible", showFirst);
     this.jumpToLatestButton?.classList.toggle("is-visible", showLatest);
     this.topJumpControls?.classList.toggle("is-visible", showFirst);
@@ -1164,6 +1166,7 @@ export class ConversationController {
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
     button.setAttribute("aria-label", "Loading earlier messages");
+    button.title = "Loading earlier messages";
     return this.loadOldestWindow()
       .then((status) => { if (status === "complete" || status === "more") this.scrollToTop("auto"); })
       .catch(() => {})
@@ -1195,8 +1198,6 @@ export class ConversationController {
     this.messageJumpTargetsSuppressed = true;
     const generation = ++this.messageJumpSuppressionGeneration;
     this.clearMessageJumpSuppressionScrollEndListener();
-    this.setJumpButton(this.jumpToFirstButton, "conversation", "↑↑", "Top");
-    this.setJumpButton(this.jumpToLatestButton, "conversation", "↓↓", "Bottom");
     this.updateJumpControls();
     this.clearTimer(this.messageJumpSuppressionTimer);
     const release = () => {

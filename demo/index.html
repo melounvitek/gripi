@@ -948,10 +948,14 @@
     .jump-controls.is-visible { visibility: visible; opacity: 1; }
     .jump-controls--top { top: 0.75rem; }
     .jump-controls--bottom { bottom: 0.75rem; }
-    .jump-button { display: none; align-items: center; justify-content: center; width: 2.75rem; height: 2rem; min-height: 0; padding: 0; box-shadow: var(--shadow-soft); pointer-events: auto; }
+    .jump-button { display: none; align-items: center; justify-content: center; width: 2.25rem; height: 2rem; min-height: 0; padding: 0; border-color: var(--border-strong); background: var(--panel); color: var(--muted); box-shadow: 0 3px 12px #0004; pointer-events: auto; }
+    .jump-button:hover, .jump-button:disabled:hover { background: var(--panel); }
+    @media (hover: hover) and (pointer: fine) { .jump-button:hover { border-color: var(--accent-line-55); color: var(--text); } }
+    .jump-button .ui-icon { width: 1rem; height: 1rem; }
+    .jump-button[data-jump-target="message"] .jump-icon-conversation, .jump-button:not([data-jump-target="message"]) .jump-icon-message { display: none; }
     .jump-button.is-visible, .jump-button.is-loading { display: inline-flex; }
     .jump-button.is-loading:disabled { position: relative; color: transparent; cursor: wait; opacity: 1; }
-    .jump-button.is-loading::after { content: ""; position: absolute; width: 0.85rem; height: 0.85rem; border: 2px solid var(--button-text); border-right-color: transparent; border-radius: 999px; animation: session-switch-spin 800ms linear infinite; }
+    .jump-button.is-loading::after { content: ""; position: absolute; width: 0.85rem; height: 0.85rem; border: 2px solid var(--muted); border-right-color: transparent; border-radius: 999px; animation: session-switch-spin 800ms linear infinite; }
     .jump-controls.is-loading { visibility: visible; opacity: 1; pointer-events: auto; }
     .session-switch-overlay { position: fixed; inset: 0; z-index: 140; display: none; place-items: center; background: #18181e80; backdrop-filter: blur(2px); }
     body.session-switching .session-switch-overlay { display: grid; }
@@ -1194,6 +1198,9 @@
       .session-header-window-action, .session-actions-menu [data-session-action="window"], .sidebar-open-pinned-button, [data-hermes-pop-out] { display: none; }
       .session-header-view-option { min-height: 2.75rem; }
       .send-control { min-width: 2.75rem; }
+      /* The larger button overflows its controls, so content does not move. */
+      .jump-controls { height: 2rem; align-items: center; }
+      .jump-button { width: 2.75rem; height: 2.75rem; }
       .send-button { display: inline-flex; width: 2.75rem; min-width: 2.75rem; min-height: 2.75rem; padding: 0; align-items: center; justify-content: center; font-size: 0; }
     }
     .mobile-session-toggle, .mobile-sessions-button, .desktop-sessions-button, .mobile-sidebar-backdrop { display: none; }
