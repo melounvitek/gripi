@@ -133,7 +133,7 @@ func scratchPromptTooLarge(message string, images []*multipart.FileHeader) bool 
 	return size > scratchPromptBytes
 }
 
-var errScratchGone = &agent.RequestError{Message: "This scratch session has ended."}
+var errScratchGone = &agent.RequestError{Message: "This quick session has ended."}
 
 // scratchRefusedRoutes need a saved session or keep something about it. Discard ends a scratch session instead of
 // delete. Pi itself would offer more of them for a session that it keeps only in memory.
@@ -158,7 +158,7 @@ func (app *application) refuseScratchRoutes(mux *http.ServeMux) http.Handler {
 				defer request.MultipartForm.RemoveAll()
 			}
 			if app.scratch.contains(request.FormValue("session")) {
-				http.Error(response, "A scratch session doesn’t offer this.", http.StatusConflict)
+				http.Error(response, "A quick session doesn’t offer this.", http.StatusConflict)
 				return
 			}
 		}
@@ -496,7 +496,7 @@ func (app *application) continueScratchSession(response http.ResponseWriter, req
 	cwd, message, valid := validatedCWD(request.FormValue("cwd"), app.config.Home)
 	// There, it would be a scratch session again, or one that no list shows.
 	if valid && app.scratch.inRoot(cwd) {
-		message, valid = "Pick a folder outside the scratch sessions' folder.", false
+		message, valid = "Pick a folder outside the quick sessions' folder.", false
 	}
 	if !valid {
 		writeJSONStatus(response, http.StatusUnprocessableEntity, map[string]any{"valid": false, "error": message})

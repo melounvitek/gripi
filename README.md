@@ -23,7 +23,7 @@
 - All Pi sessions on the gateway machine in one sidebar, with search, project and tag filters, pinning, and unread markers. When the search finds nothing, [Pi can search the conversations](docs/configuration.md#asking-pi-to-find-sessions).
 - A Pi-style composer with slash commands, `@` file completion, `!` shell commands, and image attachments.
 - Steer Pi or queue follow-ups while it is running.
-- A [scratch session](docs/configuration.md#scratch-sessions) for a quick question to Pi outside any project, in a window over the page that lists the earlier ones, or incognito, which Gripi never saves.
+- A [quick session](docs/configuration.md#quick-sessions) for a question to Pi outside any project, which stays out of the sidebar, in a window over the page that lists the earlier ones, or incognito, which Gripi never saves.
 - A Brief view that collapses tool calls, results, and thinking into summaries.
 - Find in conversation, model and thinking settings, and context usage.
 - Notifications when replies finish, including Web Push on phones.
@@ -194,7 +194,7 @@ Gripi uses Pi’s own runtime, sessions, tools, models, and configuration. The c
 - **Sessions in use in Pi CLI are marked in the sidebar** with a terminal icon, and Gripi pauses their notifications and unread markers. A sub-session, which `gripi link` puts under another session, shows under it, folded with the others into one line that opens on a click and counts those that run, have a reply you haven’t read, or are done. The one you have open stays listed.
 - **Saved environment variables stay in Gripi.** Pi CLI in a terminal does not get the [environment variables](docs/configuration.md#environment-variables) you save in Gripi, so a session continued there runs without them.
 - **[`gripi sudo`](docs/configuration.md#running-commands-as-root) asks only in Gripi.** Pi CLI in a terminal shows no prompt for it.
-- **A [scratch session](docs/configuration.md#scratch-sessions) offers less than a Pi session.** Gripi refuses `/name`, `/tree`, `/fork`, `/clone`, `/new` and `/export` there, and starts it on the model and thinking level last chosen in a scratch session, when there are any, not on Pi's default model. An incognito one is a `pi --no-session` session, which Pi keeps only in memory, but Gripi also runs it in an empty temporary folder, and it can continue in a project as a saved session, which Pi can't do with a `--no-session` session.
+- **A [quick session](docs/configuration.md#quick-sessions) offers less than a Pi session.** Gripi refuses `/name`, `/tree`, `/fork`, `/clone`, `/new` and `/export` there, and starts it on the model and thinking level last chosen in a quick session, when there are any, not on Pi's default model. An incognito one is a `pi --no-session` session, which Pi keeps only in memory, but Gripi also runs it in an empty temporary folder, and it can continue in a project as a saved session, which Pi can't do with a `--no-session` session.
 
 ## Development
 

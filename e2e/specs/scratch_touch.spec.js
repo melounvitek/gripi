@@ -17,10 +17,10 @@ function scratch(page) {
 
 async function openScratch(page) {
   await page.locator('label[aria-label="Open sessions"]').tap();
-  await page.getByRole("button", { name: "Scratch session", exact: true }).tap();
+  await page.getByRole("button", { name: "Quick session", exact: true }).tap();
   await expect(overlay(page)).toBeVisible();
   await expect(overlay(page)).not.toHaveClass(/is-loading/);
-  await expect(scratch(page).getByRole("heading", { name: /Scratch/ })).toBeVisible();
+  await expect(scratch(page).getByRole("heading", { name: /Quick session/ })).toBeVisible();
   // The sheet covers the drawer's place, which closes.
   await expect(page.locator("#mobile-session-toggle")).not.toBeChecked();
 }
@@ -37,7 +37,7 @@ test("on a phone, a scratch session opens in a sheet that one tap hides", async 
   await expect(overlay(page)).toBeHidden();
 
   await openScratch(page);
-  await scratch(page).getByRole("button", { name: "Close the scratch session" }).tap();
+  await scratch(page).getByRole("button", { name: "Close the quick session" }).tap();
   await expect(overlay(page)).toBeHidden();
 
   // The keyboard leaves the composer in sight.
@@ -53,16 +53,20 @@ test("on a phone, one tap turns incognito on and off, starts a new scratch sessi
   const question = `Scratch question on a phone ${Date.now()}`;
   await openScratch(page);
   const frame = scratch(page);
-  await frame.getByRole("button", { name: "incognito", exact: true }).tap();
+  await frame.getByRole("button", { name: "go incognito" }).tap();
   await expect(frame.getByText("incognito · not saved")).toBeVisible();
-  await frame.getByRole("button", { name: "incognito", exact: true }).tap();
+  await frame.getByRole("button", { name: "leave incognito" }).tap();
   await expect(frame.getByText("incognito · not saved")).toBeHidden();
-  await expect(frame.getByRole("button", { name: "incognito", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(frame.getByRole("button", { name: "go incognito" })).toBeVisible();
 
   await sendPrompt(frame, question);
   await expectRunFinished(frame);
-  await frame.getByRole("button", { name: "+ new" }).tap();
-  const latest = frame.getByRole("listbox", { name: "Recent scratch sessions" }).getByRole("option").first();
+  // The outline is smaller than the button, which a tap near its edge still reaches.
+  const newButton = frame.getByRole("button", { name: "+ new" });
+  const { width, height } = await newButton.boundingBox();
+  expect(height).toBeGreaterThanOrEqual(44);
+  await newButton.tap({ position: { x: width / 2, y: 3 } });
+  const latest = frame.getByRole("listbox", { name: "Recent quick sessions" }).getByRole("option").first();
   await expect(latest).toContainText(question);
   await latest.tap();
   await expect(message(frame, "user", question)).toBeVisible();

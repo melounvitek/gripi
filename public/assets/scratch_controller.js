@@ -148,7 +148,7 @@ export class ScratchController {
       const recent = event.target.closest("[data-scratch-open]");
       if (recent) this.openRecent(recent);
       const incognito = event.target.closest("[data-scratch-incognito-toggle]");
-      if (incognito) this.tellOverlay({ scratchOpen: incognito.getAttribute("aria-pressed") === "true" ? { new: "1" } : { incognito: "1" } });
+      if (incognito) this.tellOverlay({ scratchOpen: incognito.dataset.scratchIncognitoToggle === "leave" ? { new: "1" } : { incognito: "1" } });
     });
     this.window.addEventListener("message", (event) => {
       if (event.origin !== this.window.location.origin || event.source !== this.window.parent) return;

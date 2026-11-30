@@ -169,17 +169,23 @@
     .scratch-title { grid-column: 2; grid-row: 1; display: flex; min-height: 2.1rem; align-items: center; gap: 0.45rem; min-width: 0; }
     .scratch-name { min-width: 0; overflow: hidden; color: var(--copy); font: 400 0.78rem var(--mono); text-overflow: ellipsis; white-space: nowrap; }
     .scratch-incognito-note { color: var(--accent); white-space: nowrap; }
+    /* A new quick session says what sets it apart, until its first message names it. */
+    body:is(:not(.scratch-fresh), .scratch-gone) .scratch-subtitle { display: none; }
     .session-header.scratch-page-header:has(.scratch-incognito-note) { border-bottom: 1px dashed var(--accent-line-55); }
     .scratch-actions { display: flex; flex: none; align-items: center; gap: 0.45rem; }
-    .scratch-actions .scratch-action { font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+    .scratch-actions .scratch-action { min-height: 1.6rem; padding: 0 0.55rem; border-color: var(--border-strong); background: transparent; color: var(--copy); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+    @media (hover: hover) and (pointer: fine) { .scratch-actions .scratch-action:hover { border-color: var(--accent-line-55); background: var(--accent-tint-04); } }
+    /* On a touch screen, each action keeps a finger-sized height around an outline as small as the mouse's. */
+    @media (pointer: coarse) {
+      .scratch-actions .scratch-action { position: relative; min-height: 2.75rem; border-color: transparent; }
+      .scratch-actions .scratch-action::before { content: ""; position: absolute; inset: calc((2.75rem - 1.6rem) / 2) 0; border: 1px solid var(--border-strong); border-radius: 0.3rem; }
+    }
     body:is(.scratch-fresh, .scratch-gone) .scratch-actions { display: none; }
     /* On a phone, the actions go below the title. */
     @media (max-width: 760px) {
       .scratch-title { flex-wrap: wrap; row-gap: 0; }
       .scratch-name { flex: 1 1 0; }
       .scratch-actions { flex-basis: 100%; }
-      .scratch-actions > .scratch-note:first-child { display: none; }
-      .scratch-actions > .scratch-action:first-of-type { margin-left: -0.35rem; }
     }
     /* An empty scratch session lists the saved ones, like Pi CLI's /resume, and offers incognito in its status line. */
     .conversation-scroll > .empty.scratch-recent { display: grid; gap: 0.5rem; max-width: 34rem; margin: 1.5rem auto 0; padding: 0; border: 0; background: transparent; font: 0.86rem var(--mono); }
@@ -189,10 +195,10 @@
     .scratch-recent-row[aria-selected="true"] .scratch-recent-name { color: var(--accent); }
     .scratch-recent-hint { margin: 0.25rem 0 0; padding-left: calc(2ch + 0.25rem); color: var(--muted-soft); font-size: 0.76rem; }
     @media (pointer: coarse) { .scratch-recent-hint { display: none; } }
-    .scratch-incognito-toggle, .scratch-incognito-toggle:hover { flex: none; gap: 0.35rem; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; letter-spacing: 0; text-transform: none; }
+    .scratch-incognito-toggle, .scratch-incognito-toggle:hover { flex: none; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1; letter-spacing: 0; text-transform: none; }
     body:not(.scratch-fresh) .scratch-incognito-toggle { display: none; }
     .scratch-incognito-toggle .scratch-glyph { width: 14px; height: 14px; }
-    .scratch-incognito-toggle[aria-pressed="true"], .scratch-incognito-toggle[aria-pressed="true"] .session-status-value { color: var(--accent); }
+    .scratch-incognito-toggle[data-scratch-incognito-toggle="leave"], .scratch-incognito-toggle[data-scratch-incognito-toggle="leave"] .session-status-value { color: var(--accent); }
     @media (hover: hover) and (pointer: fine) { .scratch-incognito-toggle:hover, .scratch-incognito-toggle:hover .session-status-value { background: transparent; color: var(--text); } }
     .scratch-gone-notice { grid-column: 1 / -1; margin: 0.4rem 0 0; color: var(--muted); font: 0.8rem var(--mono); }
     body.scratch-gone .prompt-form { display: none; }

@@ -340,7 +340,7 @@ test("desktop shortcuts separate new sessions from server management", () => {
   assert.match(main, /label: "New Session…"/);
   assert.match(main, /accelerator: "CmdOrCtrl\+N"/);
   assert.match(main, /gateway:new-session-requested/);
-  assert.match(main, /label: "Scratch Session",\n\s*accelerator: "CmdOrCtrl\+Shift\+N",\n[^}]*gateway:scratch-session-requested/);
+  assert.match(main, /label: "Quick Session",\n\s*accelerator: "CmdOrCtrl\+Shift\+N",\n[^}]*gateway:scratch-session-requested/);
   assert.match(main, /label: "Add Server…",\n\s*click/);
   assert.match(main, /accelerator: "Ctrl\+Tab"/);
   assert.match(main, /guestContents\.on\("before-input-event", \(event, input\) => \{\n    if \(input\.type !== "keyDown" \|\| !input\.control \|\| input\.shift \|\| input\.alt \|\| input\.meta \|\| input\.key !== "Tab"\) return;\n\n    event\.preventDefault\(\);\n    if \(mainWindow\) mainWindow\.webContents\.send\("gateway:activate-next-requested"\);\n  \}\);/);

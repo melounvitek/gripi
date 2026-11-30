@@ -142,7 +142,7 @@ func TestScratchSessionsAreSavedAndListedOnlyInTheScratchWindow(t *testing.T) {
 		Message string `json:"message"`
 	}
 	decodeActionJSON(t, response, &result)
-	if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a scratch session") {
+	if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a quick session") {
 		t.Fatalf("/name in a saved scratch session = %d %+v", response.Code, result)
 	}
 }
@@ -477,7 +477,7 @@ func TestIncognitoScratchSessionRefusesWhatNeedsASavedSession(t *testing.T) {
 			Message string `json:"message"`
 		}
 		decodeActionJSON(t, response, &result)
-		if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a scratch session") {
+		if response.Code != http.StatusOK || !strings.Contains(result.Message, "isn’t available in a quick session") {
 			t.Errorf("prompt %q = %d %+v", message, response.Code, result)
 		}
 	}
@@ -532,7 +532,7 @@ func TestAnIncognitoScratchSessionContinuesInAFolder(t *testing.T) {
 		t.Fatalf("continue in a missing folder = %d %s", response.Code, response.Body.String())
 	}
 	// A page of a scratch session that has ended, such as in another tab, continues no other one.
-	if response := serveAction(handler, formActionRequest("/scratch/continue", map[string]string{"cwd": project, "fork_from": "ended.jsonl"}, true)); response.Code != http.StatusNotFound {
+	if response := serveAction(handler, formActionRequest("/scratch/continue", map[string]string{"cwd": project, "fork_from": "ended.jsonl"}, true)); response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "This quick session has ended.") {
 		t.Fatalf("continue an ended scratch session = %d %s", response.Code, response.Body.String())
 	}
 

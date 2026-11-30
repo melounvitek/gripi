@@ -99,7 +99,7 @@ func (app *application) prompt(response http.ResponseWriter, request *http.Reque
 	}
 	scratch := app.scratch.contains(path)
 	if scratch && scratchPromptTooLarge(message, imageFiles) {
-		writeText(response, http.StatusRequestEntityTooLarge, "This message is too large for a scratch session, which takes about 30 MB of text and images at once.")
+		writeText(response, http.StatusRequestEntityTooLarge, "This message is too large for a quick session, which takes about 30 MB of text and images at once.")
 		return
 	}
 	if strings.TrimSpace(message) == "" && len(imageFiles) == 0 {
@@ -154,7 +154,7 @@ func (app *application) prompt(response http.ResponseWriter, request *http.Reque
 		command = composer.SlashCommand(message)
 	}
 	if app.isScratch(path) && slices.Contains(scratchRefusedCommands, command.Name) {
-		command.Unavailable = "`/" + command.Name + "` isn’t available in a scratch session."
+		command.Unavailable = "`/" + command.Name + "` isn’t available in a quick session."
 	}
 	if command.Unavailable != "" {
 		app.writePromptResult(response, request, path, map[string]any{"command": command.Name, "message": command.Unavailable})

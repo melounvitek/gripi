@@ -451,7 +451,7 @@ function commandPaletteCommands() {
     ]],
     ["Gripi", [
       { label: "New session…", keys: "ctrl+n", run: openNewSessionModal },
-      { label: "Scratch session", keys: "ctrl+shift+n", run: () => scratchController.toggle() },
+      { label: "Quick session", keys: "ctrl+shift+n", run: () => scratchController.toggle() },
       { label: "Environment…", run: () => environmentController.open() },
       // On narrow screens the sidebar is a drawer instead.
       window.matchMedia("(min-width: 761px)").matches && { label: sidebarHidden ? "Show sidebar" : "Hide sidebar", run: () => sidebarController.setDesktopVisibility(!sidebarHidden, true) },
