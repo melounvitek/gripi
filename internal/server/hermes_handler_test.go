@@ -50,7 +50,7 @@ func hermesConfig(t *testing.T, sessions ...map[string]any) config.Config {
 	return config.Config{
 		Address: "127.0.0.1:4567", Environment: "test", Home: root,
 		SessionsRoot: filepath.Join(root, "sessions"), AttachmentsRoot: filepath.Join(root, "attachments"),
-		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"), SessionTagsPath: filepath.Join(root, "tags.json"),
+		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"),
 		BrowserAccessPath: filepath.Join(root, "browser.json"), BrowserAuthDisabled: true, PermittedHosts: []string{"example.com"},
 		EnvironmentPath: filepath.Join(root, "environment.json"), RPCIdleTimeout: time.Hour, HermesCWD: root,
 		PiCommand: []string{"node", filepath.Join(support, "fake_pi.mjs")}, HermesPath: filepath.Join(support, "fake_hermes.mjs"),
@@ -958,7 +958,7 @@ func TestPagesNeverWaitForHermesToStart(t *testing.T) {
 
 	// An image of a session that the gateway hasn't listed yet makes it list the sessions.
 	serveRequest(handler, http.MethodGet, "/attachments/"+strings.Repeat("a", 64)+"/0.png")
-	for _, target := range []string{"/", "/sidebar", "/sessions/palette", "/tags"} {
+	for _, target := range []string{"/", "/sidebar", "/sessions/palette"} {
 		getPage(t, handler, target)
 	}
 	if _, err := os.Stat(log); !errors.Is(err, fs.ErrNotExist) {

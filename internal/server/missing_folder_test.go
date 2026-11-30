@@ -37,7 +37,7 @@ func TestSessionWhoseFolderIsGoneIsReadOnlyAndNeverStartsPi(t *testing.T) {
 	handler, err := gateway.NewPiHandler(config.Config{
 		Address: "127.0.0.1:4567", Environment: "test", Home: home,
 		SessionsRoot: sessionsRoot, AttachmentsRoot: filepath.Join(root, "attachments"),
-		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"), SessionTagsPath: filepath.Join(root, "tags.json"),
+		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"),
 		BrowserAccessPath: filepath.Join(root, "browser.json"), BrowserAuthDisabled: true,
 		// Pi itself would exit at once; this one only records that it was asked to start.
 		PiCommand: []string{"sh", "-c", `echo "$@" >> "$0"; exit 1`, started},
@@ -139,7 +139,7 @@ func TestMovingToAnotherFolderLeavesOnlyPisCopyThere(t *testing.T) {
 	handler, err := gateway.NewPiHandler(config.Config{
 		Address: "127.0.0.1:4567", Environment: "test", Home: home,
 		SessionsRoot: sessionsRoot, AttachmentsRoot: filepath.Join(root, "attachments"),
-		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"), SessionTagsPath: filepath.Join(root, "tags.json"),
+		ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pinned.json"),
 		BrowserAccessPath: filepath.Join(root, "browser.json"), BrowserAuthDisabled: true,
 		PiCommand: []string{"node", filepath.Join(filepath.Dir(file), "..", "..", "e2e", "support", "fake_pi.mjs")},
 	}, gripi.WebFiles)
@@ -155,9 +155,6 @@ func TestMovingToAnotherFolderLeavesOnlyPisCopyThere(t *testing.T) {
 	}
 	if _, err := os.Stat(fakeLog); !os.IsNotExist(err) {
 		t.Fatal("a refused request started Pi")
-	}
-	if tagged := serveAction(handler, formActionRequest("/sessions/tags", map[string]string{"session": source, "tag": "work", "assigned": "true"}, true)); tagged.Code != http.StatusOK {
-		t.Fatalf("tag = %d %s", tagged.Code, tagged.Body.String())
 	}
 	if pinned := serveAction(handler, formActionRequest("/sessions/pin", map[string]string{"session": source, "pinned": "true"}, true)); pinned.Code != http.StatusOK {
 		t.Fatalf("pin = %d %s", pinned.Code, pinned.Body.String())
@@ -199,11 +196,6 @@ func TestMovingToAnotherFolderLeavesOnlyPisCopyThere(t *testing.T) {
 	}
 	if pinned, err := os.ReadFile(filepath.Join(root, "pinned.json")); err != nil || !strings.Contains(string(pinned), payload.Session) || strings.Contains(string(pinned), source) {
 		t.Fatalf("pinned sessions = %s", pinned)
-	}
-	var tags struct{ Tags []string }
-	decodeActionJSON(t, serveAction(handler, getActionRequest("/sessions/tags?session="+url.QueryEscape(payload.Session))), &tags)
-	if len(tags.Tags) != 1 || tags.Tags[0] != "work" {
-		t.Fatalf("forked session tags = %v", tags.Tags)
 	}
 	var links map[string]string
 	if data, err := os.ReadFile(filepath.Join(root, "session-parents.json")); err != nil || json.Unmarshal(data, &links) != nil || !maps.Equal(links, map[string]string{payload.Session: lead, sub: payload.Session}) {

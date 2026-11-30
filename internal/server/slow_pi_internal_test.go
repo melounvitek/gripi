@@ -304,7 +304,7 @@ func (pi *slowPi) reportToParent(t *testing.T) <-chan string {
 	t.Helper()
 	pi.parent = filepath.Join(filepath.Dir(pi.path), "parent.jsonl")
 	pi.app.pendingSessions.Remember(pi.parent, filepath.Dir(pi.path), "")
-	pi.app.gatewayState = sessions.NewGatewayState(filepath.Join(t.TempDir(), "state.json"), "", "", nil)
+	pi.app.gatewayState = sessions.NewGatewayState(filepath.Join(t.TempDir(), "state.json"), "", nil)
 	if err := pi.app.gatewayState.SetSessionParent(pi.path, pi.parent); err != nil {
 		t.Fatal(err)
 	}

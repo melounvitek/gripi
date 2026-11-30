@@ -59,7 +59,7 @@ func TestDeletePendingSession(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			state := sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pins.json"), filepath.Join(root, "tags.json"), NewPiStore(root, ""))
+			state := sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pins.json"), NewPiStore(root, ""))
 			app := &application{
 				config:       config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")},
 				sessionStore: NewPiStore(root, root), gatewayState: state, rpcClients: registry, pendingSessions: pending,
@@ -68,7 +68,7 @@ func TestDeletePendingSession(t *testing.T) {
 			}
 			released := ""
 			app.releaseSession = func(_ *http.Request, path string) error { released = path; return nil }
-			if err := state.SetTag(path, "pending", true); err != nil {
+			if err := state.SetPinned(path, true); err != nil {
 				t.Fatal(err)
 			}
 			form := url.Values{"session": {path}}
@@ -130,9 +130,9 @@ func TestDeletePendingSession(t *testing.T) {
 			if _, err := os.Stat(target); !os.IsNotExist(err) {
 				t.Fatalf("deleted session file remains: %v", err)
 			}
-			tags, err := state.SessionTags()
-			if err != nil || len(tags) != 0 || !state.SessionForgotten(target) {
-				t.Fatalf("deleted session retained gateway metadata: %v, %v", tags, err)
+			pins, err := os.ReadFile(filepath.Join(root, "pins.json"))
+			if err != nil || string(pins) != "[]" || !state.SessionForgotten(target) {
+				t.Fatalf("deleted session retained gateway metadata: %s, %v", pins, err)
 			}
 		})
 	}
@@ -228,7 +228,7 @@ func TestADeletionThatWaitsOnPiHoldsUpNoOtherSession(t *testing.T) {
 	app := &application{
 		config:       config.Config{SessionsRoot: root, Home: root, AttachmentsRoot: filepath.Join(root, "attachments")},
 		sessionStore: NewPiStore(root, root), rpcClients: registry, pendingSessions: pending, guard: sessionfile.NewSynchronizer(registry),
-		gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pins.json"), filepath.Join(root, "tags.json"), NewPiStore(root, "")),
+		gatewayState: sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pins.json"), NewPiStore(root, "")),
 	}
 	requestDeletion := func() *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, "/sessions/delete", strings.NewReader(url.Values{"session": {deleting}}.Encode()))
@@ -309,7 +309,7 @@ func TestABranchDoesNotMoveFromOrToADeletedSession(t *testing.T) {
 			}
 
 			response := httptest.NewRecorder()
-			app.replaceSessionFromAction(response, tagLifecycleRequest("/sessions/clone"), parent, "clone", "")
+			app.replaceSessionFromAction(response, jsonActionRequest("/sessions/clone"), parent, "clone", "")
 			if response.Code == http.StatusOK || app.rpcClients.Registered(child) {
 				t.Fatalf("clone = %d %s; client moved to the clone: %v", response.Code, response.Body.String(), app.rpcClients.Registered(child))
 			}
@@ -328,7 +328,7 @@ func newPendingDeleteFixture(t *testing.T) *idleRetirementFixture {
 	}
 	root := fixture.app.config.SessionsRoot
 	fixture.app.config.AttachmentsRoot = filepath.Join(root, "attachments")
-	fixture.app.gatewayState = sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pins.json"), filepath.Join(root, "tags.json"), NewPiStore(root, ""))
+	fixture.app.gatewayState = sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pins.json"), NewPiStore(root, ""))
 	fixture.app.pendingSessions.Remember(fixture.path, root, "")
 	fixture.old.state = map[string]any{"success": true, "data": map[string]any{"sessionFile": fixture.path}}
 	return fixture

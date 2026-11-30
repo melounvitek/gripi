@@ -21,7 +21,7 @@ import (
 func TestNewCLIProjectsStayOutOfSelectorsUntilTakeoverAcrossRestarts(t *testing.T) {
 	root := t.TempDir()
 	writeNotificationSession(t, root, "Existing project")
-	cfg := config.Config{Home: root, SessionsRoot: root, ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pins.json"), SessionTagsPath: filepath.Join(root, "tags.json"), BrowserAuthDisabled: true}
+	cfg := config.Config{Home: root, SessionsRoot: root, ReadStatePath: filepath.Join(root, "read.json"), PinnedSessionsPath: filepath.Join(root, "pins.json"), BrowserAuthDisabled: true}
 	start := func() *Handler {
 		handler, err := NewPiHandler(cfg, gripi.WebFiles)
 		if err != nil {

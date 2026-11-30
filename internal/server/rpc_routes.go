@@ -451,7 +451,7 @@ func (app *application) remapPendingRPCClient(from, to string, claim func() (fun
 	})
 }
 
-func (app *application) migratePendingSessionState(from, to string, migrateTags bool) (func() error, error) {
+func (app *application) migratePendingSessionState(from, to string, sameSession bool) (func() error, error) {
 	attachmentRollback, err := (sessions.AttachmentStore{Root: app.config.AttachmentsRoot}).Migrate(from, to)
 	if err != nil {
 		return nil, err
@@ -466,26 +466,10 @@ func (app *application) migratePendingSessionState(from, to string, migrateTags 
 		}
 		return nil, err
 	}
-	var tagRollback func() error
-	if migrateTags && app.gatewayState != nil {
-		tagRollback, err = app.gatewayState.MigrateTags(from, to)
-		if err != nil {
-			if pinRollback != nil {
-				err = errors.Join(err, pinRollback())
-			}
-			if attachmentRollback != nil {
-				err = errors.Join(err, attachmentRollback())
-			}
-			return nil, err
-		}
-	}
 	var completionRollback func() error
-	if migrateTags && app.gatewayState != nil {
+	if sameSession && app.gatewayState != nil {
 		completionRollback, err = app.gatewayState.MigrateCompletion(from, to)
 		if err != nil {
-			if tagRollback != nil {
-				err = errors.Join(err, tagRollback())
-			}
 			if pinRollback != nil {
 				err = errors.Join(err, pinRollback())
 			}
@@ -497,10 +481,10 @@ func (app *application) migratePendingSessionState(from, to string, migrateTags 
 	}
 	// A link follows the sub-session, and the sub-sessions follow their parent.
 	var linkRollback func() error
-	if migrateTags && app.gatewayState != nil {
+	if sameSession && app.gatewayState != nil {
 		linkRollback, err = app.gatewayState.MigrateSessionParents(from, to)
 		if err != nil {
-			for _, rollback := range []func() error{completionRollback, tagRollback, pinRollback, attachmentRollback} {
+			for _, rollback := range []func() error{completionRollback, pinRollback, attachmentRollback} {
 				if rollback != nil {
 					err = errors.Join(err, rollback())
 				}
@@ -525,11 +509,7 @@ func (app *application) migratePendingSessionState(from, to string, migrateTags 
 		if pinRollback != nil {
 			pinErr = pinRollback()
 		}
-		var tagErr error
-		if tagRollback != nil {
-			tagErr = tagRollback()
-		}
-		return errors.Join(attachmentErr, pinErr, tagErr, completionErr, linkErr)
+		return errors.Join(attachmentErr, pinErr, completionErr, linkErr)
 	}, nil
 }
 

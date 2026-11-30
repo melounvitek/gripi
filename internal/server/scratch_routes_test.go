@@ -456,13 +456,13 @@ func TestIncognitoScratchSessionRefusesWhatNeedsASavedSession(t *testing.T) {
 	scratch := startIncognito(t, handler)
 	session := url.QueryEscape(scratch.Session)
 
-	for _, target := range []string{"/sessions/fork_messages?session=" + session, "/sessions/tree_entries?session=" + session, "/sessions/tags?session=" + session} {
+	for _, target := range []string{"/sessions/fork_messages?session=" + session, "/sessions/tree_entries?session=" + session} {
 		if response := serveAction(handler, getActionRequest(target)); response.Code != http.StatusConflict {
 			t.Errorf("GET %s = %d %s", target, response.Code, response.Body.String())
 		}
 	}
-	for _, target := range []string{"/sessions/new", "/sessions/rename", "/sessions/delete", "/sessions/tree", "/sessions/tree/label", "/sessions/fork", "/sessions/clone", "/sessions/export", "/sessions/takeover", "/sessions/pin", "/sessions/tags", "/sessions/mark_read", "/workers/move", "/workers/return", "/workers/forward", "/workers/unforward"} {
-		fields := map[string]string{"session": scratch.Session, "name": "Renamed", "entry_id": "x", "pinned": "true", "tags": "work", "worker": "box", "port": "3000"}
+	for _, target := range []string{"/sessions/new", "/sessions/rename", "/sessions/delete", "/sessions/tree", "/sessions/tree/label", "/sessions/fork", "/sessions/clone", "/sessions/export", "/sessions/takeover", "/sessions/pin", "/sessions/mark_read", "/workers/move", "/workers/return", "/workers/forward", "/workers/unforward"} {
+		fields := map[string]string{"session": scratch.Session, "name": "Renamed", "entry_id": "x", "pinned": "true", "worker": "box", "port": "3000"}
 		if response := serveAction(handler, formActionRequest(target, fields, true)); response.Code != http.StatusConflict {
 			t.Errorf("POST %s = %d %s", target, response.Code, response.Body.String())
 		}

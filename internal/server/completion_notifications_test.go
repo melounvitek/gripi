@@ -835,7 +835,7 @@ func notificationTestApplication(t *testing.T, root string, multiUser, authDisab
 		ownershipStore:       access.NewWorkspaceOwnershipStore(cfg.WorkspaceOwnershipPath, NewPiStore(cfg.SessionsRoot, "")),
 		pushSubscriptions:    push.NewSubscriptionStore(cfg.PushSubscriptionsPath),
 		pushNotifier:         notifier,
-		gatewayState:         sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), filepath.Join(t.TempDir(), "tags.json"), NewPiStore(root, "")),
+		gatewayState:         sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(root, "")),
 		notificationPresence: newNotificationPresence(time.Now),
 		sessionStore:         NewPiStore(root, ""),
 		pendingSessions:      agent.NewPendingSessionRegistry(nil),

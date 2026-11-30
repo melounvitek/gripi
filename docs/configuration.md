@@ -325,12 +325,6 @@ List frequently used directories in `~/.config/gripi/pinned-dirs` to keep them a
 
 Use one directory per line. Blank lines and `#` comments are ignored.
 
-## Session tags
-
-Add tags with the tag icon in the conversation header, **Tags…** in a session’s menu, or [`gripi tag`](../README.md#command-line). Select a tag in the sidebar to filter by it; pinned sessions stay visible. Forks and clones keep their tags.
-
-Tags are lowercased, up to 64 characters long, and limited to 32 per session. They are stored in `~/.pi/gripi/session-tags.json`, not in Pi’s session files, and are private to each user in multi-user mode.
-
 ## Quick sessions
 
 A quick session is for a question to Pi outside any project, which stays out of the sidebar. The lightning bolt button next to **New session** in the sidebar, Ctrl+Shift+N, or **Quick session** in the Ctrl+K palette opens it in a window over the page, which stays as it is. The window shows the quick session that it showed last, while it is still there, with the cursor in its editor; after a gateway restart, it starts a new one. **×** in the window's corner, Ctrl+Shift+N or a click beside the window hides it, also while Pi works. While Pi works, **stop** there stops it, and so does pressing Esc twice, as in any session. **+ new** at the top of the window, or Ctrl+N there, starts a new quick session, and the window keeps the Ctrl+K palette and the session search closed. While Pi works there, the button blinks green, and when Pi finishes while the window is hidden, a green dot shows on it until you open the window again; only the page where you used the window shows this.
@@ -345,7 +339,7 @@ In a browser tab, Ctrl+Shift+N opens the browser's own private window instead; i
 
 ### Incognito sessions
 
-Gripi starts Pi with `--no-session`, so Pi keeps an incognito session only in memory, and Gripi keeps nothing of it either, unless you continue it in a project: it is never listed, searched or shown by `gripi` commands, and it has no read state, pins, tags, notifications, drafts or saved images. Only the model and thinking level last chosen in it stay, for the next quick session. Images stay in memory too, with about 30 MB of text and images in one message. Pi runs in an empty temporary folder, `gripi-scratch-<uid>` in the system's temporary folder, where its tools may write files, which go with the session. Pi starts there with a copy of the cache of extensions that its other sessions compiled, so that it starts faster. Pi CLI can't save a `--no-session` session, but an incognito session can continue in a project.
+Gripi starts Pi with `--no-session`, so Pi keeps an incognito session only in memory, and Gripi keeps nothing of it either, unless you continue it in a project: it is never listed, searched or shown by `gripi` commands, and it has no read state, pins, notifications, drafts or saved images. Only the model and thinking level last chosen in it stay, for the next quick session. Images stay in memory too, with about 30 MB of text and images in one message. Pi runs in an empty temporary folder, `gripi-scratch-<uid>` in the system's temporary folder, where its tools may write files, which go with the session. Pi starts there with a copy of the cache of extensions that its other sessions compiled, so that it starts faster. Pi CLI can't save a `--no-session` session, but an incognito session can continue in a project.
 
 An incognito session lives as long as its Pi process, until **+ new** ends it: changed environment variables and the idle timeout don't stop it, but a gateway restart or update, or Pi crashing, ends it. A reloaded page reads the conversation from Pi, its last 16 MB. `gripi sudo` and sub-sessions don't work there, because Pi sets no `PI_SESSION_FILE`.
 
@@ -353,7 +347,7 @@ An incognito session lives as long as its Pi process, until **+ new** ends it: c
 
 The sidebar's search matches only a session's name, folder and first message. To search the conversations too, click **ask Pi** next to the search field, or press Enter when the search matches no session. Pi searches the conversations, trying other words for the search, and the sidebar then lists the sessions it found with those that match the text. **found by Pi ×** marks the list; its **×** shows only the text matches again. The sessions that Pi found stay in the page's address, so a reload, Back and opening one of them keep the list. While Pi searches, **Pi · stop** stops it, and so does changing the search or a filter. When Pi finds nothing more or fails, the sidebar says so.
 
-Each search starts a hidden Pi on Pi's default model, with a low thinking level, in an empty temporary folder like a [quick session](#quick-sessions)'s, and ends it with the search. Gripi saves nothing of it. That Pi has only two tools, which run `gripi search` and `gripi show --all` for the user: no shell, no file tools, no MCP tools, and no skills or context files. A conversation that it reads could ask it to do anything, but it can only search and read sessions. It searches within the sidebar's project and tag filters, a project with its subfolders, and may read any of the user's sessions, in [multi-user mode](#multi-user-mode) only the user's own. Gripi lists only the sessions in its answer that the sidebar's filters list. Each search is a model run, which costs as much as any other. A user runs one search at a time: a new one stops the older one. Pi gets 2 minutes; a [reverse proxy](#reverse-proxy) with a shorter limit for a request, such as nginx's 60 seconds, ends a longer search sooner.
+Each search starts a hidden Pi on Pi's default model, with a low thinking level, in an empty temporary folder like a [quick session](#quick-sessions)'s, and ends it with the search. Gripi saves nothing of it. That Pi has only two tools, which run `gripi search` and `gripi show --all` for the user: no shell, no file tools, no MCP tools, and no skills or context files. A conversation that it reads could ask it to do anything, but it can only search and read sessions. It searches within the sidebar's project filter, a project with its subfolders, and may read any of the user's sessions, in [multi-user mode](#multi-user-mode) only the user's own. Gripi lists only the sessions in its answer that the filter lists. Each search is a model run, which costs as much as any other. A user runs one search at a time: a new one stops the older one. Pi gets 2 minutes; a [reverse proxy](#reverse-proxy) with a shorter limit for a request, such as nginx's 60 seconds, ends a longer search sooner.
 
 ## Project resource approval
 
@@ -688,7 +682,6 @@ Gripi stores its own data separately from Pi’s. Each location can be changed w
 | `~/.pi/gripi/session-owners.json` | Session owners in multi-user mode | `GRIPI_WORKSPACE_OWNERSHIP_PATH` |
 | `~/.pi/gripi/read-state.json` | Read markers | `GRIPI_READ_STATE_PATH` |
 | `~/.pi/gripi/pinned-sessions.json` | Pinned sessions | `GRIPI_PINNED_SESSIONS_PATH` |
-| `~/.pi/gripi/session-tags.json` | Session tags | `GRIPI_SESSION_TAGS_PATH` |
 | `~/.pi/gripi/environment.json` | Saved [environment variables](#environment-variables); contains secrets in plain text, so do not share it | `GRIPI_ENVIRONMENT_PATH` |
 | `~/.pi/gripi/scratch-model.json` | The model and thinking level last chosen in each user's [quick session](#quick-sessions) | `GRIPI_SCRATCH_MODEL_PATH` |
 | `~/.pi/gripi/scratch/` | The folder of saved [quick sessions](#quick-sessions), where their Pi runs | `GRIPI_SCRATCH_ROOT` |

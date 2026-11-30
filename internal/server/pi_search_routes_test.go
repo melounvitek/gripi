@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/melounvitek/gripi/internal/access"
+	gateway "github.com/melounvitek/gripi/internal/server"
 )
 
 // The fake Pi answers a search with its words, one per line, or never answers, never takes it or fails for these.
@@ -126,7 +127,32 @@ func assertNoPiSearchFolders(t *testing.T, temporary string) {
 func TestPiFindsOnlyTheUsersOwnSessions(t *testing.T) {
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
-	handler, _, _, secret := multiUserFakePiGateway(t)
+	// The gateway of multiUserFakePiGateway, where Alice also owns gamma, in another project.
+	cfg, alpha, beta, _ := fakePiConfig(t)
+	root := filepath.Dir(cfg.ReadStatePath)
+	other, gamma := filepath.Join(root, "other"), filepath.Join(cfg.SessionsRoot, "gamma.jsonl")
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeLocalSession(t, gamma, "gamma-0004", other, "2026-01-03T00:00:0")
+	cfg.MultiUserMode = true
+	cfg.WorkspaceSecretPath = filepath.Join(root, "secret")
+	cfg.WorkspaceAccessPath = filepath.Join(root, "workspace-access.json")
+	cfg.WorkspaceOwnershipPath = filepath.Join(root, "owners.json")
+	handler := startGateway(t, cfg)
+	secret, err := access.NewWorkspaceSecretStore(cfg.WorkspaceSecretPath).Secret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := access.NewWorkspaceStore(cfg.WorkspaceAccessPath).ApproveWorkspace(access.WorkspaceID(secret, alice)); err != nil {
+		t.Fatal(err)
+	}
+	owners := access.NewWorkspaceOwnershipStore(cfg.WorkspaceOwnershipPath, gateway.NewPiStore(cfg.SessionsRoot, ""))
+	for path, token := range map[string]string{alpha: alice, beta: bob, gamma: alice} {
+		if _, err := owners.Claim(path, access.WorkspaceID(secret, token)); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// Of the IDs in Pi's answer, only alpha-0001 belongs to Alice; Bob owns beta-0002.
 	cookie := "gripi_workspace=" + access.WorkspaceID(secret, alice)
@@ -135,8 +161,8 @@ func TestPiFindsOnlyTheUsersOwnSessions(t *testing.T) {
 		t.Fatalf("Alice's search = %d %+v", code, payload)
 	}
 	// Nor do sessions that the sidebar's filters leave out.
-	if code, payload := findWithPi(t, handler, map[string]string{"q": "alpha-0001", "tag": "no-such-tag"}, cookie); code != http.StatusOK || len(payload.Sessions) != 0 {
-		t.Fatalf("Alice's search within a tag = %d %+v", code, payload)
+	if code, payload := findWithPi(t, handler, map[string]string{"q": "alpha-0001 gamma-0004", "project": other}, cookie); code != http.StatusOK || !slices.Equal(payload.Sessions, []string{"gamma-0004"}) {
+		t.Fatalf("Alice's search within a project = %d %+v", code, payload)
 	}
 
 	for _, run := range waitForPiSearchRuns(t, allStopped(2)) {

@@ -36,9 +36,6 @@ func (app *application) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /composer/path_suggestions", app.composerPathSuggestions)
 	mux.HandleFunc("POST /markdown", app.renderMarkdown)
 	mux.HandleFunc("POST /sessions/pin", app.pinSession)
-	mux.HandleFunc("GET /tags", app.tags)
-	mux.HandleFunc("GET /sessions/tags", app.sessionTags)
-	mux.HandleFunc("POST /sessions/tags", app.sessionTags)
 	mux.HandleFunc("POST /sessions/mark_read", app.markSessionRead)
 	mux.HandleFunc("GET /events", app.events)
 	mux.HandleFunc("GET /status", app.liveSessionStatus)
@@ -222,7 +219,7 @@ func (app *application) sessionFragment(response http.ResponseWriter, request *h
 		values["title"], values["session"] = view.Selected.DisplayName, view.Selected.Path
 	}
 	// Packed only when the URL has nothing but these parameters: a session and a project are repeated only when they match existing ones.
-	// Anything else stays plain, because the sidebar repeats the search text, tag and session limit.
+	// Anything else stays plain, because the sidebar repeats the search text and session limit.
 	for name := range request.URL.Query() {
 		if name != "session" && name != "session_only" && name != "project" && name != "mark_read" {
 			writeJSON(response, values)
@@ -246,9 +243,6 @@ func sessionViewURL(view *pageView) string {
 		values.Set("project", view.SelectedProject)
 	}
 	setSearch(values, view)
-	if view.SelectedTag != "" {
-		values.Set("tag", view.SelectedTag)
-	}
 	if view.SessionOnly {
 		values.Set("session_only", "1")
 	}
@@ -488,6 +482,33 @@ func (app *application) pinSession(response http.ResponseWriter, request *http.R
 		return
 	}
 	writeJSON(response, map[string]any{"session": path, "pinned": pinned})
+}
+
+func (app *application) lockGatewayStateSession(response http.ResponseWriter, request *http.Request, raw string) (string, func(), bool) {
+	path, ok := app.requireOwnedSession(response, request, raw)
+	if !ok {
+		return "", nil, false
+	}
+	path, unlock, err := app.lockResolvedImagePromptPath(request, path)
+	if err != nil {
+		http.Error(response, "Unable to remap pending session", http.StatusInternalServerError)
+		return "", nil, false
+	}
+	path, ok = app.gatewayStateSessionPath(path)
+	if !ok {
+		unlock()
+		http.NotFound(response, request)
+		return "", nil, false
+	}
+	unlockMutation := app.sessionMutationLocks.Lock(path)
+	release := func() { unlockMutation(); unlock() }
+	path, ok = app.gatewayStateSessionPath(path)
+	if !ok {
+		release()
+		http.NotFound(response, request)
+		return "", nil, false
+	}
+	return path, release, true
 }
 
 func (app *application) gatewayStateSessionPath(path string) (string, bool) {

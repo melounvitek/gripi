@@ -20,7 +20,7 @@
 
 ## Features
 
-- All Pi sessions on the gateway machine in one sidebar, with search, project and tag filters, pinning, and unread markers. When the search finds nothing, [Pi can search the conversations](docs/configuration.md#asking-pi-to-find-sessions).
+- All Pi sessions on the gateway machine in one sidebar, with search, a project filter, pinning, and unread markers. When the search finds nothing, [Pi can search the conversations](docs/configuration.md#asking-pi-to-find-sessions).
 - A Pi-style composer with slash commands, `@` file completion, `!` shell commands, and image attachments.
 - Steer Pi or queue follow-ups while it is running.
 - A [quick session](docs/configuration.md#quick-sessions) for a question to Pi outside any project, which stays out of the sidebar, in a window over the page that lists the earlier ones, or incognito, which Gripi never saves.
@@ -113,7 +113,7 @@ gripi wait 01a107aa --timeout 900 --json  # block until it stops working
 gripi show 01a107aa                       # print the reply
 ```
 
-`gripi wait` also takes several sessions, and with `--any` returns once one of them stops. `gripi show --tail 5` prints what a session did last, and `--full` its whole conversation. Other commands start a session (`new`, which can also name it, send its first message, or start it as a sub-session of another, which gets a report when a turn that it started there is over), stop what one is working on (`stop`), continue one in Pi CLI (`open`), take one back from Pi CLI once nobody uses it there (`takeover`), name one (`rename`), pin or tag sessions (`pin`, `unpin`, `tag`, `untag`, `tags`), show one under another in the sidebar, as a sub-session (`link`), delete one (`delete`), write the images in one to files, such as its screenshots (`images`), and claim one that has no owner (`claim`). `gripi help` describes every command, and all of these but `open` can print JSON. The gateway must be running. In [multi-user mode](docs/configuration.md#multi-user-mode), the commands act for the user named by `GRIPI_USER_TOKEN`.
+`gripi wait` also takes several sessions, and with `--any` returns once one of them stops. `gripi show --tail 5` prints what a session did last, and `--full` its whole conversation. Other commands start a session (`new`, which can also name it, send its first message, or start it as a sub-session of another, which gets a report when a turn that it started there is over), stop what one is working on (`stop`), continue one in Pi CLI (`open`), take one back from Pi CLI once nobody uses it there (`takeover`), name one (`rename`), pin sessions (`pin`, `unpin`), show one under another in the sidebar, as a sub-session (`link`), delete one (`delete`), write the images in one to files, such as its screenshots (`images`), and claim one that has no owner (`claim`). `gripi help` describes every command, and all of these but `open` can print JSON. The gateway must be running. In [multi-user mode](docs/configuration.md#multi-user-mode), the commands act for the user named by `GRIPI_USER_TOKEN`.
 
 An agent in a Gripi session can also [run a command as root](docs/configuration.md#running-commands-as-root) with `gripi sudo -- <command>`, once you enter your password in Gripi, log in over SSH with [your computer’s keys](docs/configuration.md#using-your-computers-ssh-keys) with `gripi pc ssh -- <command>`, such as `git push`, and [run a command on your computer](docs/configuration.md#running-commands-on-your-computer) with `gripi pc run -- <command>`, or as root there with `gripi pc run --root -- <command>`, once you allow it in the desktop app. Pi in Gripi learns about these commands from the [built-in `gripi` skill](docs/configuration.md#built-in-skill).
 
@@ -159,7 +159,7 @@ Stop the gateway and remove any systemd unit or `tailscale serve` configuration 
 - `~/.local/share/gripi`: the gateway.
 - `~/.local/bin/gripi`: the link to its command.
 - `~/.config/gripi`: settings, including the admin password.
-- `~/.pi/gripi`: Gripi’s own data, such as approvals, tags, pins, and uploaded attachments.
+- `~/.pi/gripi`: Gripi’s own data, such as approvals, pins, and uploaded attachments.
 
 Pi’s sessions and settings in `~/.pi/agent` are not affected. [Workers](docs/configuration.md#removing-a-worker) keep their copies and Gripi’s files until you delete them there. If the installer installed Mise and you no longer need it, also delete `~/.local/bin/mise`.
 

@@ -3,10 +3,13 @@ package server_test
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -172,5 +175,37 @@ func TestHandlerDoesNotTreatUnknownPathsAsStaticFiles(t *testing.T) {
 
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", response.Code)
+	}
+}
+
+func TestHandlerRemovesTheFilesOfSessionTags(t *testing.T) {
+	cfg := testConfig(t)
+	state := t.TempDir()
+	cfg.ReadStatePath = filepath.Join(state, "read-state.json")
+	// A parallel development instance has a state folder of its own, and leaves the default one alone.
+	cfg.Home = t.TempDir()
+	other := filepath.Join(cfg.Home, ".pi", "gripi")
+	if err := os.MkdirAll(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{state, other} {
+		for _, name := range []string{"session-tags.json", "tag-colors.json", "pinned-sessions.json"} {
+			if err := os.WriteFile(filepath.Join(folder, name), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	newHandler(t, cfg)
+
+	for _, name := range []string{"session-tags.json", "tag-colors.json"} {
+		if _, err := os.Stat(filepath.Join(state, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s stayed: %v", name, err)
+		}
+	}
+	for _, path := range []string{filepath.Join(state, "pinned-sessions.json"), filepath.Join(other, "session-tags.json"), filepath.Join(other, "tag-colors.json")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("%s is gone: %v", path, err)
+		}
 	}
 }

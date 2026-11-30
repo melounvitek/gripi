@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"html/template"
@@ -243,7 +244,7 @@ func newHandler(cfg config.Config, files fs.FS, adapter agent.Adapter, newBrowse
 		newBrowserToken:      newBrowserToken,
 		instanceID:           instanceID,
 		sessionStore:         store,
-		gatewayState:         sessions.NewGatewayState(cfg.ReadStatePath, cfg.PinnedSessionsPath, cfg.SessionTagsPath, store),
+		gatewayState:         sessions.NewGatewayState(cfg.ReadStatePath, cfg.PinnedSessionsPath, store),
 		markdown:             markdown,
 		heavyRequests:        make(chan struct{}, 2),
 		imageRequests:        make(chan struct{}, 2),
@@ -256,6 +257,14 @@ func newHandler(cfg config.Config, files fs.FS, adapter agent.Adapter, newBrowse
 	}
 	if app.scratch.folders, err = openScratchFolders(os.TempDir()); err != nil {
 		logInternalError("open scratch session folders", err)
+	}
+	// Leftovers of the removed session tags, in Gripi's state folder.
+	if cfg.ReadStatePath != "" {
+		for _, name := range []string{"session-tags.json", "tag-colors.json"} {
+			if err := os.Remove(filepath.Join(filepath.Dir(cfg.ReadStatePath), name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				logInternalError("remove "+name, err)
+			}
+		}
 	}
 	if cfg.HermesDashboardURL != "" {
 		app.voice = hermesdashboard.New(cfg.HermesDashboardURL, cfg.HermesDashboardUsername, cfg.HermesDashboardPassword)

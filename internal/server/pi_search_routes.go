@@ -162,10 +162,8 @@ func (app *application) findSessionsWithPi(response http.ResponseWriter, request
 
 	// Only the sessions that the sidebar can list with its filters count, without marking any of them read.
 	values := url.Values{"no_session": {"1"}}
-	for _, key := range []string{"project", "tag"} {
-		if value := request.FormValue(key); value != "" {
-			values.Set(key, value)
-		}
+	if project := request.FormValue("project"); project != "" {
+		values.Set("project", project)
 	}
 	sidebar := request.Clone(timed)
 	sidebar.URL = &url.URL{Path: "/sidebar", RawQuery: values.Encode()}
@@ -212,9 +210,6 @@ func (app *application) askPiToFindSessions(ctx context.Context, request *http.R
 	// Pi searches within the sidebar's filters, whose sessions alone it would show.
 	if project := request.FormValue("project"); project != "" {
 		variables = append(variables, "GRIPI_FIND_CWD="+project)
-	}
-	if tag := request.FormValue("tag"); tag != "" {
-		variables = append(variables, "GRIPI_FIND_TAG="+tag)
 	}
 	run := &piSearchRun{settled: make(chan struct{})}
 	client, err := app.adapter.StartInCWD(filepath.Join(dir, "work"), "", agent.StartOptions{Scratch: true, FindSessions: true, Env: variables, Diagnostics: app.rpcDiagnostics, Observe: run.observe})

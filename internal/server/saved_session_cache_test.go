@@ -23,7 +23,7 @@ func TestRestartedGatewayListsUnchangedSessionsWithoutReadingThem(t *testing.T) 
 	cfg := config.Config{
 		Address: "127.0.0.1:4567", Environment: "test", Home: root,
 		SessionsRoot: sessionsRoot, AttachmentsRoot: filepath.Join(root, "attachments"),
-		ReadStatePath: filepath.Join(root, "state", "read.json"), PinnedSessionsPath: filepath.Join(root, "state", "pinned.json"), SessionTagsPath: filepath.Join(root, "state", "tags.json"),
+		ReadStatePath: filepath.Join(root, "state", "read.json"), PinnedSessionsPath: filepath.Join(root, "state", "pinned.json"),
 		BrowserAccessPath: filepath.Join(root, "state", "browser.json"), BrowserAuthDisabled: true,
 		PiCommand: []string{"false"},
 	}

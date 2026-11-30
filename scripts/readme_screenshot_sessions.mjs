@@ -11,7 +11,6 @@ export const sessions = [
     slug: "discount-rounding",
     title: "Fix a cent off in discounted cart totals",
     minutesAgo: 12,
-    tags: ["bug"],
     screenshot: "desktop",
     turns: [
       { user: "A few customers say their total is a cent off when a percentage discount applies to several items. Can you find out why and fix it?" },
@@ -43,7 +42,6 @@ export const sessions = [
     slug: "backup",
     title: "Why did the nightly backup stop?",
     minutesAgo: 48,
-    tags: ["urgent"],
     screenshot: "mobile",
     turns: [
       { user: "The nightly restic backup hasn’t run since Tuesday. Can you check what’s going on?" },
@@ -69,7 +67,7 @@ export const sessions = [
   oneReply("storefront", "order-emails", "Add dark mode to order emails", 95, "Our order confirmation emails look broken in dark mode on iOS Mail. Can you fix them?", "I'll check how the email template sets its colours.", "The template hard-codes white backgrounds on table cells. I added a `prefers-color-scheme: dark` block and dark-safe logo variant, and checked both modes in the preview.", { unread: true }),
   oneReply("dotfiles", "starship", "Move the zsh prompt to Starship", 170, "Replace my hand-written zsh prompt with Starship, but keep the git branch and exit code.", "I'll read the current prompt function so nothing it shows gets lost.", "Starship now draws the prompt. The git branch, dirty marker and last exit code stay, and the prompt renders in 9 ms instead of 70 ms."),
   oneReply("homelab", "grafana-password", "Rotate the Grafana admin password", 320, "Rotate the Grafana admin password and store the new one in pass.", "I'll change it through the Grafana CLI so no dashboards are touched.", "The admin password is rotated and stored as `homelab/grafana-admin` in pass. The old one no longer logs in."),
-  oneReply("storefront", "pr-482", "Review PR #482: inventory sync retries", 60 * 20, "Review PR #482. Focus on how retries behave when the warehouse API is down for a long time.", "I'll read the retry loop and its tests before commenting.", "The retries back off correctly, but nothing caps the total wait, so a long outage queues jobs forever. I suggested a dead-letter queue after 24 hours.", { tags: ["review"], unread: true }),
+  oneReply("storefront", "pr-482", "Review PR #482: inventory sync retries", 60 * 20, "Review PR #482. Focus on how retries behave when the warehouse API is down for a long time.", "I'll read the retry loop and its tests before commenting.", "The retries back off correctly, but nothing caps the total wait, so a long outage queues jobs forever. I suggested a dead-letter queue after 24 hours.", { unread: true }),
   oneReply("storefront", "gift-cards", "Expire unused gift cards after 3 years", 60 * 22, "Write a migration that expires gift cards unused for 3 years.", "I'll check how gift card balances are stored first.", "Added a migration and a nightly job. Cards unused for 3 years get an `expired_at` date and keep their balance for support to restore."),
   oneReply("homelab", "tailscale-nas", "Set up Tailscale on the NAS", 60 * 23, "Put the NAS on my tailnet so backups work from anywhere.", "I'll check which Tailscale package the NAS supports.", "The NAS is on the tailnet as `nas`, with key expiry turned off. SSH and the backup share now work from outside the house."),
   oneReply("field-notes", "pi-on-a-server", "Draft: running Pi on a home server", 60 * 46, "Draft a short blog post about running Pi on my home server.", "I'll outline the setup before writing prose.", "Drafted the post in `posts/pi-on-a-server.md`: why a home server, the Tailscale setup, and what I’d do differently."),

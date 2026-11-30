@@ -18,7 +18,7 @@ type WorkerPlacement interface {
 // reaches the user's computer as on main.
 var workerRoutes = []string{
 	"GET /sessions", "GET /conversation", "POST /prompt", "POST /abort", "POST /sessions/rename",
-	"POST /sessions/pin", "POST /sessions/tags", "POST /sessions/delete", "GET /tags", "POST /sudo",
+	"POST /sessions/pin", "POST /sessions/delete", "POST /sudo",
 	"POST /pc/ssh-agent", "POST /pc/run",
 }
 
