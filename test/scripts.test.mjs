@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, cp, mkdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync } from "node:fs";
@@ -370,7 +370,7 @@ test("launcher completes a matching interrupted update cutover", async () => {
   assert.equal(await readFile(fixture.calls, "utf8"), "new\n");
 });
 
-test("Linux desktop installer keeps the app out of the gateway installation directory", async () => {
+async function linuxDesktopInstallerFixture() {
   const root = temporaryDirectory();
   const home = path.join(root, "home");
   const project = path.join(root, "project");
@@ -385,14 +385,19 @@ test("Linux desktop installer keeps the app out of the gateway installation dire
   await mkdir(path.join(project, "electron", "assets", "icons"), { recursive: true });
   await writeFile(path.join(project, "electron", "assets", "icons", "1024x1024.png"), "");
   await executable(path.join(fakeBin, "uname"), "#!/bin/sh\necho Linux\n");
-  await executable(path.join(fakeBin, "mise"), "#!/bin/sh\n[ \"$*\" = 'run desktop-dist-linux' ] || exit 2\nmkdir -p dist\ntouch dist/Gripi-1.0.0-linux-x64.AppImage\n");
+  await executable(path.join(fakeBin, "mise"), "#!/bin/sh\n[ \"$*\" = 'run desktop-dist-linux' ] || exit 2\nmkdir -p dist\necho new > dist/Gripi-1.0.0-linux-x64.AppImage\n");
   const env = { ...process.env, HOME: home, PATH: `${fakeBin}:${process.env.PATH}`, GRIPI_FUSE_LIBRARY_ROOTS: fuseRoots };
   delete env.XDG_DATA_HOME;
+  const appImage = path.join(home, ".local", "share", "gripi-desktop", "Gripi.AppImage");
+  return { home, installer, env, appImage };
+}
+
+test("Linux desktop installer keeps the app out of the gateway installation directory", async () => {
+  const { home, installer, env, appImage } = await linuxDesktopInstallerFixture();
 
   const result = run(installer, [], { env });
 
   assert.equal(result.status, 0, result.stderr);
-  const appImage = path.join(home, ".local", "share", "gripi-desktop", "Gripi.AppImage");
   assert.equal((await stat(appImage)).isFile(), true);
   assert.match(await readFile(path.join(home, ".local", "share", "applications", "gripi.desktop"), "utf8"), new RegExp(`Exec="${appImage}"`));
   await assert.rejects(stat(path.join(home, ".local", "share", "gripi")));
@@ -412,6 +417,25 @@ test("Linux desktop installer keeps the app out of the gateway installation dire
   await writeFile(path.join(oldLocation, "icon.png"), "");
   assert.equal(run(installer, [], { env }).status, 0);
   await assert.rejects(stat(oldLocation));
+});
+
+test("Linux desktop installer replaces the app while it runs", async () => {
+  const { installer, env, appImage } = await linuxDesktopInstallerFixture();
+  // Linux refuses to write over a running program, so a copy of sh, waiting for input, stands in for the running app.
+  await mkdir(path.dirname(appImage), { recursive: true });
+  await copyFile("/bin/sh", appImage);
+  const app = spawn(appImage, ["-c", "read line"]);
+  try {
+    await once(app, "spawn");
+
+    const result = run(installer, [], { env });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(await readFile(appImage, "utf8"), "new\n");
+    assert.notEqual((await stat(appImage)).mode & 0o100, 0);
+  } finally {
+    app.kill();
+  }
 });
 
 test("desktop installer requires an available FUSE 2 library only on Linux", async () => {
