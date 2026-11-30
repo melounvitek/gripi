@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 
 	"github.com/melounvitek/gripi/internal/agent"
 )
@@ -19,7 +21,9 @@ func (state *GatewayState) ProjectCWDs(existing []*agent.Session) (map[string]bo
 	if errors.Is(err, os.ErrNotExist) {
 		projects = make(map[string]bool)
 		for _, session := range existing {
-			projects[session.CWD] = true
+			if !projects[session.CWD] && !linkedWorktree(session.CWD) {
+				projects[session.CWD] = true
+			}
 		}
 		if err := writeJSON(state.projectsPath, projects); err != nil {
 			return nil, fmt.Errorf("initialize projects: %w", err)
@@ -31,6 +35,9 @@ func (state *GatewayState) ProjectCWDs(existing []*agent.Session) (map[string]bo
 }
 
 func (state *GatewayState) RememberProject(cwd string) (func() error, error) {
+	if linkedWorktree(cwd) {
+		return nil, nil
+	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
 
@@ -69,4 +76,16 @@ func (state *GatewayState) RememberProject(cwd string) (func() error, error) {
 		state.projectChanges[cwd]++
 		return nil
 	}, nil
+}
+
+// linkedWorktree reports whether dir is in a Git worktree other than its
+// repository's main checkout. Such folders usually go once their branch is
+// done, so they stay out of the project list.
+func linkedWorktree(dir string) bool {
+	output, err := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").Output()
+	if err != nil {
+		return false
+	}
+	gitDir, commonDir, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
+	return gitDir != commonDir
 }

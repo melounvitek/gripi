@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -111,5 +112,40 @@ func TestCreatingSessionInGripiAddsItsProject(t *testing.T) {
 	projects, err := app.gatewayState.ProjectCWDs(nil)
 	if err != nil || !projects[cwd] {
 		t.Fatalf("gateway project not persisted: %v, %v", projects, err)
+	}
+}
+
+func TestCreatingSessionInGitWorktreeLeavesItOutOfProjects(t *testing.T) {
+	app, _, _ := externalSessionTestApplication(t)
+	repository := filepath.Join(app.config.Home, "repository")
+	worktree := filepath.Join(app.config.Home, "worktree")
+	for _, args := range [][]string{
+		{"init", "-q", repository},
+		{"-C", repository, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "Start"},
+		{"-C", repository, "worktree", "add", "-q", worktree},
+	} {
+		if output, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+	}
+	path := filepath.Join(app.config.SessionsRoot, "worktree-session.jsonl")
+	app.newRPCClient = func(string, string, string, string) (agent.Client, error) {
+		writeSessionRecords(t, path, []map[string]any{{"type": "session", "version": 3, "id": "worktree", "timestamp": "2026-01-01T00:00:00Z", "cwd": worktree}})
+		return &remapClient{state: map[string]any{"data": map[string]any{"sessionFile": path}}}, nil
+	}
+	request := httptest.NewRequest(http.MethodPost, "http://app.test/sessions/new_at_cwd", strings.NewReader(url.Values{"cwd": {worktree}}.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	app.newSessionAtCWD(response, request)
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("create session = %d: %s", response.Code, response.Body.String())
+	}
+	view, err := app.preparePage(httptest.NewRequest(http.MethodGet, "http://app.test/sidebar?no_session=1", nil), false)
+	if err != nil || slices.Contains(view.KnownCWDs, worktree) || slices.Contains(view.NewSessionCWDs, worktree) {
+		t.Fatalf("worktree offered as a project: known=%v, new session=%v, %v", view.KnownCWDs, view.NewSessionCWDs, err)
+	}
+	projects, err := app.gatewayState.ProjectCWDs(nil)
+	if err != nil || projects[worktree] {
+		t.Fatalf("worktree persisted as a project: %v, %v", projects, err)
 	}
 }
