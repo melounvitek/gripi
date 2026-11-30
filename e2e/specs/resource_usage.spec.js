@@ -22,3 +22,21 @@ test("shows systemctl cgroup memory with inactive file cache context", async ({ 
   await expect(usage.locator("[data-resource-usage-breakdown]")).toHaveText("Gateway 1.25 GB · Pi 358 MB (2) · inactive file cache 512 MB");
   await expect(usage).toHaveAttribute("title", /Raw cgroup memory matching systemctl/);
 });
+
+test("centres the sidebar tools when resource monitoring is off", async ({ page }) => {
+  await page.goto("/");
+  const footer = page.locator(".sidebar-footer");
+  const tools = footer.locator(".sidebar-tools");
+  const offsets = async () => {
+    const [footerBox, toolsBox] = await Promise.all([footer.boundingBox(), tools.boundingBox()]);
+    return { left: toolsBox.x - footerBox.x, right: footerBox.x + footerBox.width - toolsBox.x - toolsBox.width };
+  };
+
+  expect((await offsets()).right).toBeCloseTo(0, 0);
+
+  // The gateway leaves the usage element out of the sidebar when GRIPI_RESOURCE_MONITORING is off.
+  await footer.locator("[data-resource-usage]").evaluate((element) => element.remove());
+  const { left, right } = await offsets();
+  expect(left).toBeGreaterThan(0);
+  expect(left).toBeCloseTo(right, 0);
+});
