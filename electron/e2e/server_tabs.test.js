@@ -134,11 +134,12 @@ test("right-clicking a tab offers to rename, reload, copy, open in a browser or 
   await window.locator("input[name=name]").fill("work");
   await window.evaluate(() => {
     const webview = document.querySelector('webview[src$="/jb-devbox"]');
-    window.devboxReloaded = new Promise((resolve) => webview.addEventListener("did-finish-load", resolve, { once: true }));
+    window.devboxReloaded = false;
+    webview.addEventListener("did-finish-load", () => (window.devboxReloaded = true), { once: true });
   });
   await choose("jb-devbox", "Reload");
   // After the app's own handling of the load, whose listener came first.
-  await window.evaluate(() => window.devboxReloaded);
+  await expect.poll(() => window.evaluate(() => window.devboxReloaded)).toBe(true);
   await expect(window.locator("input[name=name]")).toHaveValue("work");
   await window.getByRole("button", { name: "Cancel" }).click();
 
