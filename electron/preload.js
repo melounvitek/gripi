@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("gripiDesktop", {
   activateGateway: (id) => ipcRenderer.invoke("gateway-config:activate", id),
   addGateway: (gateway) => ipcRenderer.invoke("gateway-config:add-gateway", gateway),
   getGatewayConfig: () => ipcRenderer.invoke("gateway-config:get"),
+  moveGateway: (id, index) => ipcRenderer.invoke("gateway-config:move-gateway", id, index),
   onAddGatewayRequested: (callback) => {
     ipcRenderer.on("gateway:add-requested", callback);
   },

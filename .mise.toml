@@ -62,6 +62,10 @@ run = "npm run desktop"
 description = "Run Electron desktop shell checks"
 run = "npm run desktop:check"
 
+[tasks.desktop-e2e]
+description = "Run the Electron desktop app against test servers"
+run = "npm run desktop:e2e"
+
 [tasks.desktop-dist-linux]
 description = "Build Linux Electron desktop shell packages"
 run = "npm run dist:linux"

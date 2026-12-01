@@ -4,6 +4,7 @@ const { pathToFileURL } = require("node:url");
 const {
   addGateway,
   allowsPcAccess,
+  moveGateway,
   readOrCreateGatewayConfig,
   removeGateway,
   saveGateway,
@@ -137,6 +138,11 @@ function registerGatewayConfigIpc() {
   ipcMain.handle("gateway-config:save-gateway", (_event, gateway) => {
     const pcAccessOrigin = config.gateways.find((existingGateway) => existingGateway.id === gateway?.id)?.pcAccessOrigin;
     applyConfig(writeGatewayConfig(gatewayConfigPath(), saveGateway(config, { ...gateway, pcAccessOrigin })));
+    return config;
+  });
+
+  ipcMain.handle("gateway-config:move-gateway", (_event, id, index) => {
+    applyConfig(writeGatewayConfig(gatewayConfigPath(), moveGateway(config, id, index)));
     return config;
   });
 

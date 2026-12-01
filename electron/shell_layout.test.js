@@ -247,7 +247,7 @@ test("popup find stays local while popup session search activates the shell gate
   const context = vm.createContext({
     console,
     CustomEvent: class CustomEvent {},
-    document: { getElementById: () => ({}) },
+    document: { getElementById: () => ({ addEventListener() {} }) },
     order,
     window: {
       addEventListener() {},

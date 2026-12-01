@@ -49,6 +49,15 @@ function removeGateway(config, gatewayId) {
   return { gateways, activeGatewayId: activeGateway.id };
 }
 
+function moveGateway(config, gatewayId, index) {
+  const gateway = config.gateways.find((existingGateway) => existingGateway.id === gatewayId);
+  if (!gateway) return config;
+
+  const gateways = config.gateways.filter((existingGateway) => existingGateway !== gateway);
+  gateways.splice(index, 0, gateway);
+  return { ...config, gateways };
+}
+
 function normalizeConfig(config, idGenerator) {
   if (config && typeof config === "object") {
     if (Array.isArray(config.gateways)) {
@@ -122,6 +131,7 @@ module.exports = {
   DEFAULT_GATEWAY_URL,
   addGateway,
   allowsPcAccess,
+  moveGateway,
   normalizeGatewayUrl,
   readGatewayConfig,
   readOrCreateGatewayConfig,

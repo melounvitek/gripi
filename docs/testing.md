@@ -22,6 +22,8 @@ mise run fake-pi-check
 - `pi-extension-check` runs Gripi's tree and worker extensions in the installed Pi; the worker tests use a scripted model and a fake helper. Because `mise run test` includes it, Pi CLI must be on `PATH` for tests and CI.
 - `desktop-check` and `e2e` need npm dependencies.
 
+`mise run desktop-e2e` starts the real desktop app with a settings folder of its own and drives its server tabs, whose servers are pages of the test. On Linux without a display, run it as `xvfb-run -a mise run desktop-e2e`.
+
 For race detection, static analysis, and vulnerability checks, also run:
 
 ```sh
