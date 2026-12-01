@@ -62,12 +62,18 @@ window.gripiDesktop.onGatewayPositionRequested(async (position) => {
   await activateGatewayFromShortcut(config?.gateways[position - 1]);
 });
 
-window.gripiDesktop.onRemoveGatewayRequested(async () => {
-  await removeActiveGateway();
+window.gripiDesktop.onReloadGatewayRequested((id) => {
+  offlineGateways.delete(id);
+  reloadGateway(id);
+  render();
 });
 
-window.gripiDesktop.onRenameGatewayRequested(async () => {
-  await renameActiveGateway();
+window.gripiDesktop.onRemoveGatewayRequested(async (id) => {
+  await removeGateway(id);
+});
+
+window.gripiDesktop.onRenameGatewayRequested((id) => {
+  renameGateway(id);
 });
 
 window.gripiDesktop.onSearchSessionsRequested(async (gatewayId) => {
@@ -142,6 +148,7 @@ function renderTabs() {
     button.title = index < 9 ? `${gateway.name} · ctrl+shift+${index + 1}` : gateway.name;
     button.draggable = true;
     button.dataset.gatewayId = gateway.id;
+    button.addEventListener("contextmenu", () => window.gripiDesktop.showGatewayMenu(gateway.id));
     button.addEventListener("click", async () => {
       setupDraft = null;
       renameDraft = null;
@@ -284,10 +291,10 @@ function removePanels() {
   for (const panel of content.querySelectorAll(".panel")) panel.remove();
 }
 
-async function removeActiveGateway() {
-  if (!config || setupDraft || isRemovingGateway) return;
+async function removeGateway(gatewayId) {
+  const gateway = config?.gateways.find((existingGateway) => existingGateway.id === gatewayId);
+  if (!gateway || setupDraft || isRemovingGateway) return;
 
-  const gateway = activeGateway();
   if (config.gateways.length <= 1) {
     window.alert("Cannot remove the only server.");
     return;
@@ -311,10 +318,11 @@ async function removeActiveGateway() {
   }
 }
 
-async function renameActiveGateway() {
-  if (!config || setupDraft) return;
+function renameGateway(gatewayId) {
+  const gateway = config?.gateways.find((existingGateway) => existingGateway.id === gatewayId);
+  if (!gateway || setupDraft) return;
 
-  renameDraft = activeGateway();
+  renameDraft = gateway;
   render();
 }
 

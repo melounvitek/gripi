@@ -9,9 +9,11 @@ const { _electron: electron, expect } = require("@playwright/test");
 const root = path.join(__dirname, "..", "..");
 let server;
 let serverUrl;
+const loads = new Map();
 
 test.before(async () => {
   server = http.createServer((request, response) => {
+    loads.set(request.url, (loads.get(request.url) || 0) + 1);
     response.setHeader("Content-Type", "text/html");
     // The page keeps the keys that reach it, other than modifiers.
     response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p><script>
@@ -97,4 +99,53 @@ test("ctrl+shift and a number opens that server, and ctrl+shift+tab the one befo
   await tab("jb-mac").focus();
   await press("Tab", ["control", "shift"]);
   await expect(tab("office")).toHaveClass(/active/);
+});
+
+test("right-clicking a tab offers to rename, reload, copy, open in a browser or remove its server", async (t) => {
+  const { app, window, tab, savedNames } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
+  // A native menu has no page to click in, so the test takes the menu that pops up and clicks its items itself.
+  await app.evaluate(({ Menu, shell }) => {
+    Menu.prototype.popup = function () {
+      globalThis.tabMenu = this;
+    };
+    shell.openExternal = async (url) => {
+      globalThis.openedUrl = url;
+    };
+  });
+  await window.evaluate(() => {
+    window.confirm = () => true;
+  });
+  const choose = async (name, label) => {
+    await app.evaluate(() => delete globalThis.tabMenu);
+    await tab(name).click({ button: "right" });
+    await expect.poll(() => app.evaluate(() => globalThis.tabMenu?.items.map((item) => item.label))).toEqual(["Rename…", "Reload", "Copy URL", "Open in Browser", "", "Remove…"]);
+    await app.evaluate((_electron, label) => globalThis.tabMenu.items.find((item) => item.label === label).click(), label);
+  };
+
+  await choose("jb-mac", "Copy URL");
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), `${serverUrl}/jb-mac`);
+  await choose("jb-devbox", "Open in Browser");
+  assert.equal(await app.evaluate(() => globalThis.openedUrl), `${serverUrl}/jb-devbox`);
+  await expect(tab("office")).toHaveClass(/active/);
+
+  const devboxLoads = loads.get("/jb-devbox");
+  await choose("jb-devbox", "Reload");
+  await expect.poll(() => loads.get("/jb-devbox")).toBe(devboxLoads + 1);
+
+  await choose("jb-mac", "Rename…");
+  await expect(window.locator("input[name=name]")).toHaveValue("jb-mac");
+  await window.locator("input[name=name]").fill("mac");
+  await window.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(window.locator(".tab")).toHaveText(["office", "mac", "jb-devbox"]);
+
+  await choose("office", "Remove…");
+  await expect(window.locator(".tab")).toHaveText(["mac", "jb-devbox"]);
+  assert.deepEqual(savedNames(), ["mac", "jb-devbox"]);
+
+  // The File menu's items still act on the open server, which the rename opened.
+  await app.evaluate(({ Menu }) => {
+    const file = Menu.getApplicationMenu().items.find((item) => item.label === "File");
+    file.submenu.items.find((item) => item.label === "Rename Current Server…").click();
+  });
+  await expect(window.locator("input[name=name]")).toHaveValue("mac");
 });

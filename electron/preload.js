@@ -32,15 +32,19 @@ contextBridge.exposeInMainWorld("gripiDesktop", {
   onNextGatewayRequested: (callback) => {
     ipcRenderer.on("gateway:activate-next-requested", (_event, step) => callback(step));
   },
+  onReloadGatewayRequested: (callback) => {
+    ipcRenderer.on("gateway:reload-requested", (_event, id) => callback(id));
+  },
   onRemoveGatewayRequested: (callback) => {
-    ipcRenderer.on("gateway:remove-requested", callback);
+    ipcRenderer.on("gateway:remove-requested", (_event, id) => callback(id));
   },
   onRenameGatewayRequested: (callback) => {
-    ipcRenderer.on("gateway:rename-requested", callback);
+    ipcRenderer.on("gateway:rename-requested", (_event, id) => callback(id));
   },
   onSearchSessionsRequested: (callback) => {
     ipcRenderer.on("gateway:search-sessions-requested", (_event, gatewayId) => callback(gatewayId));
   },
   removeGateway: (id) => ipcRenderer.invoke("gateway-config:remove-gateway", id),
-  saveGateway: (gateway) => ipcRenderer.invoke("gateway-config:save-gateway", gateway)
+  saveGateway: (gateway) => ipcRenderer.invoke("gateway-config:save-gateway", gateway),
+  showGatewayMenu: (id) => ipcRenderer.send("gateway-tab:show-menu", id)
 });

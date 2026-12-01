@@ -142,6 +142,21 @@ function registerGatewayConfigIpc() {
     return config;
   });
 
+  ipcMain.on("gateway-tab:show-menu", (_event, id) => {
+    const gateway = config.gateways.find((existingGateway) => existingGateway.id === id);
+    if (!gateway || !mainWindow) return;
+
+    const send = (channel) => mainWindow.webContents.send(channel, gateway.id);
+    Menu.buildFromTemplate([
+      { label: "Rename…", click: () => send("gateway:rename-requested") },
+      { label: "Reload", click: () => send("gateway:reload-requested") },
+      { label: "Copy URL", click: () => clipboard.writeText(gateway.url) },
+      { label: "Open in Browser", click: () => openExternalUrl(gateway.url) },
+      { type: "separator" },
+      { label: "Remove…", click: () => send("gateway:remove-requested") }
+    ]).popup({ window: mainWindow });
+  });
+
   ipcMain.handle("gateway-config:move-gateway", (_event, id, index) => {
     applyConfig(writeGatewayConfig(gatewayConfigPath(), moveGateway(config, id, index)));
     return config;
@@ -194,13 +209,13 @@ function installAppMenu() {
         {
           label: "Rename Current Server…",
           click: () => {
-            if (mainWindow) mainWindow.webContents.send("gateway:rename-requested");
+            if (mainWindow) mainWindow.webContents.send("gateway:rename-requested", config.activeGatewayId);
           }
         },
         {
           label: "Remove Current Server…",
           click: () => {
-            if (mainWindow) mainWindow.webContents.send("gateway:remove-requested");
+            if (mainWindow) mainWindow.webContents.send("gateway:remove-requested", config.activeGatewayId);
           }
         },
         {

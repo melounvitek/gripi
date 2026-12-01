@@ -266,6 +266,7 @@ test("popup find stays local while popup session search activates the shell gate
         onNewSessionRequested() {},
         onScratchSessionRequested() {},
         onNextGatewayRequested() {},
+        onReloadGatewayRequested() {},
         onRemoveGatewayRequested() {},
         onRenameGatewayRequested() {},
         onSearchSessionsRequested(callback) { callbacks.search = callback; }
@@ -440,6 +441,7 @@ test("desktop shell gives the server view keyboard focus once it loads", async (
         onNewSessionRequested() {},
         onScratchSessionRequested() {},
         onNextGatewayRequested() {},
+        onReloadGatewayRequested() {},
         onRemoveGatewayRequested() {},
         onRenameGatewayRequested() {},
         onSearchSessionsRequested() {}
