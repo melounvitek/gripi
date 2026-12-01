@@ -9,11 +9,9 @@ const { _electron: electron, expect } = require("@playwright/test");
 const root = path.join(__dirname, "..", "..");
 let server;
 let serverUrl;
-const loads = new Map();
 
 test.before(async () => {
   server = http.createServer((request, response) => {
-    loads.set(request.url, (loads.get(request.url) || 0) + 1);
     response.setHeader("Content-Type", "text/html");
     // The page keeps the keys that reach it, other than modifiers.
     response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p><script>
@@ -134,10 +132,13 @@ test("right-clicking a tab offers to rename, reload, copy, open in a browser or 
   // A server reloads behind an open form, which keeps what was typed.
   await fileMenu("Add Server…");
   await window.locator("input[name=name]").fill("work");
-  const devboxLoads = loads.get("/jb-devbox");
+  await window.evaluate(() => {
+    const webview = document.querySelector('webview[src$="/jb-devbox"]');
+    window.devboxReloaded = new Promise((resolve) => webview.addEventListener("did-finish-load", resolve, { once: true }));
+  });
   await choose("jb-devbox", "Reload");
-  await expect.poll(() => loads.get("/jb-devbox")).toBe(devboxLoads + 1);
-  await window.waitForTimeout(500);
+  // After the app's own handling of the load, whose listener came first.
+  await window.evaluate(() => window.devboxReloaded);
   await expect(window.locator("input[name=name]")).toHaveValue("work");
   await window.getByRole("button", { name: "Cancel" }).click();
 

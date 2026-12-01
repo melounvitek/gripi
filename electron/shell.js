@@ -65,7 +65,7 @@ window.gripiDesktop.onGatewayPositionRequested(async (position) => {
 window.gripiDesktop.onReloadGatewayRequested((id) => {
   offlineGateways.delete(id);
   reloadGateway(id);
-  renderUnlessFormOpen();
+  renderIfShown(id);
 });
 
 window.gripiDesktop.onRemoveGatewayRequested(async (id) => {
@@ -252,18 +252,18 @@ function ensureWebviews() {
     setGatewayUrl(webview, gateway.url);
     webview.addEventListener("did-attach", () => {
       loadingGateways.delete(gateway.id);
-      renderUnlessFormOpen();
+      renderIfShown(gateway.id);
     });
     webview.addEventListener("did-finish-load", () => {
       loadingGateways.delete(gateway.id);
       refreshGatewayUnreadCount(gateway.id);
-      renderUnlessFormOpen();
+      renderIfShown(gateway.id);
     });
     webview.addEventListener("did-fail-load", (event) => {
       if (event.isMainFrame === false || event.errorCode === -3) return;
       loadingGateways.delete(gateway.id);
       offlineGateways.set(gateway.id, event.errorDescription || `Could not load ${gateway.url}`);
-      renderUnlessFormOpen();
+      renderIfShown(gateway.id);
     });
     webviews.set(gateway.id, webview);
     content.append(webview);
@@ -273,15 +273,15 @@ function ensureWebviews() {
       if (!loadingGateways.has(gateway.id)) return;
       loadingGateways.delete(gateway.id);
       offlineGateways.set(gateway.id, "The embedded server view did not attach. Try rebuilding the app or opening the server in a browser.");
-      renderUnlessFormOpen();
+      renderIfShown(gateway.id);
     }, 5000);
   }
 }
 
-// A server that loads behind an Add or Rename form shows once the form closes, which draws everything again,
-// so drawing it now would only empty the form.
-function renderUnlessFormOpen() {
-  if (!setupDraft && !renameDraft) render();
+// Draws a server's loading only while it is on show. Opening a server or closing an Add or Rename form draws
+// everything anyway, and drawing now would empty the form that is open, with what was typed in it.
+function renderIfShown(gatewayId) {
+  if (gatewayId === activeGateway().id && !setupDraft && !renameDraft) render();
 }
 
 function hideAllWebviews() {
