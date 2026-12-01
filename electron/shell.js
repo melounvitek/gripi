@@ -65,7 +65,7 @@ window.gripiDesktop.onGatewayPositionRequested(async (position) => {
 window.gripiDesktop.onReloadGatewayRequested((id) => {
   offlineGateways.delete(id);
   reloadGateway(id);
-  render();
+  renderUnlessFormOpen();
 });
 
 window.gripiDesktop.onRemoveGatewayRequested(async (id) => {
@@ -252,18 +252,18 @@ function ensureWebviews() {
     setGatewayUrl(webview, gateway.url);
     webview.addEventListener("did-attach", () => {
       loadingGateways.delete(gateway.id);
-      render();
+      renderUnlessFormOpen();
     });
     webview.addEventListener("did-finish-load", () => {
       loadingGateways.delete(gateway.id);
       refreshGatewayUnreadCount(gateway.id);
-      render();
+      renderUnlessFormOpen();
     });
     webview.addEventListener("did-fail-load", (event) => {
       if (event.isMainFrame === false || event.errorCode === -3) return;
       loadingGateways.delete(gateway.id);
       offlineGateways.set(gateway.id, event.errorDescription || `Could not load ${gateway.url}`);
-      render();
+      renderUnlessFormOpen();
     });
     webviews.set(gateway.id, webview);
     content.append(webview);
@@ -273,9 +273,15 @@ function ensureWebviews() {
       if (!loadingGateways.has(gateway.id)) return;
       loadingGateways.delete(gateway.id);
       offlineGateways.set(gateway.id, "The embedded server view did not attach. Try rebuilding the app or opening the server in a browser.");
-      render();
+      renderUnlessFormOpen();
     }, 5000);
   }
+}
+
+// A server that loads behind an Add or Rename form shows once the form closes, which draws everything again,
+// so drawing it now would only empty the form.
+function renderUnlessFormOpen() {
+  if (!setupDraft && !renameDraft) render();
 }
 
 function hideAllWebviews() {
@@ -349,7 +355,8 @@ async function activateNextGateway(step) {
 }
 
 async function activateGatewayFromShortcut(gateway) {
-  if (!gateway || setupDraft) return;
+  // The open server's own shortcut would only draw it again, which empties its offline form.
+  if (!gateway || setupDraft || (gateway.id === config.activeGatewayId && !renameDraft)) return;
 
   renameDraft = null;
   config = await window.gripiDesktop.activateGateway(gateway.id);

@@ -222,15 +222,16 @@ function installAppMenu() {
         {
           label: "Next Server",
           accelerator: "Ctrl+Tab",
-          click: () => {
-            if (mainWindow) mainWindow.webContents.send("gateway:activate-next-requested", 1);
+          // A popup has no tabs, and outlives the main window.
+          click: (_menuItem, browserWindow) => {
+            if (browserWindow === mainWindow) mainWindow.webContents.send("gateway:activate-next-requested", 1);
           }
         },
         {
           label: "Previous Server",
           accelerator: "Ctrl+Shift+Tab",
-          click: () => {
-            if (mainWindow) mainWindow.webContents.send("gateway:activate-next-requested", -1);
+          click: (_menuItem, browserWindow) => {
+            if (browserWindow === mainWindow) mainWindow.webContents.send("gateway:activate-next-requested", -1);
           }
         },
         ...(PC_ACCESS_SUPPORTED ? [

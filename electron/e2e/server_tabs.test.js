@@ -131,9 +131,15 @@ test("right-clicking a tab offers to rename, reload, copy, open in a browser or 
   assert.equal(await app.evaluate(() => globalThis.openedUrl), `${serverUrl}/jb-devbox`);
   await expect(tab("office")).toHaveClass(/active/);
 
+  // A server reloads behind an open form, which keeps what was typed.
+  await fileMenu("Add Server…");
+  await window.locator("input[name=name]").fill("work");
   const devboxLoads = loads.get("/jb-devbox");
   await choose("jb-devbox", "Reload");
   await expect.poll(() => loads.get("/jb-devbox")).toBe(devboxLoads + 1);
+  await window.waitForTimeout(500);
+  await expect(window.locator("input[name=name]")).toHaveValue("work");
+  await window.getByRole("button", { name: "Cancel" }).click();
 
   await choose("jb-mac", "Rename…");
   await expect(window.locator("input[name=name]")).toHaveValue("jb-mac");
