@@ -89,11 +89,6 @@ window.gripiDesktop.onSearchSessionsRequested(async (gatewayId) => {
   dispatchActiveGatewayEvent("gripi:session-search-requested");
 });
 
-tabs.addEventListener("dragstart", (event) => {
-  draggedGatewayId = event.target.dataset.gatewayId || null;
-  event.dataTransfer.effectAllowed = "move";
-});
-
 tabs.addEventListener("dragover", (event) => {
   const drop = tabDrop(event);
   markTabDrop(drop);
@@ -104,18 +99,11 @@ tabs.addEventListener("dragleave", () => markTabDrop(null));
 
 tabs.addEventListener("drop", async (event) => {
   const drop = tabDrop(event);
-  // The tabs are drawn again, so the dragged one is gone before its dragend.
-  draggedGatewayId = null;
   if (!drop) return;
 
   event.preventDefault();
-  config = await window.gripiDesktop.moveGateway(drop.gatewayId, drop.index);
-  render();
-});
-
-tabs.addEventListener("dragend", () => {
-  draggedGatewayId = null;
-  markTabDrop(null);
+  config = await window.gripiDesktop.moveGateway(draggedGatewayId, drop.tab.dataset.gatewayId, drop.after);
+  renderTabs();
 });
 
 loadConfig();
@@ -148,6 +136,15 @@ function renderTabs() {
     button.title = index < 9 ? `${gateway.name} · ctrl+shift+${index + 1}` : gateway.name;
     button.draggable = true;
     button.dataset.gatewayId = gateway.id;
+    button.addEventListener("dragstart", (event) => {
+      draggedGatewayId = gateway.id;
+      event.dataTransfer.effectAllowed = "move";
+    });
+    // On the tab itself, which gets it even once the tabs are drawn again during the drag.
+    button.addEventListener("dragend", () => {
+      draggedGatewayId = null;
+      markTabDrop(null);
+    });
     button.addEventListener("contextmenu", () => window.gripiDesktop.showGatewayMenu(gateway.id));
     button.addEventListener("click", async () => {
       setupDraft = null;
@@ -175,15 +172,13 @@ function renderTabs() {
   }
 }
 
-// Where a dragged tab would land: before or after the tab under the pointer, as its index among the others.
+// Where a dragged tab would land: before or after the tab under the pointer.
 function tabDrop(event) {
   const tab = event.target.closest?.(".tab[data-gateway-id]");
   if (!draggedGatewayId || !tab || tab.dataset.gatewayId === draggedGatewayId) return null;
 
   const { left, width } = tab.getBoundingClientRect();
-  const after = event.clientX > left + width / 2;
-  const otherIds = config.gateways.map((gateway) => gateway.id).filter((id) => id !== draggedGatewayId);
-  return { tab, after, gatewayId: draggedGatewayId, index: otherIds.indexOf(tab.dataset.gatewayId) + (after ? 1 : 0) };
+  return { tab, after: event.clientX > left + width / 2 };
 }
 
 function markTabDrop(drop) {
@@ -346,7 +341,7 @@ function dispatchActiveGatewayEvent(eventName, detail) {
 }
 
 async function activateNextGateway(step) {
-  if (!config || config.gateways.length <= 1) return;
+  if (!config) return;
 
   const count = config.gateways.length;
   const currentIndex = Math.max(0, config.gateways.findIndex((gateway) => gateway.id === config.activeGatewayId));

@@ -49,12 +49,13 @@ function removeGateway(config, gatewayId) {
   return { gateways, activeGatewayId: activeGateway.id };
 }
 
-function moveGateway(config, gatewayId, index) {
+function moveGateway(config, gatewayId, targetId, after) {
   const gateway = config.gateways.find((existingGateway) => existingGateway.id === gatewayId);
-  if (!gateway) return config;
-
   const gateways = config.gateways.filter((existingGateway) => existingGateway !== gateway);
-  gateways.splice(index, 0, gateway);
+  const targetIndex = gateways.findIndex((existingGateway) => existingGateway.id === targetId);
+  if (!gateway || targetIndex === -1) return config;
+
+  gateways.splice(targetIndex + (after ? 1 : 0), 0, gateway);
   return { ...config, gateways };
 }
 

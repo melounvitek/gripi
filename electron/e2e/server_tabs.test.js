@@ -47,7 +47,10 @@ async function launchDesktop(t, names) {
     app,
     window,
     tab: (name) => window.locator(".tab", { hasText: name }),
-    serverView: () => window.locator("webview:not([hidden])"),
+    fileMenu: (label) => app.evaluate(({ Menu }, label) => {
+      const file = Menu.getApplicationMenu().items.find((item) => item.label === "File");
+      file.submenu.items.find((item) => item.label === label).click();
+    }, label),
     // Playwright's keys go straight to the page, past the app's handling of keys, so the app gets them as a keyboard's.
     press: (keyCode, modifiers) => app.evaluate(({ webContents }, key) => {
       const focused = webContents.getFocusedWebContents();
@@ -73,7 +76,7 @@ test("dragging a tab moves its server and saves the order", async (t) => {
 });
 
 test("ctrl+shift and a number opens that server, and ctrl+shift+tab the one before", async (t) => {
-  const { window, tab, serverView, press } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
+  const { window, tab, press, fileMenu } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
   await expect(tab("jb-mac")).toHaveAttribute("title", "jb-mac · ctrl+shift+2");
   await expect.poll(() => window.evaluate(() => document.activeElement.tagName)).toBe("WEBVIEW");
 
@@ -85,24 +88,24 @@ test("ctrl+shift and a number opens that server, and ctrl+shift+tab the one befo
   await expect(tab("office")).toHaveClass(/active/);
   await press("Tab", ["control", "shift"]);
   await expect(tab("jb-devbox")).toHaveClass(/active/);
-  // The page's own Ctrl and a number opens a session, so the server's must not reach it.
-  await expect(serverView()).toHaveAttribute("src", /jb-devbox/);
-  assert.deepEqual(await serverView().evaluate((webview) => webview.executeJavaScript("window.keys")), []);
+  // A page's own Ctrl and a number opens a session, so the server's keys must reach no page.
+  const pageKeys = await window.locator("webview").evaluateAll((webviews) => Promise.all(webviews.map((webview) => webview.executeJavaScript("window.keys"))));
+  assert.deepEqual(pageKeys, [[], [], []]);
 
-  // With the tab line focused, as after a server's form, the keys go to the app itself.
-  await tab("jb-devbox").focus();
+  // In a server's form, the keys go to the app itself, and leave the form.
+  await fileMenu("Rename Current Server…");
+  await window.locator("input[name=name]").click();
   await press("1", ["control", "shift"]);
   await expect(tab("office")).toHaveClass(/active/);
+  await expect(window.locator("input[name=name]")).toHaveCount(0);
+  // Ctrl+Tab, which the File menu has too, moves one server.
   await tab("office").focus();
   await press("Tab", ["control"]);
   await expect(tab("jb-mac")).toHaveClass(/active/);
-  await tab("jb-mac").focus();
-  await press("Tab", ["control", "shift"]);
-  await expect(tab("office")).toHaveClass(/active/);
 });
 
 test("right-clicking a tab offers to rename, reload, copy, open in a browser or remove its server", async (t) => {
-  const { app, window, tab, savedNames } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
+  const { app, window, tab, savedNames, fileMenu } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
   // A native menu has no page to click in, so the test takes the menu that pops up and clicks its items itself.
   await app.evaluate(({ Menu, shell }) => {
     Menu.prototype.popup = function () {
@@ -143,9 +146,6 @@ test("right-clicking a tab offers to rename, reload, copy, open in a browser or 
   assert.deepEqual(savedNames(), ["mac", "jb-devbox"]);
 
   // The File menu's items still act on the open server, which the rename opened.
-  await app.evaluate(({ Menu }) => {
-    const file = Menu.getApplicationMenu().items.find((item) => item.label === "File");
-    file.submenu.items.find((item) => item.label === "Rename Current Server…").click();
-  });
+  await fileMenu("Rename Current Server…");
   await expect(window.locator("input[name=name]")).toHaveValue("mac");
 });

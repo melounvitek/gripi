@@ -75,6 +75,7 @@ function createWindow() {
   });
   mainWindow.webContents.on("before-input-event", handleServerShortcut);
   mainWindow.webContents.on("did-attach-webview", (_event, guestContents) => {
+    guestContents.on("before-input-event", handleServerShortcut);
     const webview = pendingWebviews.shift();
     if (webview) installGatewayNavigationGuard(guestContents, webview.allowedOrigin, webview.partition);
   });
@@ -157,8 +158,8 @@ function registerGatewayConfigIpc() {
     ]).popup({ window: mainWindow });
   });
 
-  ipcMain.handle("gateway-config:move-gateway", (_event, id, index) => {
-    applyConfig(writeGatewayConfig(gatewayConfigPath(), moveGateway(config, id, index)));
+  ipcMain.handle("gateway-config:move-gateway", (_event, id, targetId, after) => {
+    applyConfig(writeGatewayConfig(gatewayConfigPath(), moveGateway(config, id, targetId, after)));
     return config;
   });
 
@@ -414,8 +415,6 @@ function installGatewayNavigationGuard(guestContents, allowedOrigin, partition) 
   guestContents.once("destroyed", () => gatewayWebContents.delete(guestContents.id));
   installGatewayPermissionHandlers(partition ? session.fromPartition(partition) : session.defaultSession, allowedOrigin);
   installGatewayDownloadHandler(partition);
-
-  guestContents.on("before-input-event", handleServerShortcut);
 
   guestContents.setWindowOpenHandler(({ url }) => {
     if (sameOrigin(url, allowedOrigin)) return openSameOriginPopupWindow(url, allowedOrigin, partition);
