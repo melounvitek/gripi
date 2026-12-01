@@ -149,7 +149,9 @@
     /* Like a window's title bar, the scratch window stops Pi, hides and closes in its corner, with the whole of each
        control in its header, also on a phone. */
     .session-header.scratch-page-header { min-height: calc(2.75rem + 1px); padding-right: 8.25rem; }
-    .scratch-window-controls { position: absolute; top: 0; right: 0; display: flex; }
+    /* Placed in the title's grid row but positioned against the header's right edge, the controls reach the corner and
+       centre on the title. */
+    .scratch-window-controls { position: absolute; grid-row: 1 / 2; top: 0; right: 0; bottom: 0; display: flex; align-items: center; }
     .scratch-window-controls button, .scratch-window-controls button:hover { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
     .scratch-window-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
     /* The stop button says stop, as a square alone reads as a window's maximize button. */
@@ -183,6 +185,8 @@
       .scratch-title { flex-wrap: wrap; row-gap: 0; }
       .scratch-name { flex: 1 1 0; }
       .scratch-actions { flex-basis: 100%; }
+      /* The title wraps there, so the controls stay at the top. */
+      .scratch-window-controls { grid-row: auto; bottom: auto; }
     }
     /* An empty scratch session lists the saved ones, like Pi CLI's /resume, and offers incognito in its status line. */
     .conversation-scroll > .empty.scratch-recent { display: grid; gap: 0.5rem; max-width: 34rem; margin: 1.5rem auto 0; padding: 0; border: 0; background: transparent; font: 0.86rem var(--mono); }

@@ -276,6 +276,13 @@ test("a scratch session that works goes on while hidden, and Esc twice stops it,
   await sendPrompt(frame, prompts.abortStart);
   await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
 
+  // The window's stop and close buttons line up with its title and actions.
+  await expect(frame.getByRole("button", { name: "+ new" })).toBeVisible();
+  const middle = async (locator) => { const { y, height } = await locator.boundingBox(); return y + height / 2; };
+  const title = await middle(frame.getByRole("heading", { name: /Quick session/ }));
+  expect(Math.abs(await middle(frame.getByRole("button", { name: "Abort running Pi" })) - title)).toBeLessThan(1);
+  expect(Math.abs(await middle(frame.getByRole("button", { name: "Close the quick session" })) - title)).toBeLessThan(1);
+
   await frame.getByRole("button", { name: "Close the quick session" }).click();
   await expect(overlay(page)).toBeHidden();
 
