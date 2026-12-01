@@ -73,6 +73,7 @@ function createWindow() {
     webPreferences.sandbox = true;
     pendingWebviews.push({ allowedOrigin, partition: webPreferences.partition });
   });
+  mainWindow.webContents.on("before-input-event", handleServerShortcut);
   mainWindow.webContents.on("did-attach-webview", (_event, guestContents) => {
     const webview = pendingWebviews.shift();
     if (webview) installGatewayNavigationGuard(guestContents, webview.allowedOrigin, webview.partition);
@@ -206,7 +207,14 @@ function installAppMenu() {
           label: "Next Server",
           accelerator: "Ctrl+Tab",
           click: () => {
-            if (mainWindow) mainWindow.webContents.send("gateway:activate-next-requested");
+            if (mainWindow) mainWindow.webContents.send("gateway:activate-next-requested", 1);
+          }
+        },
+        {
+          label: "Previous Server",
+          accelerator: "Ctrl+Shift+Tab",
+          click: () => {
+            if (mainWindow) mainWindow.webContents.send("gateway:activate-next-requested", -1);
           }
         },
         ...(PC_ACCESS_SUPPORTED ? [
@@ -392,12 +400,7 @@ function installGatewayNavigationGuard(guestContents, allowedOrigin, partition) 
   installGatewayPermissionHandlers(partition ? session.fromPartition(partition) : session.defaultSession, allowedOrigin);
   installGatewayDownloadHandler(partition);
 
-  guestContents.on("before-input-event", (event, input) => {
-    if (input.type !== "keyDown" || !input.control || input.shift || input.alt || input.meta || input.key !== "Tab") return;
-
-    event.preventDefault();
-    if (mainWindow) mainWindow.webContents.send("gateway:activate-next-requested");
-  });
+  guestContents.on("before-input-event", handleServerShortcut);
 
   guestContents.setWindowOpenHandler(({ url }) => {
     if (sameOrigin(url, allowedOrigin)) return openSameOriginPopupWindow(url, allowedOrigin, partition);
@@ -419,6 +422,22 @@ function installGatewayNavigationGuard(guestContents, allowedOrigin, partition) 
     event.preventDefault();
     openExternalUrl(url);
   });
+}
+
+// Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Shift with a number switch servers both from the tab line and from a server's page,
+// which must not see them: the page's Ctrl and a number, which ignores Shift, opens a session.
+function handleServerShortcut(event, input) {
+  if (input.type !== "keyDown" || !input.control || input.alt || input.meta || !mainWindow) return;
+
+  const position = input.shift && input.code.match(/^(?:Digit|Numpad)([1-9])$/)?.[1];
+  if (input.key === "Tab") {
+    mainWindow.webContents.send("gateway:activate-next-requested", input.shift ? -1 : 1);
+  } else if (position) {
+    mainWindow.webContents.send("gateway:activate-position-requested", Number(position));
+  } else {
+    return;
+  }
+  event.preventDefault();
 }
 
 function installGatewayDownloadHandler(partition) {

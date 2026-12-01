@@ -54,8 +54,12 @@ window.gripiDesktop.onScratchSessionRequested(() => {
   dispatchActiveGatewayEvent("gripi:scratch-session-requested");
 });
 
-window.gripiDesktop.onNextGatewayRequested(async () => {
-  await activateNextGateway();
+window.gripiDesktop.onNextGatewayRequested(async (step) => {
+  await activateNextGateway(step);
+});
+
+window.gripiDesktop.onGatewayPositionRequested(async (position) => {
+  await activateGatewayFromShortcut(config?.gateways[position - 1]);
 });
 
 window.gripiDesktop.onRemoveGatewayRequested(async () => {
@@ -130,12 +134,12 @@ function renderTabs() {
 
   if (!showTabs) return;
 
-  for (const gateway of config.gateways) {
+  for (const [index, gateway] of config.gateways.entries()) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `tab${gateway.id === config.activeGatewayId && !setupDraft && !renameDraft ? " active" : ""}`;
     button.append(...gatewayTabLabel(gateway));
-    button.title = gateway.name;
+    button.title = index < 9 ? `${gateway.name} · ctrl+shift+${index + 1}` : gateway.name;
     button.draggable = true;
     button.dataset.gatewayId = gateway.id;
     button.addEventListener("click", async () => {
@@ -333,13 +337,19 @@ function dispatchActiveGatewayEvent(eventName, detail) {
   webview.executeJavaScript(script, true).catch(() => {});
 }
 
-async function activateNextGateway() {
-  if (!config || setupDraft || config.gateways.length <= 1) return;
+async function activateNextGateway(step) {
+  if (!config || config.gateways.length <= 1) return;
 
+  const count = config.gateways.length;
   const currentIndex = Math.max(0, config.gateways.findIndex((gateway) => gateway.id === config.activeGatewayId));
-  const nextGateway = config.gateways[(currentIndex + 1) % config.gateways.length];
-  setupDraft = null;
-  config = await window.gripiDesktop.activateGateway(nextGateway.id);
+  await activateGatewayFromShortcut(config.gateways[(currentIndex + step + count) % count]);
+}
+
+async function activateGatewayFromShortcut(gateway) {
+  if (!gateway || setupDraft) return;
+
+  renameDraft = null;
+  config = await window.gripiDesktop.activateGateway(gateway.id);
   render();
   focusActiveGatewayPrompt();
 }

@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld("gripiDesktop", {
   onGatewayActivationRequested: (callback) => {
     ipcRenderer.on("gateway:activate-requested", (_event, id) => callback(id));
   },
+  onGatewayPositionRequested: (callback) => {
+    ipcRenderer.on("gateway:activate-position-requested", (_event, position) => callback(position));
+  },
   onNewSessionRequested: (callback) => {
     ipcRenderer.on("gateway:new-session-requested", callback);
   },
@@ -27,7 +30,7 @@ contextBridge.exposeInMainWorld("gripiDesktop", {
     ipcRenderer.on("gateway:scratch-session-requested", callback);
   },
   onNextGatewayRequested: (callback) => {
-    ipcRenderer.on("gateway:activate-next-requested", callback);
+    ipcRenderer.on("gateway:activate-next-requested", (_event, step) => callback(step));
   },
   onRemoveGatewayRequested: (callback) => {
     ipcRenderer.on("gateway:remove-requested", callback);

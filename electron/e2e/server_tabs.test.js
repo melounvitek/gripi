@@ -13,7 +13,11 @@ let serverUrl;
 test.before(async () => {
   server = http.createServer((request, response) => {
     response.setHeader("Content-Type", "text/html");
-    response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p>`);
+    // The page keeps the keys that reach it, other than modifiers.
+    response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p><script>
+      window.keys = [];
+      addEventListener("keydown", (event) => { if (!["Control", "Shift"].includes(event.key)) window.keys.push(event.code); });
+    </script>`);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   serverUrl = `http://127.0.0.1:${server.address().port}`;
@@ -41,6 +45,12 @@ async function launchDesktop(t, names) {
     app,
     window,
     tab: (name) => window.locator(".tab", { hasText: name }),
+    serverView: () => window.locator("webview:not([hidden])"),
+    // Playwright's keys go straight to the page, past the app's handling of keys, so the app gets them as a keyboard's.
+    press: (keyCode, modifiers) => app.evaluate(({ webContents }, key) => {
+      const focused = webContents.getFocusedWebContents();
+      for (const type of ["keyDown", "keyUp"]) focused.sendInputEvent({ type, ...key });
+    }, { keyCode, modifiers }),
     savedNames: () => JSON.parse(fs.readFileSync(configPath, "utf8")).gateways.map((gateway) => gateway.name)
   };
 }
@@ -57,5 +67,34 @@ test("dragging a tab moves its server and saves the order", async (t) => {
   await tab("office").dragTo(tab("jb-mac"), { targetPosition: { x: 40, y: 5 } });
   await expect(window.locator(".tab")).toHaveText(["jb-mac", "office", "jb-devbox"]);
   assert.deepEqual(savedNames(), ["jb-mac", "office", "jb-devbox"]);
+  await expect(tab("office")).toHaveClass(/active/);
+});
+
+test("ctrl+shift and a number opens that server, and ctrl+shift+tab the one before", async (t) => {
+  const { window, tab, serverView, press } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
+  await expect(tab("jb-mac")).toHaveAttribute("title", "jb-mac · ctrl+shift+2");
+  await expect.poll(() => window.evaluate(() => document.activeElement.tagName)).toBe("WEBVIEW");
+
+  await press("3", ["control", "shift"]);
+  await expect(tab("jb-devbox")).toHaveClass(/active/);
+  await press("Tab", ["control", "shift"]);
+  await expect(tab("jb-mac")).toHaveClass(/active/);
+  await press("Tab", ["control", "shift"]);
+  await expect(tab("office")).toHaveClass(/active/);
+  await press("Tab", ["control", "shift"]);
+  await expect(tab("jb-devbox")).toHaveClass(/active/);
+  // The page's own Ctrl and a number opens a session, so the server's must not reach it.
+  await expect(serverView()).toHaveAttribute("src", /jb-devbox/);
+  assert.deepEqual(await serverView().evaluate((webview) => webview.executeJavaScript("window.keys")), []);
+
+  // With the tab line focused, as after a server's form, the keys go to the app itself.
+  await tab("jb-devbox").focus();
+  await press("1", ["control", "shift"]);
+  await expect(tab("office")).toHaveClass(/active/);
+  await tab("office").focus();
+  await press("Tab", ["control"]);
+  await expect(tab("jb-mac")).toHaveClass(/active/);
+  await tab("jb-mac").focus();
+  await press("Tab", ["control", "shift"]);
   await expect(tab("office")).toHaveClass(/active/);
 });
