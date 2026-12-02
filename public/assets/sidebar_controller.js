@@ -204,7 +204,7 @@ export class SidebarController {
   }
 
   refreshDelay() {
-    const active = this.element?.querySelector(".session-running-indicator, .session-compacting-indicator");
+    const active = this.element?.querySelector(".session-running-indicator, .session-compacting-indicator, [data-scratch-working]");
     const metadataDeferred = this.element?.dataset.sidebarMetadataDeferred !== undefined;
     return active || metadataDeferred ? 2500 : 10000;
   }

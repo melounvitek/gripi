@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/melounvitek/gripi/internal/access"
+	"github.com/melounvitek/gripi/internal/sessions"
 )
 
 type scratchPayload struct {
@@ -57,6 +58,11 @@ func waitForSessionFile(t *testing.T, path string) {
 func startIncognito(t *testing.T, handler http.Handler) scratchPayload {
 	t.Helper()
 	return openScratch(t, handler, map[string]string{"incognito": "1"})
+}
+
+// sidebarShowsScratch tells whether the sidebar's button names, by its hash, the scratch session that it opens.
+func sidebarShowsScratch(handler http.Handler, session string) bool {
+	return strings.Contains(serveAction(handler, getActionRequest("/sidebar")).Body.String(), `data-scratch-session="`+sessions.SessionHash(session)+`"`)
 }
 
 func scratchPage(session string) string {
@@ -209,6 +215,9 @@ func TestASavedScratchSessionContinuesInAFolder(t *testing.T) {
 	cfg, _, _, project := fakePiConfig(t)
 	handler := startGateway(t, cfg)
 	scratch := openScratch(t, handler, nil)
+	if !sidebarShowsScratch(handler, scratch.Session) {
+		t.Fatal("the sidebar's button doesn't name the scratch session")
+	}
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Remember scratchpad"}, true)); prompt.Code != http.StatusOK {
 		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
 	}
@@ -232,6 +241,9 @@ func TestASavedScratchSessionContinuesInAFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(scratch.Session); !os.IsNotExist(err) {
 		t.Fatalf("the scratch session stayed: %v", err)
+	}
+	if sidebarShowsScratch(handler, scratch.Session) {
+		t.Fatal("the sidebar's button names the scratch session that continued in a folder")
 	}
 	if next := openScratch(t, handler, nil); next.Session == scratch.Session {
 		t.Fatal("the window opened the scratch session that continued in a folder")
@@ -410,6 +422,9 @@ func TestAnIncognitoScratchSessionEndsWithItsPi(t *testing.T) {
 	cfg, _, _, _ := fakePiConfig(t)
 	handler := startGateway(t, cfg)
 	scratch := startIncognito(t, handler)
+	if !sidebarShowsScratch(handler, scratch.Session) {
+		t.Fatal("the sidebar's button doesn't name the incognito session")
+	}
 	contents, err := os.ReadFile(filepath.Join(filepath.Dir(cfg.ReadStatePath), "fake-pi.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -439,6 +454,9 @@ func TestAnIncognitoScratchSessionEndsWithItsPi(t *testing.T) {
 	}
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Hello"}, true)); prompt.Code == http.StatusOK {
 		t.Fatalf("a prompt started the ended scratch session again: %s", prompt.Body.String())
+	}
+	if sidebarShowsScratch(handler, scratch.Session) {
+		t.Fatal("the sidebar's button names the ended scratch session")
 	}
 	if next := openScratch(t, handler, nil); next.Session == scratch.Session {
 		t.Fatal("the ended scratch session was opened again")

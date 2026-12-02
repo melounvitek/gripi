@@ -152,6 +152,10 @@ type pageView struct {
 	ScratchIncognito bool
 	ScratchFresh     bool
 	ScratchRecent    []*agent.Session
+	// ScratchSession is the hash of the scratch session that the user's scratch overlay would show, which pages don't
+	// name, and ScratchWorking tells that Pi works in it.
+	ScratchSession string
+	ScratchWorking bool
 	// SubSession tells that the selected session is linked under another, so its page leaves notifying to the sidebar,
 	// which shows only the replies to the user's own turns as completed.
 	SubSession bool
@@ -381,6 +385,10 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		if activity.Busy || activity.Compacting {
 			view.SidebarActivity[session.Path] = activity
 		}
+	}
+	if key := app.currentScratchSession(request); key != "" {
+		view.ScratchSession = sessions.SessionHash(key)
+		view.ScratchWorking = app.rpcClients.Busy(key) || app.rpcClients.Compacting(key)
 	}
 	view.prepareSidebar()
 	renderedSessions := make([]*agent.Session, 0, len(view.PinnedSessions)+len(view.SidebarSessions)+1)

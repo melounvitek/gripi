@@ -325,6 +325,37 @@ test("a hidden scratch session shows on its button that Pi works, and then that 
   await expect.poll(() => scratchButtonState(page)).toBe("idle");
 });
 
+test("a scratch session that works elsewhere shows on its button before its overlay ever opened", async ({ page, context }) => {
+  await openScratch(page);
+  const frame = scratch(page);
+  await sendPrompt(frame, prompts.abortStart);
+  await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
+
+  const elsewhere = await context.newPage();
+  await elsewhere.goto("/");
+  await expect.poll(() => scratchButtonState(elsewhere)).toBe("working");
+
+  // A session that the overlay no longer shows didn't finish.
+  const key = await scratchKey(page);
+  await frame.getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, key);
+  await expect.poll(() => scratchButtonState(elsewhere)).toBe("idle");
+  expect((await page.request.post("/abort", { form: { session: key } })).ok()).toBe(true);
+
+  await sendPrompt(frame, prompts.abortStart);
+  await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
+  await elsewhere.reload();
+  await expect.poll(() => scratchButtonState(elsewhere)).toBe("working");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expectRunFinished(frame);
+  await expect.poll(() => scratchButtonState(elsewhere)).toBe("finished");
+  await openScratch(elsewhere);
+  await scratch(elsewhere).getByRole("button", { name: "Close the quick session" }).click();
+  await expect(overlay(elsewhere)).toBeHidden();
+  expect(await scratchButtonState(elsewhere)).toBe("idle");
+});
+
 test("in a scratch session, Ctrl+K does nothing and Ctrl+N starts a new one", async ({ page }) => {
   const question = `Scratch question ${Date.now()}`;
   await openScratch(page);

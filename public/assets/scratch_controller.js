@@ -16,6 +16,7 @@ export class ScratchController {
     this.frame = null;
     this.returnFocus = null;
     this.working = false;
+    this.sidebarSession = null;
   }
 
   initialize() {
@@ -38,6 +39,8 @@ export class ScratchController {
       if (event.target.closest("[data-scratch-toggle]")) this.toggle();
       else if (event.target === this.overlay) this.hide();
     });
+    this.document.addEventListener("gripi:sidebar-replaced", () => this.markWorkingFromSidebar());
+    this.markWorkingFromSidebar();
     this.window.addEventListener("message", (event) => {
       if (event.origin !== this.window.location.origin || event.source !== this.frame.contentWindow) return;
       if (event.data === "gripi:scratch-hide") this.hide();
@@ -125,6 +128,17 @@ export class ScratchController {
     const body = this.document.body;
     if (!working && body.classList.contains("scratch-working") && !this.shown()) body.classList.add("scratch-done");
     body.classList.toggle("scratch-working", working);
+  }
+
+  // Until the overlay loads the session, such as when it started on another device, the sidebar tells whether Pi works
+  // in it. Then the session's page tells at once.
+  markWorkingFromSidebar() {
+    const button = this.document.querySelector("[data-scratch-toggle]");
+    if (!button || (this.frame.getAttribute("src") || "about:blank") !== "about:blank") return;
+    // A session that the overlay no longer shows, such as after it started over on another device, didn't finish.
+    if (button.dataset.scratchSession !== this.sidebarSession) this.clearActivity();
+    this.sidebarSession = button.dataset.scratchSession;
+    this.markWorking(button.hasAttribute("data-scratch-working"));
   }
 
   clearActivity() {

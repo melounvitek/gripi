@@ -233,6 +233,26 @@ func (app *application) scratchGone(key string) bool {
 	return client == nil || ok && exiter.Exited()
 }
 
+// currentScratchSession returns the user's scratch session that openScratchSession would show: the incognito one, or
+// else the saved one that the window showed last.
+func (app *application) currentScratchSession(request *http.Request) string {
+	if key := app.scratch.key(currentWorkspaceID(request)); key != "" && !app.scratchGone(key) {
+		return key
+	}
+	return app.shownScratchSession(request)
+}
+
+// shownScratchSession returns the saved scratch session that the user's window showed last, while it is one.
+func (app *application) shownScratchSession(request *http.Request) string {
+	app.scratch.mu.Lock()
+	path := app.scratch.shown[currentWorkspaceID(request)]
+	app.scratch.mu.Unlock()
+	if !app.savedScratchSession(request, path) {
+		return ""
+	}
+	return path
+}
+
 // scratchHistory reads from the scratch session's Pi, which keeps the session only in memory. It doesn't wait for
 // what Pi is doing, because Pi answers Gripi's extension at once.
 func (app *application) scratchHistory(ctx context.Context, key string, read func(agent.MemoryHistory) error) error {
@@ -385,12 +405,7 @@ func (app *application) openScratchSession(response http.ResponseWriter, request
 		return
 	}
 	if path == "" && !fresh {
-		app.scratch.mu.Lock()
-		path = app.scratch.shown[owner]
-		app.scratch.mu.Unlock()
-		if !app.savedScratchSession(request, path) {
-			path = ""
-		}
+		path = app.shownScratchSession(request)
 	}
 	if path == "" {
 		var err error
