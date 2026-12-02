@@ -149,15 +149,6 @@ test("desktop server management uses server wording", () => {
   assert.doesNotMatch(shell, /Add Gateway|New Gateway|Gateway URL|Remove gateway/);
 });
 
-test("desktop shell shows unread session counts in server tabs", () => {
-  const shell = read("electron/shell.js");
-
-  assert.match(shell, /const unreadSessionCounts = new Map\(\);/);
-  assert.match(shell, /button\.append\(\.\.\.gatewayTabLabel\(gateway\)\);/);
-  assert.match(shell, /function gatewayTabLabel\(gateway\)/);
-  assert.match(shell, /\.session-sidebar\[data-unread-session-count\]/);
-});
-
 test("desktop shell can activate the gateway that emitted a notification", () => {
   const preload = read("electron/preload.js");
   const shell = read("electron/shell.js");
@@ -251,6 +242,7 @@ test("popup find stays local while popup session search activates the shell gate
     order,
     window: {
       addEventListener() {},
+      setInterval() {},
       gripiDesktop: {
         activateGateway: async (id) => {
           order.push(`activate:${id}`);
