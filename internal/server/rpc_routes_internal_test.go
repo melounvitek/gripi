@@ -603,17 +603,26 @@ func TestSidebarRendersRPCActivityIndicators(t *testing.T) {
 	}
 
 	for _, test := range []struct {
-		name, expected, unexpected string
-		busy, compacting           bool
+		name, expected, unexpected       string
+		busy, compacting, quick, pending bool
 	}{
 		{name: "idle"},
 		{name: "running", busy: true, expected: "session-running-indicator", unexpected: "session-compacting-indicator"},
 		{name: "compacting", busy: true, compacting: true, expected: "session-compacting-indicator", unexpected: "session-running-indicator"},
+		// A quick session that the overlay no longer shows, and that the sidebar leaves out, still works.
+		{name: "quick session", busy: true, quick: true},
+		{name: "pending quick session", busy: true, quick: true, pending: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := &remapClient{busy: test.busy, compacting: test.compacting}
 			registry := agent.NewRegistry(func(string) (agent.Client, error) { return client, nil }, nil)
-			if err := registry.Register(path, client); err != nil {
+			pendingSessions := agent.NewPendingSessionRegistry(nil)
+			clientPath := path
+			if test.pending {
+				clientPath = filepath.Join(root, "pending.jsonl")
+				pendingSessions.Remember(clientPath, project, "pending")
+			}
+			if err := registry.Register(clientPath, client); err != nil {
 				t.Fatal(err)
 			}
 			app := &application{
@@ -621,8 +630,11 @@ func TestSidebarRendersRPCActivityIndicators(t *testing.T) {
 				sessionStore:    NewPiStore(root, root),
 				gatewayState:    sessions.NewGatewayState(filepath.Join(root, "read.json"), filepath.Join(root, "pinned.json"), NewPiStore(root, "")),
 				rpcClients:      registry,
-				pendingSessions: agent.NewPendingSessionRegistry(nil),
+				pendingSessions: pendingSessions,
 				heavyRequests:   make(chan struct{}, 1),
+			}
+			if test.quick {
+				app.scratch.root = project
 			}
 			var err error
 			app.templates, err = template.New("").Funcs(templateFunctions(rendering.NewMarkdown())).ParseFS(templateFiles, "templates/*.html")
@@ -643,6 +655,9 @@ func TestSidebarRendersRPCActivityIndicators(t *testing.T) {
 			}
 			if test.expected == "" && (strings.Contains(rendered, "session-running-indicator") || strings.Contains(rendered, "session-compacting-indicator")) {
 				t.Errorf("idle sidebar contains an activity indicator: %s", rendered)
+			}
+			if strings.Contains(rendered, " data-sessions-working") != test.busy {
+				t.Errorf("sidebar tells working = %t, want %t", !test.busy, test.busy)
 			}
 		})
 	}

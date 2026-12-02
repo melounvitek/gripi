@@ -96,6 +96,39 @@ func TestSidebarUnreadWaitsForSettledAndSurvivesRetirement(t *testing.T) {
 	}
 }
 
+// The desktop app's tab of a server tells of a reply in the session open on it, which the unread count leaves out.
+func TestSidebarTellsWhetherTheOpenSessionIsUnread(t *testing.T) {
+	app, notifier, client, path := settledNotificationFixture(t)
+	templates, err := template.New("").Funcs(templateFunctions(rendering.NewMarkdown())).ParseFS(templateFiles, "templates/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notifier.observePi(client, map[string]any{"type": "agent_start"})
+	appendExternalSessionReply(t, path, "final", "")
+	final := notificationMessage("final", "Final", "stop")
+	notifier.observePi(client, map[string]any{"type": "message_end", "message": final})
+	notifier.observePi(client, notificationAgentEnd(final))
+	notifier.observePi(client, map[string]any{"type": "agent_settled"})
+
+	// A page without focus asks with mark_read=0 and leaves the reply unread, until a page with focus reads it.
+	for _, step := range []struct {
+		readState string
+		want      bool
+	}{{"&mark_read=0", true}, {"", false}, {"&mark_read=0", false}} {
+		view, err := app.preparePage(httptest.NewRequest("GET", "/sidebar?session="+url.QueryEscape(path)+step.readState, nil), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var html strings.Builder
+		if err := templates.ExecuteTemplate(&html, "sidebar", view); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(html.String(), " data-current-session-unread") != step.want || view.UnreadCount != 0 {
+			t.Errorf("%q: open session unread = %t, count = %d; want %t, 0", step.readState, !step.want, view.UnreadCount, step.want)
+		}
+	}
+}
+
 func TestBusyRPCSidebarKeepsWorkingIndicatorAndReadFinalSuppression(t *testing.T) {
 	app, notifier, _, path := settledNotificationFixture(t)
 	if _, err := app.rpcClients.CloseClientWithoutOperations(path); err != nil {

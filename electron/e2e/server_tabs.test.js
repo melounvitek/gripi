@@ -9,12 +9,14 @@ const { _electron: electron, expect } = require("@playwright/test");
 const root = path.join(__dirname, "..", "..");
 let server;
 let serverUrl;
+// The attributes of a page's sidebar, by its path.
+const sidebars = {};
 
 test.before(async () => {
   server = http.createServer((request, response) => {
     response.setHeader("Content-Type", "text/html");
     // The page keeps the keys that reach it, other than modifiers.
-    response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p><script>
+    response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p><aside class="session-sidebar" ${sidebars[request.url] || ""}></aside><script>
       window.keys = [];
       addEventListener("keydown", (event) => { if (!["Control", "Shift"].includes(event.key)) window.keys.push(event.code); });
     </script>`);
@@ -100,6 +102,45 @@ test("ctrl+shift and a number opens that server, and ctrl+shift+tab the one befo
   await tab("office").focus();
   await press("Tab", ["control"]);
   await expect(tab("jb-mac")).toHaveClass(/active/);
+});
+
+test("a tab shows Pi's spinner while a session on its server works, and its name in bold while one has an unread reply", async (t) => {
+  Object.assign(sidebars, {
+    "/office": 'data-unread-session-count="0" data-sessions-working',
+    "/jb-mac": 'data-unread-session-count="2"',
+    "/jb-devbox": 'data-unread-session-count="0" data-current-session-unread',
+    "/work": 'data-unread-session-count="0"'
+  });
+  t.after(() => Object.keys(sidebars).forEach((key) => delete sidebars[key]));
+  const { window, tab } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox", "work"]);
+  const bold = (name) => expect(tab(name)).toHaveCSS("font-weight", "700");
+  const notBold = (name) => expect(tab(name)).toHaveCSS("font-weight", "400");
+  const spinner = (name) => tab(name).locator(".tab-spinner");
+
+  await expect(spinner("office")).toBeVisible();
+  await expect(tab("office")).toHaveAttribute("title", "office · Pi is working · ctrl+shift+1");
+  await notBold("office");
+  await bold("jb-mac");
+  await bold("jb-devbox");
+  await expect(tab("jb-devbox")).toHaveAttribute("title", "jb-devbox · unread · ctrl+shift+3");
+  await notBold("work");
+  await expect(spinner("work")).toHaveCount(0);
+
+  // The open session's reply shows on its server's page, which then reads it, so the tab in front leaves it out.
+  await tab("jb-devbox").click();
+  await notBold("jb-devbox");
+  // Another session's reply still shows on the tab in front.
+  await tab("jb-mac").click();
+  await bold("jb-mac");
+
+  // A server's page refreshes its sidebar by itself, which its tab catches up with.
+  await window.locator('webview[src$="/office"]').evaluate((webview) => webview.executeJavaScript(`
+    document.querySelector(".session-sidebar").removeAttribute("data-sessions-working");
+    document.querySelector(".session-sidebar").dataset.unreadSessionCount = "1";
+  `));
+  await expect(spinner("office")).toHaveCount(0, { timeout: 10_000 });
+  await bold("office");
+  await expect(tab("office")).toHaveAttribute("title", "office · unread · ctrl+shift+1");
 });
 
 test("right-clicking a tab offers to rename, reload, copy, open in a browser or remove its server", async (t) => {

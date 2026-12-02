@@ -7,8 +7,7 @@ let renameDraft = null;
 const webviews = new Map();
 const offlineGateways = new Map();
 const loadingGateways = new Map();
-const unreadSessionCounts = new Map();
-const unreadRefreshTimers = new Map();
+const gatewayActivity = new Map();
 let isRemovingGateway = false;
 let draggedGatewayId = null;
 
@@ -107,6 +106,7 @@ tabs.addEventListener("drop", async (event) => {
 });
 
 loadConfig();
+window.setInterval(() => webviews.forEach((_webview, gatewayId) => refreshGatewayActivity(gatewayId)), 5000);
 
 async function loadConfig() {
   config = await window.gripiDesktop.getGatewayConfig();
@@ -129,11 +129,21 @@ function renderTabs() {
   if (!showTabs) return;
 
   for (const [index, gateway] of config.gateways.entries()) {
+    const active = gateway.id === config.activeGatewayId && !setupDraft && !renameDraft;
+    const activity = gatewayActivity.get(gateway.id) || {};
+    // A reply in the session open on the server in front shows on its page, so only the other tabs tell of it.
+    const unread = activity.unread || (activity.currentUnread && !active);
     const button = document.createElement("button");
     button.type = "button";
-    button.className = `tab${gateway.id === config.activeGatewayId && !setupDraft && !renameDraft ? " active" : ""}`;
-    button.append(...gatewayTabLabel(gateway));
-    button.title = index < 9 ? `${gateway.name} · ctrl+shift+${index + 1}` : gateway.name;
+    button.className = `tab${active ? " active" : ""}${unread ? " unread" : ""}`;
+    if (activity.working) {
+      const spinner = document.createElement("span");
+      spinner.className = "tab-spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      button.append(spinner);
+    }
+    button.append(gateway.name);
+    button.title = [gateway.name, activity.working && "Pi is working", unread && "unread", index < 9 && `ctrl+shift+${index + 1}`].filter(Boolean).join(" · ");
     button.draggable = true;
     button.dataset.gatewayId = gateway.id;
     button.addEventListener("dragstart", (event) => {
@@ -227,8 +237,7 @@ function ensureWebviews() {
     if (!gatewayIds.has(gatewayId)) {
       webview.remove();
       webviews.delete(gatewayId);
-      unreadSessionCounts.delete(gatewayId);
-      clearGatewayUnreadRefresh(gatewayId);
+      gatewayActivity.delete(gatewayId);
     }
   }
 
@@ -256,7 +265,7 @@ function ensureWebviews() {
     });
     webview.addEventListener("did-finish-load", () => {
       loadingGateways.delete(gateway.id);
-      refreshGatewayUnreadCount(gateway.id);
+      refreshGatewayActivity(gateway.id);
       renderIfShown(gateway.id);
     });
     webview.addEventListener("did-fail-load", (event) => {
@@ -267,7 +276,6 @@ function ensureWebviews() {
     });
     webviews.set(gateway.id, webview);
     content.append(webview);
-    unreadRefreshTimers.set(gateway.id, window.setInterval(() => refreshGatewayUnreadCount(gateway.id), 5000));
 
     window.setTimeout(() => {
       if (!loadingGateways.has(gateway.id)) return;
@@ -309,8 +317,7 @@ async function removeGateway(gatewayId) {
     config = await window.gripiDesktop.removeGateway(gateway.id);
     offlineGateways.delete(gateway.id);
     loadingGateways.delete(gateway.id);
-    unreadSessionCounts.delete(gateway.id);
-    clearGatewayUnreadRefresh(gateway.id);
+    gatewayActivity.delete(gateway.id);
     render();
   } catch (error) {
     window.alert(error.message || "Could not remove this server.");
@@ -374,40 +381,26 @@ function focusActiveGatewayPrompt() {
   webview.executeJavaScript('window.dispatchEvent(new CustomEvent("gripi:desktop-server-activated"))', true).catch(() => {});
 }
 
-function gatewayTabLabel(gateway) {
-  const unreadCount = unreadSessionCounts.get(gateway.id) || 0;
-  if (unreadCount <= 0) return [gateway.name];
-
-  const unread = document.createElement("span");
-  unread.className = "tab-unread";
-  unread.textContent = unreadCount > 99 ? "99+" : unreadCount;
-  unread.title = `${unreadCount} unread sessions`;
-  return [gateway.name, " ", unread];
-}
-
-async function refreshGatewayUnreadCount(gatewayId) {
+// What the server's sidebar tells of its sessions: whether Pi works in one, and whether one has an unread reply.
+async function refreshGatewayActivity(gatewayId) {
   const webview = webviews.get(gatewayId);
   if (!webview) return;
 
   try {
-    const count = await webview.executeJavaScript('Number(document.querySelector(".session-sidebar[data-unread-session-count]")?.dataset.unreadSessionCount || 0)', true);
-    updateGatewayUnreadCount(gatewayId, count);
+    const activity = await webview.executeJavaScript(`(() => {
+      const sidebar = document.querySelector(".session-sidebar");
+      return {
+        working: Boolean(sidebar?.hasAttribute("data-sessions-working")),
+        unread: Number(sidebar?.dataset.unreadSessionCount) > 0,
+        currentUnread: Boolean(sidebar?.hasAttribute("data-current-session-unread"))
+      };
+    })()`, true);
+    if (JSON.stringify(activity) === JSON.stringify(gatewayActivity.get(gatewayId))) return;
+
+    gatewayActivity.set(gatewayId, activity);
+    renderTabs();
   } catch (_error) {
   }
-}
-
-function clearGatewayUnreadRefresh(gatewayId) {
-  const timer = unreadRefreshTimers.get(gatewayId);
-  if (timer) window.clearInterval(timer);
-  unreadRefreshTimers.delete(gatewayId);
-}
-
-function updateGatewayUnreadCount(gatewayId, count) {
-  const unreadCount = Number.isFinite(count) ? Math.max(0, count) : 0;
-  if ((unreadSessionCounts.get(gatewayId) || 0) === unreadCount) return;
-
-  unreadSessionCounts.set(gatewayId, unreadCount);
-  renderTabs();
 }
 
 function messagePanel(title, message) {

@@ -64,9 +64,36 @@
         box-shadow: inset -2px 0 #ff5a1f;
       }
 
-      .tab-unread {
-        color: #ff5a1f;
+      .tab.unread {
+        color: #d4d4d4;
         font-weight: 700;
+      }
+
+      /* Pi CLI's working spinner. */
+      .tab-spinner::before {
+        content: "⠋";
+        margin-right: 6px;
+        color: #b5bd68;
+        animation: tab-spinner 800ms step-end infinite;
+      }
+
+      @keyframes tab-spinner {
+        0% { content: "⠋"; }
+        10% { content: "⠙"; }
+        20% { content: "⠹"; }
+        30% { content: "⠸"; }
+        40% { content: "⠼"; }
+        50% { content: "⠴"; }
+        60% { content: "⠦"; }
+        70% { content: "⠧"; }
+        80% { content: "⠇"; }
+        90% { content: "⠏"; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .tab-spinner::before {
+          animation: none;
+        }
       }
 
       #content {

@@ -156,6 +156,9 @@ type pageView struct {
 	// name, and ScratchWorking tells that Pi works in it.
 	ScratchSession string
 	ScratchWorking bool
+	// SessionsWorking tells that Pi works in one of the user's sessions, also in a quick session that the sidebar leaves
+	// out, for the desktop app's tab of the server.
+	SessionsWorking bool
 	// SubSession tells that the selected session is linked under another, so its page leaves notifying to the sidebar,
 	// which shows only the replies to the user's own turns as completed.
 	SubSession bool
@@ -214,10 +217,16 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	for _, session := range all {
 		knownPaths[session.Path] = true
 	}
+	// Pages don't list the user's quick sessions, saved or pending, but the desktop app's tab tells that Pi works in them.
+	scratchWorking := false
+	scratchFolder, _ := app.scratchFolder(request)
 	unresolvedPendingCWDs := make(map[string]bool)
 	for _, pending := range app.pendingSessions.Entries() {
 		if app.rpcClients.Registered(pending.Path) && (app.ownsSession == nil || app.ownsSession(request, pending.Path)) {
 			unresolvedPendingCWDs[pending.CWD] = true
+			if pending.CWD == scratchFolder && (app.rpcClients.Busy(pending.Path) || app.rpcClients.Compacting(pending.Path)) {
+				scratchWorking = true
+			}
 		}
 		if knownPaths[pending.Path] || app.scratch.contains(pending.Path) || app.scratch.inRoot(pending.CWD) {
 			continue
@@ -254,7 +263,6 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	// scratch sessions only in the scratch overlay's page.
 	var scratchSaved *agent.Session
 	var scratchRecent []*agent.Session
-	scratchFolder, _ := app.scratchFolder(request)
 	if !commandRequest(request) {
 		all = slices.DeleteFunc(all, func(session *agent.Session) bool {
 			if app.scratch.inRoot(session.CWD) {
@@ -262,6 +270,9 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 					scratchSaved = session
 				} else if scratchPage && session.CWD == scratchFolder {
 					scratchRecent = append(scratchRecent, session)
+				}
+				if session.CWD == scratchFolder && (app.rpcClients.Busy(session.Path) || app.rpcClients.Compacting(session.Path)) {
+					scratchWorking = true
 				}
 				return true
 			}
@@ -390,6 +401,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		view.ScratchSession = sessions.SessionHash(key)
 		view.ScratchWorking = app.rpcClients.Busy(key) || app.rpcClients.Compacting(key)
 	}
+	view.SessionsWorking = len(view.SidebarActivity) > 0 || view.ScratchWorking || scratchWorking
 	view.prepareSidebar()
 	renderedSessions := make([]*agent.Session, 0, len(view.PinnedSessions)+len(view.SidebarSessions)+1)
 	renderedSessions = append(renderedSessions, view.PinnedSessions...)
