@@ -20,7 +20,9 @@ mise run fake-pi-check
 - `frontend-check` runs native Node tests for the browser modules, controller races, and the static demo, then syntax-checks the JavaScript. It needs no `node_modules`.
 - `scripts-check` tests the setup, launcher, restart, password, and desktop installer scripts.
 - `pi-extension-check` runs Gripi's tree and worker extensions in the installed Pi; the worker tests use a scripted model and a fake helper. Because `mise run test` includes it, Pi CLI must be on `PATH` for tests and CI.
-- `desktop-check` and `e2e` need npm dependencies.
+- `desktop-check`, `desktop-e2e` and `e2e` need npm dependencies.
+
+`mise run desktop-e2e` starts the real desktop app with a settings folder of its own and drives its server tabs, whose servers are pages that the test serves over local HTTP. On Linux without a display, run it as `xvfb-run -a mise run desktop-e2e`.
 
 For race detection, static analysis, and vulnerability checks, also run:
 

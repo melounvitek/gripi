@@ -10,6 +10,7 @@ const loadingGateways = new Map();
 const unreadSessionCounts = new Map();
 const unreadRefreshTimers = new Map();
 let isRemovingGateway = false;
+let draggedGatewayId = null;
 
 window.addEventListener("error", (event) => {
   showFatalError(event.error?.message || event.message || "Unexpected desktop shell error.");
@@ -53,16 +54,26 @@ window.gripiDesktop.onScratchSessionRequested(() => {
   dispatchActiveGatewayEvent("gripi:scratch-session-requested");
 });
 
-window.gripiDesktop.onNextGatewayRequested(async () => {
-  await activateNextGateway();
+window.gripiDesktop.onNextGatewayRequested(async (step) => {
+  await activateNextGateway(step);
 });
 
-window.gripiDesktop.onRemoveGatewayRequested(async () => {
-  await removeActiveGateway();
+window.gripiDesktop.onGatewayPositionRequested(async (position) => {
+  await activateGatewayFromShortcut(config?.gateways[position - 1]);
 });
 
-window.gripiDesktop.onRenameGatewayRequested(async () => {
-  await renameActiveGateway();
+window.gripiDesktop.onReloadGatewayRequested((id) => {
+  offlineGateways.delete(id);
+  reloadGateway(id);
+  renderIfShown(id);
+});
+
+window.gripiDesktop.onRemoveGatewayRequested(async (id) => {
+  await removeGateway(id);
+});
+
+window.gripiDesktop.onRenameGatewayRequested((id) => {
+  renameGateway(id);
 });
 
 window.gripiDesktop.onSearchSessionsRequested(async (gatewayId) => {
@@ -76,6 +87,23 @@ window.gripiDesktop.onSearchSessionsRequested(async (gatewayId) => {
   }
 
   dispatchActiveGatewayEvent("gripi:session-search-requested");
+});
+
+tabs.addEventListener("dragover", (event) => {
+  const drop = tabDrop(event);
+  markTabDrop(drop);
+  if (drop) event.preventDefault();
+});
+
+tabs.addEventListener("dragleave", () => markTabDrop(null));
+
+tabs.addEventListener("drop", async (event) => {
+  const drop = tabDrop(event);
+  if (!drop) return;
+
+  event.preventDefault();
+  config = await window.gripiDesktop.moveGateway(draggedGatewayId, drop.tab.dataset.gatewayId, drop.after);
+  renderTabs();
 });
 
 loadConfig();
@@ -100,12 +128,24 @@ function renderTabs() {
 
   if (!showTabs) return;
 
-  for (const gateway of config.gateways) {
+  for (const [index, gateway] of config.gateways.entries()) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `tab${gateway.id === config.activeGatewayId && !setupDraft && !renameDraft ? " active" : ""}`;
     button.append(...gatewayTabLabel(gateway));
-    button.title = gateway.name;
+    button.title = index < 9 ? `${gateway.name} · ctrl+shift+${index + 1}` : gateway.name;
+    button.draggable = true;
+    button.dataset.gatewayId = gateway.id;
+    button.addEventListener("dragstart", (event) => {
+      draggedGatewayId = gateway.id;
+      event.dataTransfer.effectAllowed = "move";
+    });
+    // On the tab itself, which gets it even once the tabs are drawn again during the drag.
+    button.addEventListener("dragend", () => {
+      draggedGatewayId = null;
+      markTabDrop(null);
+    });
+    button.addEventListener("contextmenu", () => window.gripiDesktop.showGatewayMenu(gateway.id));
     button.addEventListener("click", async () => {
       setupDraft = null;
       renameDraft = null;
@@ -130,6 +170,20 @@ function renderTabs() {
     button.textContent = "Rename Server";
     tabs.append(button);
   }
+}
+
+// Where a dragged tab would land: before or after the tab under the pointer.
+function tabDrop(event) {
+  const tab = event.target.closest?.(".tab[data-gateway-id]");
+  if (!draggedGatewayId || !tab || tab.dataset.gatewayId === draggedGatewayId) return null;
+
+  const { left, width } = tab.getBoundingClientRect();
+  return { tab, after: event.clientX > left + width / 2 };
+}
+
+function markTabDrop(drop) {
+  for (const tab of tabs.querySelectorAll(".drop-before, .drop-after")) tab.classList.remove("drop-before", "drop-after");
+  drop?.tab.classList.add(drop.after ? "drop-after" : "drop-before");
 }
 
 function renderContent() {
@@ -198,18 +252,18 @@ function ensureWebviews() {
     setGatewayUrl(webview, gateway.url);
     webview.addEventListener("did-attach", () => {
       loadingGateways.delete(gateway.id);
-      render();
+      renderIfShown(gateway.id);
     });
     webview.addEventListener("did-finish-load", () => {
       loadingGateways.delete(gateway.id);
       refreshGatewayUnreadCount(gateway.id);
-      render();
+      renderIfShown(gateway.id);
     });
     webview.addEventListener("did-fail-load", (event) => {
       if (event.isMainFrame === false || event.errorCode === -3) return;
       loadingGateways.delete(gateway.id);
       offlineGateways.set(gateway.id, event.errorDescription || `Could not load ${gateway.url}`);
-      render();
+      renderIfShown(gateway.id);
     });
     webviews.set(gateway.id, webview);
     content.append(webview);
@@ -219,9 +273,15 @@ function ensureWebviews() {
       if (!loadingGateways.has(gateway.id)) return;
       loadingGateways.delete(gateway.id);
       offlineGateways.set(gateway.id, "The embedded server view did not attach. Try rebuilding the app or opening the server in a browser.");
-      render();
+      renderIfShown(gateway.id);
     }, 5000);
   }
+}
+
+// Draws a server's loading only while it is on show. Opening a server or closing an Add or Rename form draws
+// everything anyway, and drawing now would empty the form that is open, with what was typed in it.
+function renderIfShown(gatewayId) {
+  if (gatewayId === activeGateway().id && !setupDraft && !renameDraft) render();
 }
 
 function hideAllWebviews() {
@@ -232,10 +292,10 @@ function removePanels() {
   for (const panel of content.querySelectorAll(".panel")) panel.remove();
 }
 
-async function removeActiveGateway() {
-  if (!config || setupDraft || isRemovingGateway) return;
+async function removeGateway(gatewayId) {
+  const gateway = config?.gateways.find((existingGateway) => existingGateway.id === gatewayId);
+  if (!gateway || setupDraft || isRemovingGateway) return;
 
-  const gateway = activeGateway();
   if (config.gateways.length <= 1) {
     window.alert("Cannot remove the only server.");
     return;
@@ -259,10 +319,11 @@ async function removeActiveGateway() {
   }
 }
 
-async function renameActiveGateway() {
-  if (!config || setupDraft) return;
+function renameGateway(gatewayId) {
+  const gateway = config?.gateways.find((existingGateway) => existingGateway.id === gatewayId);
+  if (!gateway || setupDraft) return;
 
-  renameDraft = activeGateway();
+  renameDraft = gateway;
   render();
 }
 
@@ -285,13 +346,20 @@ function dispatchActiveGatewayEvent(eventName, detail) {
   webview.executeJavaScript(script, true).catch(() => {});
 }
 
-async function activateNextGateway() {
-  if (!config || setupDraft || config.gateways.length <= 1) return;
+async function activateNextGateway(step) {
+  if (!config) return;
 
+  const count = config.gateways.length;
   const currentIndex = Math.max(0, config.gateways.findIndex((gateway) => gateway.id === config.activeGatewayId));
-  const nextGateway = config.gateways[(currentIndex + 1) % config.gateways.length];
-  setupDraft = null;
-  config = await window.gripiDesktop.activateGateway(nextGateway.id);
+  await activateGatewayFromShortcut(config.gateways[(currentIndex + step + count) % count]);
+}
+
+async function activateGatewayFromShortcut(gateway) {
+  // The open server's own shortcut would only draw it again, which empties its offline form.
+  if (!gateway || setupDraft || (gateway.id === config.activeGatewayId && !renameDraft)) return;
+
+  renameDraft = null;
+  config = await window.gripiDesktop.activateGateway(gateway.id);
   render();
   focusActiveGatewayPrompt();
 }

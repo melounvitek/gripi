@@ -21,6 +21,7 @@ jobs:
       - run: npm install --global @earendil-works/pi-coding-agent@0.81.1
       - run: npm ci
       - run: mise run test
+      - run: xvfb-run -a npm run desktop:e2e
       - run: npm run test:e2e:support
 
   e2e:

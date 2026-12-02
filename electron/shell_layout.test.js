@@ -247,7 +247,7 @@ test("popup find stays local while popup session search activates the shell gate
   const context = vm.createContext({
     console,
     CustomEvent: class CustomEvent {},
-    document: { getElementById: () => ({}) },
+    document: { getElementById: () => ({ addEventListener() {} }) },
     order,
     window: {
       addEventListener() {},
@@ -262,9 +262,11 @@ test("popup find stays local while popup session search activates the shell gate
         onFindInSessionRequested() {},
         onFindInSessionNavigationRequested(callback) { callbacks.navigation = callback; },
         onGatewayActivationRequested() {},
+        onGatewayPositionRequested() {},
         onNewSessionRequested() {},
         onScratchSessionRequested() {},
         onNextGatewayRequested() {},
+        onReloadGatewayRequested() {},
         onRemoveGatewayRequested() {},
         onRenameGatewayRequested() {},
         onSearchSessionsRequested(callback) { callbacks.search = callback; }
@@ -343,7 +345,6 @@ test("desktop shortcuts separate new sessions from server management", () => {
   assert.match(main, /label: "Quick Session",\n\s*accelerator: "CmdOrCtrl\+Shift\+N",\n[^}]*gateway:scratch-session-requested/);
   assert.match(main, /label: "Add Server…",\n\s*click/);
   assert.match(main, /accelerator: "Ctrl\+Tab"/);
-  assert.match(main, /guestContents\.on\("before-input-event", \(event, input\) => \{\n    if \(input\.type !== "keyDown" \|\| !input\.control \|\| input\.shift \|\| input\.alt \|\| input\.meta \|\| input\.key !== "Tab"\) return;\n\n    event\.preventDefault\(\);\n    if \(mainWindow\) mainWindow\.webContents\.send\("gateway:activate-next-requested"\);\n  \}\);/);
   assert.match(main, /gateway:activate-next-requested/);
   assert.match(preload, /onNewSessionRequested/);
   assert.match(preload, /onScratchSessionRequested/);
@@ -436,9 +437,11 @@ test("desktop shell gives the server view keyboard focus once it loads", async (
         onFindInSessionRequested() {},
         onFindInSessionNavigationRequested() {},
         onGatewayActivationRequested() {},
+        onGatewayPositionRequested() {},
         onNewSessionRequested() {},
         onScratchSessionRequested() {},
         onNextGatewayRequested() {},
+        onReloadGatewayRequested() {},
         onRemoveGatewayRequested() {},
         onRenameGatewayRequested() {},
         onSearchSessionsRequested() {}
