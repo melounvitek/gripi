@@ -88,7 +88,11 @@ export class WebPushController {
       return this.mutate(async () => {
         const { publicKey } = await this.prepare();
         const { subscription } = await this.bridgeRequest({ type: "push-enable", vapidKey: publicKey });
-        return this.storeBridgeSubscription(generation, subscription);
+        // The app may answer with a new endpoint while an earlier one is active, and sends no event for that.
+        const replaced = this.active && this.storedEndpoint;
+        const enabled = await this.storeBridgeSubscription(generation, subscription);
+        if (replaced && this.storedEndpoint !== replaced) await this.deleteSubscription(replaced).catch(() => {});
+        return enabled;
       });
     }
     const permission = this.window.Notification.permission === "default"

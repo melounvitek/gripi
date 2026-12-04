@@ -169,6 +169,56 @@ test("clicking the bell while the gateway stores the Android app's new subscript
   ]);
 });
 
+test("the notification test enables Web Push through the Android app and sends a test", async ({ page }) => {
+  const steps = await fakeAndroidApp(page, { "push-subscription": { subscription: null }, "push-enable": { subscription } });
+  await page.route("**/web-push/test", (route) => route.fulfill({ status: 204 }));
+  await page.goto("/notification-test");
+  const status = page.locator("[data-status]");
+  await expect(status).toHaveText("Web Push could not be enabled.");
+  await expect(page.getByRole("button", { name: "Send test notification" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Enable notifications" }).click();
+  await expect(status).toHaveText("Web Push is enabled. You can close Gripi and send a test notification.");
+  expect(steps).toEqual(["push-subscription", `push-enable ${await vapidKey(page)}`, `PUT ${subscription.endpoint}`]);
+
+  const sent = page.waitForRequest((request) => request.url().endsWith("/web-push/test") && request.method() === "POST");
+  await page.getByRole("button", { name: "Send test notification" }).click();
+  await sent;
+  await expect(status).toContainText("Test notification sent.");
+
+  await changed(page, null, subscription);
+  await expect(status).toHaveText("Web Push could not be enabled.");
+  await expect(page.getByRole("button", { name: "Send test notification" })).toBeDisabled();
+});
+
+test("enabling again on the notification test replaces the Android app's earlier subscription on the gateway", async ({ page }) => {
+  const steps = await fakeAndroidApp(page, { "push-subscription": { subscription }, "push-enable": { subscription: next } });
+  await page.goto("/notification-test");
+  const status = page.locator("[data-status]");
+  await expect(status).toHaveText("Web Push is enabled. You can close Gripi and send a test notification.");
+  const key = await vapidKey(page);
+
+  await page.getByRole("button", { name: "Enable notifications" }).click();
+
+  await expect.poll(() => steps).toEqual(["push-subscription", `PUT ${subscription.endpoint}`, `push-enable ${key}`, `PUT ${next.endpoint}`, `DELETE ${subscription.endpoint}`]);
+  await expect(status).toHaveText("Web Push is enabled. You can close Gripi and send a test notification.");
+});
+
+test("the notification test explains notifications blocked for the Android app", async ({ page }) => {
+  const steps = await fakeAndroidApp(page, { "push-subscription": { subscription: null }, "push-enable": { error: "blocked" } });
+  await page.goto("/notification-test");
+  const status = page.locator("[data-status]");
+  await expect(status).toHaveText("Web Push could not be enabled.");
+
+  await page.getByRole("button", { name: "Enable notifications" }).click();
+  await expect.poll(() => steps).toEqual(["push-subscription", `push-enable ${await vapidKey(page)}`]);
+  await expect(status).toHaveText("Notification permission is denied for this app/site. Re-enable it in system notification settings, then try again.");
+
+  await changed(page, subscription, null);
+  await expect(status).toHaveText("Web Push is enabled. You can close Gripi and send a test notification.");
+  await expect(page.getByRole("button", { name: "Send test notification" })).toBeEnabled();
+});
+
 test("turning the bell off deletes the subscription on the gateway, then in the Android app", async ({ page }) => {
   const steps = await fakeAndroidApp(page, { "push-subscription": { subscription }, "push-disable": { ok: true } });
   await page.goto("/");
