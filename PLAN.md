@@ -244,5 +244,5 @@ Local emulator on gripi-office: SDK in `~/Android/Sdk`, AVD `gripi` (Android 16,
 - [ ] Turn off the APK download: `tailscale serve --https=8445 off`
 - [ ] Remove the PoC's and the emulator's approvals from each server's `~/.pi/gripi/browser-access.json`; their push subscriptions go with them
 - [ ] Decide on the old vit1 route on gripi-office (`:8444`, `vit1-gripi-proxy.service`, `vit1-gripi-link.socket`) and run `systemctl --user reset-failed`
-- [ ] Save `~/gripi-android-signing/` in Bitwarden, then delete it from gripi-office
+- [x] Save `~/gripi-android-signing/` in Bitwarden (as a secure note with the keystore in base64), then delete it from gripi-office
 - [ ] Delete this file
