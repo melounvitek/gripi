@@ -32,6 +32,35 @@ go vet ./...
 govulncheck ./...
 ```
 
+## Android app
+
+The Android app in `android/` builds with the Java from `android/.mise.toml` and the Android SDK, which `android/bin/setup-sdk` installs into `$ANDROID_HOME`, or `~/Android/Sdk`. With `--emulator`, it also installs the emulator and creates its virtual device `gripi`:
+
+```sh
+mise -C android exec -- bin/setup-sdk --emulator
+mise run android-check  # unit tests and lint
+mise run android-build  # the debug APK, in android/app/build/outputs/apk/debug/
+```
+
+The instrumented tests run on the running emulator or a connected phone, and need no gateway, as each test serves its own pages. Start the emulator without a window, which on Linux needs access to `/dev/kvm`, such as through the `kvm` group, and run them once it has started:
+
+```sh
+"${ANDROID_HOME:-$HOME/Android/Sdk}/emulator/emulator" -avd gripi -no-window -no-audio -gpu swiftshader_indirect
+mise run android-e2e  # in another terminal
+```
+
+CI runs the unit tests, lint and the debug build for pull requests that change `android/`, but not the instrumented tests.
+
+Pushing a tag `android-v<N>`, such as `android-v2`, builds the release APK with version N, signed with the release key from the repository's secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, and attaches it as `gripi.apk` to a GitHub release for the tag. Each release needs a higher N than the last, as phones refuse to go back to a lower one. To build a signed release locally, with the keystore file and its password:
+
+```sh
+cd android
+read -rsp 'Keystore password: ' ANDROID_KEYSTORE_PASSWORD && export ANDROID_KEYSTORE_PASSWORD
+ANDROID_KEYSTORE_FILE=/path/to/gripi-release.p12 mise exec -- ./gradlew assembleRelease -PversionCode=N
+```
+
+The APK is `android/app/build/outputs/apk/release/app-release.apk`. Debug builds and releases are signed with different keys, so neither installs over the other: uninstall the one on the phone first, which loses its gateways and logins.
+
 ## Workers over SSH
 
 The worker tests run the helper under `systemd-run --user` on this machine when a systemd user manager is available, and skip otherwise. Tests of the real `ssh`, with saturated channels, a link that stalls in one direction, a master connection that dies and the forward of main's `gripi` socket over a stale socket file, are opt-in:
