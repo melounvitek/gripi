@@ -185,13 +185,15 @@ class MainActivity : Activity() {
                 if (!request.isForMainFrame) return
                 offline[server.id] = error.description.toString()
                 retrying -= server.id
-                renderPanel()
+                if (server.id == list.activeId) renderPanel()
             }
 
             // Also after an error, which comes first.
             override fun onPageFinished(view: WebView, url: String) {
-                if (retrying.remove(server.id)) offline -= server.id
-                renderPanel()
+                if (retrying.remove(server.id)) {
+                    offline -= server.id
+                    if (server.id == list.activeId) renderPanel()
+                }
                 readSidebar(server.id)
             }
 
@@ -361,7 +363,8 @@ class MainActivity : Activity() {
         renderPanel()
     }
 
-    // Says that the server in front is not reachable, like the desktop app's offline panel.
+    // Says that the server in front is not reachable, like the desktop app's offline panel. Pages call it only when that
+    // changes, since drawing it again under a finger loses the tap.
     private fun renderPanel() {
         pages.removeView(panel)
         panel = null
