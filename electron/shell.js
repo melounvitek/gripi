@@ -8,6 +8,7 @@ const webviews = new Map();
 const offlineGateways = new Map();
 const loadingGateways = new Map();
 const gatewayActivity = new Map();
+let isAddingGateway = false;
 let isRemovingGateway = false;
 let draggedGatewayId = null;
 
@@ -20,6 +21,9 @@ window.addEventListener("unhandledrejection", (event) => {
 });
 
 window.gripiDesktop.onAddGatewayRequested(() => {
+  // A new form would let the server that is being added be added again.
+  if (isAddingGateway) return;
+
   renameDraft = null;
   setupDraft = { name: "", url: "http://localhost:4567/" };
   render();
@@ -430,7 +434,12 @@ function setupPanel(draft) {
     cancelLabel: config.gateways.length > 0 ? "Cancel" : null,
     showName: false,
     onSave: async ({ url }) => {
-      config = await window.gripiDesktop.addGateway({ url });
+      isAddingGateway = true;
+      try {
+        config = await window.gripiDesktop.addGateway({ url });
+      } finally {
+        isAddingGateway = false;
+      }
       setupDraft = null;
       render();
     },

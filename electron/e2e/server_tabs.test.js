@@ -163,7 +163,8 @@ test("a server added by its URL alone is named after its instance name, or its a
   };
 
   await addServer(`${serverUrl}/devbox`);
-  // While it waits for the name, the form can be neither sent again nor cancelled.
+  // While it waits for the name, the form can be neither sent again, opened anew nor cancelled.
+  await fileMenu("Add Server…");
   await expect(window.getByRole("button", { name: "Add and Open" })).toBeDisabled();
   await expect(window.getByRole("button", { name: "Cancel" })).toBeDisabled();
   tellName({ name: "Gripi (devbox)", gripi_instance_name: "devbox" });
