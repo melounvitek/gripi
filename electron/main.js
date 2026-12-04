@@ -132,14 +132,14 @@ function registerGatewayConfigIpc() {
     return config;
   });
 
-  // Only the File menu turns PC access on, after its warning, so these keep what the menu set.
-  ipcMain.handle("gateway-config:add-gateway", async (_event, gateway) => {
-    // A server added by its URL alone takes its instance name, or its address when it doesn't tell it.
-    const name = await fetchInstanceName(gateway?.url);
-    applyConfig(writeGatewayConfig(gatewayConfigPath(), addGateway(config, { ...gateway, name, pcAccessOrigin: undefined })));
+  // A server added by its URL alone takes its instance name, or its address when it doesn't tell it.
+  ipcMain.handle("gateway-config:add-gateway", async (_event, { url }) => {
+    const name = await fetchInstanceName(url);
+    applyConfig(writeGatewayConfig(gatewayConfigPath(), addGateway(config, { url, name })));
     return config;
   });
 
+  // Only the File menu turns PC access on, after its warning, so this keeps what the menu set.
   ipcMain.handle("gateway-config:save-gateway", (_event, gateway) => {
     const pcAccessOrigin = config.gateways.find((existingGateway) => existingGateway.id === gateway?.id)?.pcAccessOrigin;
     applyConfig(writeGatewayConfig(gatewayConfigPath(), saveGateway(config, { ...gateway, pcAccessOrigin })));

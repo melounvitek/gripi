@@ -32,11 +32,16 @@ test("reads the instance name from the server's web app manifest", async (t) => 
 });
 
 test("has no name for a server that doesn't tell it", async (t) => {
+  const namedServer = await serverUrl(t, sendManifest({ gripi_instance_name: "office" }));
+  const redirectingServer = await serverUrl(t, (_request, response) => (
+    response.writeHead(302, { Location: new URL("/manifest.webmanifest", namedServer).toString() }).end()
+  ));
   const olderServer = await serverUrl(t, sendManifest({ name: "Gripi (office)" }));
   const failingServer = await serverUrl(t, (_request, response) => response.writeHead(500).end());
   const otherServer = await serverUrl(t, (_request, response) => response.end("<!doctype html>"));
   const silentServer = await serverUrl(t, () => {});
 
+  assert.equal(await fetchInstanceName(redirectingServer), "");
   assert.equal(await fetchInstanceName(olderServer), "");
   assert.equal(await fetchInstanceName(failingServer), "");
   assert.equal(await fetchInstanceName(otherServer), "");
