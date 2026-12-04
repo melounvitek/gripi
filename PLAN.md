@@ -146,6 +146,7 @@ Deviations in round 1:
 
 - The instrumented tests' stub servers run inside the test's process on the emulator's `localhost` (OkHttp's `MockWebServer`), not on the host at `10.0.2.2`. `connectedAndroidTest` then needs nothing running on the host, each test serves its own pages, and servers on several ports give the several origins that profiles and links need.
 - Only http and https links open outside the app, as in the desktop app (`electron/main.js` `safeExternalUrl`); other schemes, such as `mailto:`, go nowhere. A page out of sight, behind another tab or a Servers screen, neither switches tabs nor opens the browser.
+- On a WebView without `MULTI_PROFILE`, servers share the default profile, and the form refuses a second server on a host that another one has, whose cookies, and so logins, it would share. Open from the review: whether to also check saved servers at start (a device transfer from another phone could bring two) and drop the removal dialog's promise to delete the login there, or to require profiles and refuse to run without them.
 - A removed server's profile is always deleted on the next start, not right away: WebView keeps a profile that it loaded in use until the app's process ends (`Cannot delete in-use profile`, even after `destroy()`). The plan's retry on the next start covers it.
 
 Found in round 1:
