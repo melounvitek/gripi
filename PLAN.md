@@ -125,16 +125,21 @@ Each round is test first and ends in one or more commits. Native touch controls 
 
 ### Round 1: tabs and servers
 
-- [ ] `android/` Gradle project: wrapper, AGP 8.13, Kotlin 2.2, `compileSdk`/`targetSdk 36`, `minSdk 30`, `android/.mise.toml` with Java 17, `android/bin/setup-sdk`
-- [ ] mise tasks: `android-check` (unit tests and lint), `android-build`, `android-e2e`
-- [ ] CI job `android` on pull requests that change `android/`: unit tests, lint, debug build
-- [ ] Server storage with normalization (unit tests)
-- [ ] Tab line, one WebView and profile per server, focus on switch, `mark_read=0` for servers not in front, insets
-- [ ] Activity on the tabs (instrumented test against a stub page)
-- [ ] First run opens Add server; Servers list with ↑ ↓, edit, remove; `⋮` with Reload and Servers
-- [ ] Not-reachable panel with Retry and Edit; renderer crash recovery; reopening on the last server
+- [x] `android/` Gradle project: wrapper, AGP 8.13, Kotlin 2.2, `compileSdk`/`targetSdk 36`, `minSdk 30`, `android/.mise.toml` with Java 17, `android/bin/setup-sdk`
+- [x] mise tasks: `android-check` (unit tests and lint), `android-build`, `android-e2e`
+- [x] CI job `android` on pull requests that change `android/`: unit tests, lint, debug build (checked with actionlint; runs on GitHub with the first pull request)
+- [x] Server storage with normalization (unit tests)
+- [x] Tab line, one WebView and profile per server, focus on switch, `mark_read=0` for servers not in front, insets
+- [x] Activity on the tabs (instrumented test against a stub page)
+- [x] First run opens Add server; Servers list with ↑ ↓, edit, remove; `⋮` with Reload and Servers
+- [x] Not-reachable panel with Retry and Edit; renderer crash recovery; reopening on the last server
 - [ ] Links, Cloudflare Access, `window.open` in place, the export notice, Back
 - [ ] File picker and microphone
+
+Deviations in round 1:
+
+- The instrumented tests' stub servers run inside the test's process on the emulator's `localhost` (OkHttp's `MockWebServer`), not on the host at `10.0.2.2`. `connectedAndroidTest` then needs nothing running on the host, each test serves its own pages, and servers on several ports give the several origins that profiles and links need.
+- A removed server's profile is always deleted on the next start, not right away: WebView keeps a profile that it loaded in use until the app's process ends (`Cannot delete in-use profile`, even after `destroy()`). The plan's retry on the next start covers it.
 
 ### Round 2: notifications
 

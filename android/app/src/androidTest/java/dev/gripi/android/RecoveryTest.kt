@@ -1,0 +1,79 @@
+package dev.gripi.android
+
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class RecoveryTest : AppHarness() {
+    @Test
+    fun aServerThatIsNotReachableSaysSoWithRetryAndEdit() {
+        val gone = stub("office").apply { shutdown() }
+        launch(gone, stub("jb-mac"))
+
+        eventually { onView(withText("office is not reachable")).check(matches(isDisplayed())) }
+        tab("jb-mac").perform(click())
+        onView(withText("office is not reachable")).check(doesNotExist())
+        tab("office").perform(click())
+
+        val office = stub("office", gone.port)
+        onView(withText("Retry")).perform(click())
+        eventually { onView(withText("office is not reachable")).check(doesNotExist()) }
+        assertEquals(listOf("/"), office.paths)
+        assertTrue(isShown("office"))
+    }
+
+    @Test
+    fun savingTheFormOfAServerThatIsNotReachableTriesItAgain() {
+        val gone = stub("office").apply { shutdown() }
+        launch(gone)
+
+        eventually { onView(withText("Edit")).perform(click()) }
+        onView(withId(R.id.server_url)).check(matches(withText(gone.url))).perform(replaceText("${gone.url}sessions"))
+        val office = stub("office", gone.port)
+        onView(withText("Save")).perform(click())
+
+        eventually { onView(withText("office is not reachable")).check(doesNotExist()) }
+        assertEquals(listOf("/sessions"), office.paths)
+        assertTrue(isShown("office"))
+    }
+
+    @Test
+    fun aPageWhoseRendererEndedLoadsAgain() {
+        val office = stub("office")
+        val mac = stub("jb-mac")
+        launch(office, mac)
+        eventually { assertEquals("/?mark_read=0", path("jb-mac")) }
+        val crashed = webView("office")
+
+        onActivity { crashed.loadUrl("chrome://crash") }
+
+        eventually {
+            assertTrue(webView("office") !== crashed)
+            assertEquals("/", path("office"))
+            assertEquals("/?mark_read=0", path("jb-mac"))
+        }
+        assertTrue(isShown("office"))
+        eventually { assertEquals("true", js("office", "document.hasFocus()")) }
+    }
+
+    @Test
+    fun theAppOpensOnTheServerThatWasInFront() {
+        launch(stub("office"), stub("jb-mac"))
+        tab("jb-mac").perform(click())
+
+        relaunch()
+
+        assertTrue(isShown("jb-mac"))
+    }
+}

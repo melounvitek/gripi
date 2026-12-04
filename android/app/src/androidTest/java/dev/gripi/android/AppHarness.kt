@@ -26,7 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 // A server of the test's own, inside the test's process, with a page that shows the path asked for.
-class StubServer(val name: String) {
+class StubServer(val name: String, port: Int = 0) {
     private val server = MockWebServer()
     val paths = CopyOnWriteArrayList<String>()
 
@@ -45,10 +45,11 @@ class StubServer(val name: String) {
                 )
             }
         }
-        server.start()
+        server.start(port)
     }
 
-    val url: String get() = server.url("/").toString()
+    val url = server.url("/").toString()
+    val port = server.port
 
     fun shutdown() = server.shutdown()
 }
@@ -59,13 +60,19 @@ abstract class AppHarness {
     private val stubs = mutableListOf<StubServer>()
     lateinit var scenario: ActivityScenario<MainActivity>
 
-    fun stub(name: String) = StubServer(name).also { stubs += it }
+    fun stub(name: String, port: Int = 0) = StubServer(name, port).also { stubs += it }
 
     // Starts the app with a server for each stub, named like it, with the first one in front unless told otherwise.
     fun launch(vararg servers: StubServer, active: String? = servers.firstOrNull()?.name): ActivityScenario<MainActivity> {
         ServerStore(context).list = ServerList(servers.map { Server(it.name, it.name, it.url) }, active)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         return scenario
+    }
+
+    // Starts the app again, as after Android ended it.
+    fun relaunch() {
+        scenario.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
     @After
