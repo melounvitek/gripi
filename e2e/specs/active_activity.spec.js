@@ -839,6 +839,8 @@ test("tool output that arrives while following still scrolls in one step", async
   const output = Array.from({ length: 30 }, (_, index) => `Output line ${index + 1}`).join("\n");
   await deliver(start("after-reveal", "bash", { command: "npm test" }), { type: "tool_execution_update", toolCallId: "after-reveal", toolName: "bash", partialResult: { content: [{ type: "text", text: output }] } });
   await expect(page.locator('[data-tool-call-id="after-reveal"]')).toContainText("Output line 30");
+  // The card arrives hidden and shows a frame later in the Active now group, which the view then follows.
+  await expect(page.locator('[data-tool-call-id="after-reveal"]')).toBeInViewport();
   await expect.poll(fromBottom).toBeLessThan(2);
   const recorded = await frames();
   expect(recorded.some((frame, index) => index > 0 && frame.top !== recorded[index - 1].top)).toBe(true);

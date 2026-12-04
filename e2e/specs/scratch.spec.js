@@ -15,8 +15,10 @@ function scratchButton(page) {
 }
 
 // The button blinks while Pi works, and shows a dot when Pi finished while the overlay was hidden.
+// In one step, as a sidebar refresh replaces the button, and a removed button has no style, which reads as finished.
 function scratchButtonState(page) {
-  return scratchButton(page).evaluate((button) => {
+  return page.evaluate(() => {
+    const button = document.querySelector("[data-scratch-toggle]");
     if (getComputedStyle(button).animationName === "progress-blink") return "working";
     return getComputedStyle(button, "::after").content === "none" ? "idle" : "finished";
   });

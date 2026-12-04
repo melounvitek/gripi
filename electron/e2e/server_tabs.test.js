@@ -174,10 +174,12 @@ test("a server added by its URL alone is named after its instance name, or its a
     await fileMenu("Add Server…");
     await expect(window.locator("input[name=name]")).toBeHidden();
     await window.locator("input[name=url]").fill(url);
-    await window.getByRole("button", { name: "Add and Open" }).click();
+    // A click can land in a server view that is still attaching behind the form, while Enter goes to the field.
+    await window.locator("input[name=url]").press("Enter");
   };
 
   await addServer(`${serverUrl}/devbox`);
+  await expect(window.getByRole("button", { name: "Add and Open" })).toBeDisabled();
   // While it waits for the name, the form can be neither sent again, opened anew nor cancelled.
   await fileMenu("Add Server…");
   await expect(window.getByRole("button", { name: "Add and Open" })).toBeDisabled();

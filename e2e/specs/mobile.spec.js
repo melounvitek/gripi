@@ -10,6 +10,7 @@ test("read images stay visible with their activity collapsed and open on the fir
   await page.goto(`/?session_search=${encodeURIComponent(sessions.imageRead)}`);
   await page.locator('label[aria-label="Open sessions"]').tap();
   await page.getByRole("link", { name: new RegExp(sessions.imageRead) }).tap();
+  await expect(page.getByRole("heading", { level: 1, name: sessions.imageRead })).toBeVisible();
   await sendPrompt(page, prompts.imageRead);
   await expectRunFinished(page);
 
