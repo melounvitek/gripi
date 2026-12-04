@@ -575,7 +575,9 @@ export class ConversationController {
     });
     messages.forEach((message) => {
       delete message.dataset.focusActivityGroup;
-      delete message.dataset.focusActivityExpanded;
+      // Open blocks stay shown while the summaries are rebuilt. The page is measured in between, such as for the running
+      // group, and would otherwise find the conversation shorter and pull the view up.
+      if (!expandedMessages.has(message)) delete message.dataset.focusActivityExpanded;
     });
     let replacementFocus = null;
     this.refreshActiveActivity(messages);
