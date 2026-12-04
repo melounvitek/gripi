@@ -294,7 +294,7 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != PICK_FILES) return
-        val picked = if (resultCode != RESULT_OK || data == null) emptyList() else data.clipData?.let { clip -> List(clip.itemCount) { clip.getItemAt(it).uri } } ?: listOfNotNull(data.data)
+        val picked = if (resultCode != RESULT_OK || data == null) emptyList() else data.clipData?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } } ?: listOfNotNull(data.data)
         // Not file:// paths, through which the picking app could hand the page the app's own files.
         pickedFiles?.onReceiveValue(picked.filter { it.scheme == ContentResolver.SCHEME_CONTENT }.toTypedArray().takeIf { it.isNotEmpty() })
         pickedFiles = null

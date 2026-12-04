@@ -51,7 +51,12 @@ class MediaTest : AppHarness() {
         }
         // A picking app could also answer with the app's own files, which the page must not get.
         val secret = Uri.fromFile(File(context.filesDir, "secret.png").apply { writeText("secret") })
-        val picked = Intent().apply { clipData = ClipData.newRawUri("", image("a.png")).apply { listOf(image("b.png"), secret).forEach { addItem(ClipData.Item(it)) } } }
+        val picked = Intent().apply {
+            clipData = ClipData.newRawUri("", image("a.png")).apply {
+                listOf(image("b.png"), secret).forEach { addItem(ClipData.Item(it)) }
+                addItem(ClipData.Item("text, which has no URI"))
+            }
+        }
         val pickers = captureIntents(Intent.ACTION_GET_CONTENT, picked)
         launch(office)
         eventually { assertEquals("/", path("office")) }
