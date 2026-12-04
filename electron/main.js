@@ -492,7 +492,8 @@ function showGatewayNotification(event, payload) {
   const title = stringPayloadValue(payload?.title) || "Gripi";
   const body = stringPayloadValue(payload?.body) || "Notification from Gripi.";
   const url = resolveSameOriginUrl(payload?.url || "/", gateway.allowedOrigin);
-  const notification = new Notification({ title, body, icon: WINDOW_ICON_PATH });
+  const name = config.gateways.find(({ id }) => id === gateway.gatewayId)?.name;
+  const notification = new Notification({ title: name ? `[${name}] ${title}` : title, body, icon: WINDOW_ICON_PATH });
   notification.on("click", () => {
     if (mainWindow) {
       if (gateway.gatewayId) mainWindow.webContents.send("gateway:activate-requested", gateway.gatewayId);

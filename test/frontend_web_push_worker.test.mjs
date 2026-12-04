@@ -59,6 +59,16 @@ test("a plain push shows its body as it is, such as the command of a sudo reques
   assert.equal(shown[0][1].body, "sudo: find /srv -name \"*secret*\" -exec echo `id` <b> {} +");
 });
 
+test("the gateway's name, which its service worker knows, leads each notification's title", async () => {
+  const shown = [];
+  const worker = { ...fakeWorker(shown, []), gripiInstanceName: "office" };
+
+  await globalThis.gripiDisplayPushNotification({ type: "gripi-notification", title: "Fix tests", body: "Done", url: "/" }, worker);
+  await globalThis.gripiDisplayPushNotification({ type: "gripi-notification-test" }, worker);
+
+  assert.deepEqual(shown.map(([title]) => title), ["[office] Fix tests", "[office] Gripi"]);
+});
+
 test("test pushes remain visible while the notification page is focused", async () => {
   const shown = [];
   const worker = fakeWorker(shown, [page("")]);

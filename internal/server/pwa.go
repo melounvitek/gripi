@@ -1,6 +1,9 @@
 package server
 
-import "net/http"
+import (
+	"encoding/json"
+	"net/http"
+)
 
 const (
 	gripiIconG    = `<path fill="#F24405" d="M0 0H300V100H100V300H200V200H300V400H0Z"/>`
@@ -126,7 +129,8 @@ func (app *application) maskableAppIcon(response http.ResponseWriter, _ *http.Re
 func (app *application) serviceWorker(response http.ResponseWriter, _ *http.Request) {
 	response.Header().Set("Content-Type", "application/javascript;charset=utf-8")
 	response.Header().Set("Cache-Control", "no-cache")
-	_, _ = response.Write([]byte(serviceWorker))
+	instanceName, _ := json.Marshal(app.config.InstanceName)
+	_, _ = response.Write([]byte("self.gripiInstanceName = " + string(instanceName) + ";\n" + serviceWorker))
 }
 
 func (app *application) notificationTest(response http.ResponseWriter, request *http.Request) {
