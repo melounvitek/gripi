@@ -47,7 +47,7 @@ data class ServerList(val servers: List<Server> = emptyList(), val activeId: Str
         val target = origin(url) ?: return Route.ToBrowser
         if (target == byId(fromId)?.url?.let(::origin)) return Route.InPlace
         // Cloudflare Access ties its login to cookies set in the page that it returns to.
-        if (target.startsWith("https://") && target.endsWith(".cloudflareaccess.com")) return Route.InPlace
+        if (target.startsWith("https://") && URI(target).host.endsWith(".cloudflareaccess.com")) return Route.InPlace
         return servers.firstOrNull { origin(it.url) == target }?.let { Route.ToServer(it.id) } ?: Route.ToBrowser
     }
 

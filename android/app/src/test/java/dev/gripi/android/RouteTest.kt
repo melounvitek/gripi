@@ -27,6 +27,7 @@ class RouteTest {
     @Test
     fun `Cloudflare Access logins stay in the page, which needs their cookies`() {
         assertEquals(Route.InPlace, list.route("https://team.cloudflareaccess.com/cdn-cgi/access/login", "office"))
+        assertEquals(Route.InPlace, list.route("https://team.cloudflareaccess.com:8443/", "office"))
         assertEquals(Route.ToBrowser, list.route("http://team.cloudflareaccess.com/", "office"))
         assertEquals(Route.ToBrowser, list.route("https://cloudflareaccess.com.example.com/", "office"))
     }
