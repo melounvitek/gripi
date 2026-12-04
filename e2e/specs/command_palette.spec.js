@@ -10,7 +10,7 @@ const input = (page) => dialog(page).getByRole("combobox");
 const options = (page) => dialog(page).getByRole("option");
 const status = (page) => dialog(page).getByRole("status");
 const command = (page, name) => dialog(page).getByRole("option", { name, exact: true });
-const heading = (page, name) => page.getByRole("heading", { level: 1, name, exact: true });
+const heading = (page, name) => page.locator(".session-header").getByText(name, { exact: true });
 const composer = (page) => page.getByLabel("Message to Pi");
 const sessionNames = (page, group) => dialog(page).getByRole("group", { name: group, exact: true }).locator(".command-palette-name");
 
