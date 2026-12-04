@@ -343,6 +343,8 @@ class MainActivity : Activity() {
         list = list.activate(id ?: return)
         store.list = list
         for ((serverId, webView) in webViews) webView.visibility = if (serverId == list.activeId) View.VISIBLE else View.GONE
+        // The keyboard was for the page that was in front.
+        window.insetsController?.hide(WindowInsets.Type.ime())
         // Otherwise the page has no focus until it's touched, and tells the server that nobody looks at it.
         webViews[list.activeId]?.requestFocus()
         renderTabs()

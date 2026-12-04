@@ -1,9 +1,13 @@
 package dev.gripi.android
 
+import android.view.WindowInsets
+import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.hamcrest.Matchers.equalTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,6 +33,20 @@ class TabsTest : AppHarness() {
         assertTrue(isShown("jb-mac"))
         assertFalse(isShown("office"))
         assertEquals("false", js("office", "document.hasFocus()"))
+    }
+
+    @Test
+    fun switchingTabsPutsTheKeyboardAway() {
+        val office = stub("office").apply { extra = """<textarea style="position: fixed; inset: 0"></textarea>""" }
+        launch(office, stub("jb-mac"))
+        eventually { assertEquals("/", path("office")) }
+        val keyboardShown = { onActivity { it.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime()) } }
+
+        onView(withTagValue(equalTo("office"))).perform(click())
+        eventually { assertTrue(keyboardShown()) }
+        tab("jb-mac").perform(click())
+
+        eventually { assertFalse(keyboardShown()) }
     }
 
     @Test
