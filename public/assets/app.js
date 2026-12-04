@@ -72,7 +72,7 @@ const scratchController = new ScratchController(document, window, focusConversat
 // The Hermes panel's page and the scratch overlay's share sessionStorage with the page around them, so they keep their
 // notification identity apart. Gripi notifies of nothing in a scratch session, so its page reports none.
 const notificationPresenceController = new NotificationPresenceController(document, window, scratchController.page ? () => "" : currentSessionPath, undefined, undefined, hermesPanelController.panelPage ? ":hermes-panel" : scratchController.page ? ":scratch" : "", () => hermesPanelController.lookedAt());
-const webPushController = new WebPushController(window, navigator);
+const webPushController = new WebPushController(window, navigator, undefined, updateNotificationToggle);
 const notifyAccessRequest = (title, body, tag) =>
   showGripiNotification(title, body, window.location.href, tag).catch(() => {});
 const browserAccessController = new BrowserAccessRequestController(document, notifyAccessRequest);
@@ -194,7 +194,6 @@ let sessionNavigationPending = false;
 let promptSubmissionGeneration = 0;
 let sessionStatusRequestVersion = 0;
 let notificationRegistration = null;
-let webPushEnabled = false;
 const notifiedFinalReplyKeys = new Set();
 let pendingFinalAssistantReply = null;
 const MAIN_SESSION_HISTORY_KEY = "gripi-main-session-history";
@@ -868,14 +867,14 @@ function notificationsDisabled() {
 function notificationsEnabled() {
   if (notificationsDisabled()) return false;
   if (desktopNotificationAvailable()) return true;
-  if (webPushController.available()) return webPushEnabled;
+  if (webPushController.available()) return webPushController.enabled();
   return ("Notification" in window) && Notification.permission === "granted";
 }
 
 function notificationToggleState() {
   if (notificationsDisabled()) return { name: "off", title: "Notifications off — click to enable" };
   if (notificationsEnabled()) return { name: "enabled", title: "Notifications on — click to disable" };
-  if (!desktopNotificationAvailable() && ("Notification" in window) && Notification.permission === "denied") return { name: "blocked", title: "Notifications blocked — click for setup help" };
+  if (webPushController.blocked || (!desktopNotificationAvailable() && ("Notification" in window) && Notification.permission === "denied")) return { name: "blocked", title: "Notifications blocked — click for setup help" };
   return { name: "enable", title: "Enable notifications" };
 }
 
@@ -893,7 +892,6 @@ function updateNotificationToggle() {
 async function toggleNotifications() {
   if (notificationsEnabled()) {
     localStorage.setItem("gripi:notifications-disabled", "true");
-    webPushEnabled = false;
     updateNotificationToggle();
     if (webPushController.available()) await webPushController.disable();
     return;
@@ -905,13 +903,13 @@ async function toggleNotifications() {
     return;
   }
 
-  if (!notificationAvailable() || Notification.permission === "denied") {
+  if (!webPushController.bridge && (!notificationAvailable() || Notification.permission === "denied")) {
     window.location.href = "/notification-test";
     return;
   }
 
   if (webPushController.available()) {
-    webPushEnabled = await webPushController.enable();
+    await webPushController.enable();
   } else if (Notification.permission === "default") {
     await Notification.requestPermission();
   }
@@ -3950,10 +3948,7 @@ window.addEventListener("popstate", () => switchSession(window.location.href, { 
 function bootstrapPage() {
   gatewayUpdateController.cleanNavigation();
   webPushController.prepare().catch(() => {});
-  webPushController.reconcile().then((enabled) => {
-    webPushEnabled = enabled;
-    updateNotificationToggle();
-  }).catch(() => {});
+  webPushController.reconcile().then(updateNotificationToggle).catch(() => {});
   sidebarController.initialize();
   sessionActionsController.initialize();
   hermesPanelController.initialize();

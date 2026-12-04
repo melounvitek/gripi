@@ -3,7 +3,8 @@ import { WebPushController } from "./web_push.js";
 const enableButton = document.querySelector("[data-enable]");
 const sendButton = document.querySelector("[data-send]");
 const statusBox = document.querySelector("[data-status]");
-const webPushController = new WebPushController(window, navigator);
+const webPushController = new WebPushController(window, navigator, undefined, showWebPushState);
+const PERMISSION_DENIED = "Notification permission is denied for this app/site. Re-enable it in system notification settings, then try again.";
 
 function setStatus(message, error = false) {
   statusBox.textContent = message;
@@ -18,6 +19,12 @@ function notificationAvailable() {
   return desktopNotificationAvailable() || webPushController.available();
 }
 
+function showWebPushState(enabled) {
+  sendButton.disabled = !enabled;
+  if (webPushController.blocked) setStatus(PERMISSION_DENIED, true);
+  else setStatus(enabled ? "Web Push is enabled. You can close Gripi and send a test notification." : "Web Push could not be enabled.", !enabled);
+}
+
 async function refreshState() {
   if (!notificationAvailable()) {
     enableButton.disabled = true;
@@ -29,14 +36,12 @@ async function refreshState() {
   if (desktopNotificationAvailable()) {
     sendButton.disabled = false;
     setStatus("Desktop notifications are available. Tap Send test notification.");
-  } else if (Notification.permission === "granted") {
-    const enabled = await webPushController.reconcile();
-    sendButton.disabled = !enabled;
-    setStatus(enabled ? "Web Push is enabled. You can close Gripi and send a test notification." : "Web Push could not be enabled.", !enabled);
+  } else if (webPushController.bridge || Notification.permission === "granted") {
+    showWebPushState(await webPushController.reconcile());
   } else if (Notification.permission === "denied") {
     enableButton.disabled = true;
     sendButton.disabled = true;
-    setStatus("Notification permission is denied for this app/site. Re-enable it in system notification settings, then try again.", true);
+    setStatus(PERMISSION_DENIED, true);
   } else {
     sendButton.disabled = true;
     setStatus("Permission has not been requested yet. Tap Enable notifications.");
@@ -51,6 +56,10 @@ enableButton.addEventListener("click", async () => {
     }
     setStatus("Requesting notification permission…");
     const enabled = await webPushController.enable();
+    if (webPushController.bridge) {
+      showWebPushState(enabled);
+      return;
+    }
     if (!enabled && Notification.permission !== "denied") throw new Error("Web Push could not be enabled.");
     await refreshState();
   } catch (error) {
