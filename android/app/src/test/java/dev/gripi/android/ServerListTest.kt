@@ -33,6 +33,14 @@ class ServerListTest {
     }
 
     @Test
+    fun `a server's manifest names it after its instance name`() {
+        assertEquals("office", instanceName("""{"name": "Gripi (office)", "short_name": "Gripi (office)", "gripi_instance_name": "office"}"""))
+        for (manifest in listOf("""{"name": "Gripi (office)", "short_name": "Gripi (office)"}""", """{"gripi_instance_name": 1}""", "<!doctype html>", "")) {
+            assertNull(manifest, instanceName(manifest))
+        }
+    }
+
+    @Test
     fun `an added server comes last and in front`() {
         val added = list.add("https://gripi-jb-devbox.tail8fd8b2.ts.net", "", "devbox")!!
 

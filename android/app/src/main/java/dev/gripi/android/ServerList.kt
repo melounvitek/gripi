@@ -2,7 +2,9 @@ package dev.gripi.android
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 
 // Where a page's link goes, like electron/navigation.js: within its server, to another server's tab, or to the browser.
 sealed interface Route {
@@ -93,6 +95,22 @@ private fun defaultName(url: String): String {
     val host = URI(url).host
     return if (host.startsWith("[") || host.matches(Regex("""\d+(\.\d+){3}"""))) host else host.substringBefore('.')
 }
+
+// The instance name that the Gripi server at the URL tells in its web app manifest, which needs no login, or null when it
+// doesn't tell it in time. It follows no redirect, which could lead to another server. Not on Android's main thread.
+fun fetchInstanceName(url: String): String? = runCatching {
+    val connection = URL(URL(url), "/manifest.webmanifest").openConnection() as HttpURLConnection
+    try {
+        connection.connectTimeout = 3000
+        connection.readTimeout = 3000
+        connection.instanceFollowRedirects = false
+        if (connection.responseCode == 200) instanceName(connection.inputStream.bufferedReader().readText()) else null
+    } finally {
+        connection.disconnect()
+    }
+}.getOrNull()
+
+fun instanceName(manifest: String): String? = runCatching { JSONObject(manifest).opt("gripi_instance_name") as? String }.getOrNull()
 
 // Null for anything but an http or https URL with a host.
 fun normalizeUrl(candidate: String): String? {

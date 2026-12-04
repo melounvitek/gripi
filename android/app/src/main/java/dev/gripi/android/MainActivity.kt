@@ -55,6 +55,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.concurrent.thread
 
 // What a server's sidebar tells of its sessions: whether Pi works in one, and whether one has an unread reply.
 private data class Sidebar(val working: Boolean, val unread: Boolean, val currentUnread: Boolean)
@@ -662,33 +663,51 @@ class MainActivity : Activity() {
         })
     }
 
-    // Adds a server, or edits one. On the first run, there's nowhere to go back to.
+    // Adds a server by its URL, named after the server, or edits one's URL and name. On the first run, there's nowhere to go
+    // back to.
     private fun showForm(server: Server?) {
         val firstRun = list.servers.isEmpty()
         val url = field(R.id.server_url, server?.url ?: "https://", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         url.hint = "https://"
-        val name = field(R.id.server_name, server?.name.orEmpty(), InputType.TYPE_CLASS_TEXT)
+        val name = server?.let { field(R.id.server_name, it.name, InputType.TYPE_CLASS_TEXT) }
         val error = text("", 12f, R.color.danger).apply { visibility = View.GONE }
-        val save = button("Save", ButtonKind.PRIMARY) {
+        lateinit var save: View
+        save = button("Save", ButtonKind.PRIMARY) {
+            // The keyboard's Done clicks it too.
+            if (!save.isEnabled) return@button
             val id = UUID.randomUUID().toString()
-            val newList = if (server == null) list.add(url.text.toString(), name.text.toString(), id) else list.edit(server.id, url.text.toString(), name.text.toString(), id)
+            val typed = url.text.toString()
             val problem = when {
-                newList == null -> "Enter an http or https URL."
+                normalizeUrl(typed) == null -> "Enter an http or https URL."
                 // Without profiles, two servers on one host would share their cookies, and with them their logins.
-                !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) && list.sharesHost(url.text.toString(), server?.id) -> "Update Android System WebView to keep two servers on one host apart."
+                !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) && list.sharesHost(typed, server?.id) -> "Update Android System WebView to keep two servers on one host apart."
                 else -> null
             }
-            if (newList == null || problem != null) {
+            if (problem != null) {
                 error.text = problem
                 error.visibility = View.VISIBLE
                 return@button
             }
-            // An added server opens in front, where it may ask to log in.
-            if (server == null) closeAllScreens() else closeScreen()
-            update(newList)
+            if (server != null && name != null) {
+                closeScreen()
+                update(list.edit(server.id, typed, name.text.toString(), id)!!)
+                return@button
+            }
+            // Waiting for the server's name, a second click would add it twice.
+            save.isEnabled = false
+            save.alpha = 0.3f
+            thread {
+                val instanceName = fetchInstanceName(normalizeUrl(typed)!!)
+                runOnUiThread {
+                    // Unless the form was left meanwhile, the added server opens in front, where it may ask to log in.
+                    if (!url.isAttachedToWindow) return@runOnUiThread
+                    closeAllScreens()
+                    update(list.add(typed, instanceName.orEmpty(), id)!!)
+                }
+            }
         }
-        name.imeOptions = EditorInfo.IME_ACTION_DONE
-        name.setOnEditorActionListener { _, _, _ -> save.performClick() }
+        (name ?: url).imeOptions = EditorInfo.IME_ACTION_DONE
+        (name ?: url).setOnEditorActionListener { _, _, _ -> save.performClick() }
         val buttons = LinearLayout(this).apply {
             addView(save)
             if (!firstRun) addView(button("Cancel", ButtonKind.PLAIN, ::closeScreen), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
@@ -702,9 +721,12 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(20), dp(20), dp(20))
             addView(text("URL", 12f, R.color.muted).apply { labelFor = R.id.server_url })
             addView(url, spaced(4))
-            addView(text("Name", 12f, R.color.muted).apply { labelFor = R.id.server_name }, spaced(14))
-            addView(name, spaced(4))
-            addView(text("Leave the name empty to use the start of the hostname. The microphone needs https.", 12f, R.color.muted).apply { setLineSpacing(0f, 1.4f) }, spaced(14))
+            if (name != null) {
+                addView(text("Name", 12f, R.color.muted).apply { labelFor = R.id.server_name }, spaced(14))
+                addView(name, spaced(4))
+            }
+            val naming = if (name == null) "It's named after the server's instance name, or the start of its hostname." else "Leave the name empty to use the start of the hostname."
+            addView(text("$naming The microphone needs https.", 12f, R.color.muted).apply { setLineSpacing(0f, 1.4f) }, spaced(14))
             addView(error, spaced(14))
             addView(buttons, spaced(22))
         }

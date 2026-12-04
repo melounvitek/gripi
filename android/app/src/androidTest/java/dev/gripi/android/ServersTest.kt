@@ -40,15 +40,17 @@ class ServersTest : AppHarness() {
 
         onView(withText("Add server")).check(matches(isDisplayed()))
         onView(withText("Cancel")).check(doesNotExist())
+        onView(withId(R.id.server_name)).check(doesNotExist())
         onView(withId(R.id.server_url)).perform(replaceText("gripi-office.tail8fd8b2.ts.net"))
         onView(withText("Save")).perform(click())
         onView(withText("Enter an http or https URL.")).check(matches(isDisplayed()))
 
+        // A server without an instance name in its manifest, as before they had one, is named after its hostname.
         onView(withId(R.id.server_url)).perform(replaceText(office.url))
         onView(withText("Save")).perform(click())
 
         tab("localhost").check(matches(isDisplayed()))
-        eventually { assertEquals(listOf("/"), office.paths) }
+        eventually { assertEquals(listOf("/manifest.webmanifest", "/"), office.paths) }
         assertEquals(listOf("localhost"), savedNames())
     }
 
@@ -117,15 +119,15 @@ class ServersTest : AppHarness() {
     }
 
     @Test
-    fun aServerAddedFromTheListOpensInFront() {
+    fun aServerAddedFromTheListIsNamedAfterItsInstanceAndOpensInFront() {
         val office = stub("office")
         val home = stub("home")
+        home.pages["/manifest.webmanifest"] = """{"name": "Gripi (home)", "short_name": "Gripi (home)", "gripi_instance_name": "home"}"""
         launch(office)
         openServers()
 
         onView(withText("+ Add server")).perform(click())
         onView(withId(R.id.server_url)).perform(replaceText(home.url))
-        onView(withId(R.id.server_name)).perform(replaceText("home"))
         onView(withText("Save")).perform(click())
 
         tab("home").check(matches(isDisplayed()))
