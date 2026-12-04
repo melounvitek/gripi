@@ -5,6 +5,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// A release `android-v<N>` is built with `-PversionCode=N` and, for a later update notice, `-Pcommit=<its commit>`.
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
+val commit = providers.gradleProperty("commit").orNull
+val releaseKeystore = System.getenv("ANDROID_KEYSTORE_FILE")?.ifEmpty { null }
+val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.ifEmpty { null }
+
 android {
     namespace = "dev.gripi.android"
     compileSdk = 36
@@ -13,9 +19,29 @@ android {
         applicationId = "dev.gripi.android"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "1"
+        versionCode = appVersionCode
+        versionName = appVersionCode.toString()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "COMMIT", commit?.let { "\"$it\"" } ?: "null")
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = releaseKeystore?.let(::file)
+            storePassword = releaseKeystorePassword
+            keyAlias = "gripi"
+            keyPassword = releaseKeystorePassword
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {
@@ -25,6 +51,14 @@ android {
 
     testOptions {
         animationsDisabled = true
+    }
+}
+
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    doFirst {
+        check(releaseKeystore != null && releaseKeystorePassword != null) {
+            "A release build needs ANDROID_KEYSTORE_FILE and ANDROID_KEYSTORE_PASSWORD"
+        }
     }
 }
 
