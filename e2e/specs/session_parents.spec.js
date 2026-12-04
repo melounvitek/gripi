@@ -127,7 +127,7 @@ for (const touch of [false, true]) {
         await expect(row(page, running)).toBeHidden();
 
         await press(summary);
-        // The running row takes the line's place under the pointer, whose hover would swap its dot for the row's controls.
+        // The running row takes the line's place under the pointer, whose hover would swap its spinner for the row's controls.
         if (!touch) await page.mouse.move(0, 0);
         await expect(row(page, running).getByRole("img", { name: "Pi is working" })).toBeVisible();
         expect(await summary.evaluate((element) => element.nextElementSibling?.dataset.sessionPath)).toBe(running.file);

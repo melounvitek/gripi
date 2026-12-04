@@ -158,12 +158,12 @@ let queueViewGeneration = 0;
 const BLOCKED_SYNC_MODES = ["external_follow", "conflict", "folder_missing"];
 // Match Pi CLI's working indicator: default label and pi-tui Loader frames.
 const WORKING_LABEL = "Working";
-const COMPOSER_SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 let waitingForOutputSince = null;
 let waitingForOutputTimer = null;
 let waitingForOutputLabel = WORKING_LABEL;
-let composerSpinnerTimer = null;
-let composerSpinnerFrame = 0;
+let spinnerTimer = null;
+let spinnerFrame = 0;
 let extensionUiModal = null;
 let extensionUiForm = null;
 let extensionUiTitle = null;
@@ -221,6 +221,7 @@ const commandPaletteController = new CommandPaletteController(document, {
     sessionActionsController.target = null;
     sessionActionsController.openDelete(session);
   },
+  syncSpinners,
   commands: commandPaletteCommands,
   piCommands: piPaletteCommands
 });
@@ -1026,18 +1027,22 @@ function startWaitingForOutput(since = Date.now()) {
   waitingForOutputTimer = setInterval(updateWaitingForOutputStatus, 1000);
 }
 
-function syncComposerSpinner() {
-  if (!["running", "bash", "sending", "exporting"].includes(composerState?.dataset.state)) {
-    clearInterval(composerSpinnerTimer);
-    composerSpinnerTimer = null;
-    delete composerState?.dataset.spinner;
+// The editor's spinner and those of working sessions elsewhere share one frame, so they turn together. Those in a closed
+// dialog, such as the Ctrl+K palette's last rows, keep no timer running.
+function syncSpinners() {
+  const spinners = [...document.querySelectorAll(".session-running-indicator:not([hidden] *)")];
+  if (["running", "bash", "sending", "exporting"].includes(composerState?.dataset.state)) spinners.push(composerState);
+  else delete composerState?.dataset.spinner;
+  if (!spinners.length) {
+    clearInterval(spinnerTimer);
+    spinnerTimer = null;
     return;
   }
-  composerState.dataset.spinner = COMPOSER_SPINNER_FRAMES[composerSpinnerFrame];
-  if (composerSpinnerTimer || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  composerSpinnerTimer = setInterval(() => {
-    composerSpinnerFrame = (composerSpinnerFrame + 1) % COMPOSER_SPINNER_FRAMES.length;
-    syncComposerSpinner();
+  for (const spinner of spinners) spinner.dataset.spinner = SPINNER_FRAMES[spinnerFrame];
+  if (spinnerTimer || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  spinnerTimer = setInterval(() => {
+    spinnerFrame = (spinnerFrame + 1) % SPINNER_FRAMES.length;
+    syncSpinners();
   }, 80);
 }
 
@@ -1080,7 +1085,7 @@ function setComposerState(state, label = "", { since = null, focus = true } = {}
     composerState.dataset.state = state;
     composerState.textContent = ["running", "bash", "sending", "exporting", "stopping", "error", "success"].includes(state) ? label : "";
     if (state === "running") updateWaitingForOutputStatus();
-    syncComposerSpinner();
+    syncSpinners();
   }
   const activeTask = liveAgentRunning || liveOutput?.dataset.composerCompacting === "true";
   const taskBusy = ["running", "bash", "sending", "stopping"].includes(state) || (state === "exporting" && activeTask);
@@ -3681,6 +3686,8 @@ document.addEventListener("gripi:sidebar-filtered", (event) => {
   replaceNewSessionModalHtml(event.detail.modalHtml);
 });
 
+document.addEventListener("gripi:sidebar-replaced", syncSpinners);
+
 document.addEventListener("gripi:sidebar-selected-title", (event) => {
   updateSessionHeaderName(event.detail.title);
 });
@@ -3955,6 +3962,7 @@ function bootstrapPage() {
   webPushController.prepare().catch(() => {});
   webPushController.reconcile().then(updateNotificationToggle).catch(() => {});
   sidebarController.initialize();
+  syncSpinners();
   sessionActionsController.initialize();
   hermesPanelController.initialize();
   scratchController.initialize();
