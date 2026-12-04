@@ -90,7 +90,9 @@ async function screenshot(browser, { file, session, openActivity = false, topTex
     document.activeElement?.blur();
     const scroll = document.getElementById("conversation-scroll");
     const target = [...scroll.querySelectorAll(".message")].find((message) => message.textContent.includes(text));
-    scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12;
+    // Below an open summary, which stays at the top.
+    const summary = scroll.querySelector(".focus-activity-summary.is-expanded")?.offsetHeight || 0;
+    scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12 - summary;
   }, { text: topText, openActivity });
   await page.screenshot({ path: path.join(repoRoot, "docs", "images", file) });
   console.log(`Wrote docs/images/${file}`);
