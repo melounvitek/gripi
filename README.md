@@ -104,7 +104,7 @@ The Android app, for Android 11 or newer, keeps several gateways open at once, e
 4. If a gateway asks, approve the app there once, as a new device ([access approval](docs/configuration.md#access-approval)).
 5. Turn notifications on with each gateway’s bell. In the app, the bell needs an up-to-date gateway.
 
-If you used a gateway’s home-screen app before, turn its notifications off there with its bell, so that they don’t arrive twice.
+Chrome still installs a gateway as a home-screen app of its own, if you prefer it: open the gateway in Chrome, choose **Add to Home screen** from the menu, and tap **Install**. If you also have a gateway’s home-screen app, turn its notifications off there with its bell, so that they don’t arrive twice.
 
 There is no iPhone app. On iPhone, open the gateway in Safari, tap **Share**, choose **Add to Home Screen**, turn on **Open as Web App**, and tap **Add** ([Apple’s guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)). Each gateway’s app is named after its [instance name](docs/configuration.md#instance-name). On iOS/iPadOS 16.4 or newer, the Home Screen app can receive [Web Push notifications](docs/configuration.md#web-push-notifications) for finished replies, even while it is closed. Notifications require HTTPS, such as [Tailscale Serve](docs/examples.md#https-through-tailscale-serve).
 

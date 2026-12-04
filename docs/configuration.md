@@ -76,6 +76,8 @@ GRIPI_INSTANCE_NAME=office
 
 The installer asks for it, and `mise run setup` asks while it is missing. An empty answer saves the machine’s hostname without its domain, which the gateway uses without the setting too. Some Android launchers show only about 12 characters under an app’s icon, so a short name fits best. An app that is already installed may keep its old name; install it again to rename it.
 
+The [Android app](../README.md#phone) names a gateway that you add to it after the name alone when the gateway tells it, which older ones don’t, or else after the start of its hostname.
+
 ## Access approval
 
 In single-user mode, every new browser must be approved once. The access page offers two options:
