@@ -63,6 +63,8 @@ type manifest struct {
 	BackgroundColor string         `json:"background_color"`
 	ThemeColor      string         `json:"theme_color"`
 	Icons           []manifestIcon `json:"icons"`
+	// The instance name alone, which Gripi's own apps name a server after.
+	InstanceName string `json:"gripi_instance_name"`
 }
 
 type manifestIcon struct {
@@ -99,6 +101,7 @@ func (app *application) webManifest(response http.ResponseWriter, _ *http.Reques
 			{Source: "/app-icon.svg", Sizes: "any", Type: "image/svg+xml", Purpose: "any"},
 			{Source: "/app-icon-maskable.svg", Sizes: "any", Type: "image/svg+xml", Purpose: "maskable"},
 		},
+		InstanceName: app.config.InstanceName,
 	})
 }
 

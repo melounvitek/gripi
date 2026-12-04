@@ -20,6 +20,7 @@ func TestHandlerServesThePWAResources(t *testing.T) {
 	var manifest struct {
 		Name      string `json:"name"`
 		ShortName string `json:"short_name"`
+		Instance  string `json:"gripi_instance_name"`
 		StartURL  string `json:"start_url"`
 		Display   string `json:"display"`
 		Icons     []struct {
@@ -30,7 +31,7 @@ func TestHandlerServesThePWAResources(t *testing.T) {
 	if err := json.Unmarshal(manifestResponse.Body.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Name != "Gripi (office)" || manifest.ShortName != "Gripi (office)" || manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) != 2 || manifest.Icons[1].Purpose != "maskable" {
+	if manifest.Name != "Gripi (office)" || manifest.ShortName != "Gripi (office)" || manifest.Instance != "office" || manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) != 2 || manifest.Icons[1].Purpose != "maskable" {
 		t.Fatalf("manifest = %#v", manifest)
 	}
 
