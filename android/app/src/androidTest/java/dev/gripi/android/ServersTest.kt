@@ -1,0 +1,185 @@
+package dev.gripi.android
+
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isEnabled
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.assertion.PositionAssertions.isCompletelyLeftOf
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.hamcrest.Matchers.not
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ServersTest : AppHarness() {
+    private val store = ServerStore(InstrumentationRegistry.getInstrumentation().targetContext)
+
+    private fun openServers() {
+        onView(withContentDescription("More")).perform(click())
+        onView(withText("Servers")).inRoot(isPlatformPopup()).perform(click())
+    }
+
+    private fun savedNames() = store.list.servers.map { it.name }
+
+    @Test
+    fun theFirstRunAsksForAServerAndOpensIt() {
+        val office = stub("office")
+        launch()
+
+        onView(withText("Add server")).check(matches(isDisplayed()))
+        onView(withText("Cancel")).check(doesNotExist())
+        onView(withId(R.id.server_url)).perform(replaceText("gripi-office.tail8fd8b2.ts.net"))
+        onView(withText("Save")).perform(click())
+        onView(withText("Enter an http or https URL.")).check(matches(isDisplayed()))
+
+        onView(withId(R.id.server_url)).perform(replaceText(office.url))
+        onView(withText("Save")).perform(click())
+
+        tab("localhost").check(matches(isDisplayed()))
+        eventually { assertEquals(listOf("/"), office.paths) }
+        assertEquals(listOf("localhost"), savedNames())
+    }
+
+    @Test
+    fun theMenuReloadsTheServerInFront() {
+        val office = stub("office")
+        val mac = stub("jb-mac")
+        launch(office, mac)
+        eventually { assertEquals(listOf("/"), office.paths) }
+
+        onView(withContentDescription("More")).perform(click())
+        onView(withText("Reload")).inRoot(isPlatformPopup()).perform(click())
+
+        eventually { assertEquals(listOf("/", "/"), office.paths) }
+        assertEquals(listOf("/?mark_read=0"), mac.paths)
+    }
+
+    @Test
+    fun serversMoveUpAndDownInTheListAndOnTheTabs() {
+        launch(stub("office"), stub("jb-mac"), stub("jb-devbox"))
+        openServers()
+
+        onView(withContentDescription("Move office up")).check(matches(not(isEnabled())))
+        onView(withContentDescription("Move jb-devbox down")).check(matches(not(isEnabled())))
+        onView(withContentDescription("Move office down")).perform(click())
+        assertEquals(listOf("jb-mac", "office", "jb-devbox"), savedNames())
+        onView(withContentDescription("Move jb-devbox up")).perform(click())
+        assertEquals(listOf("jb-mac", "jb-devbox", "office"), savedNames())
+
+        onScreen(withContentDescription("Back")).perform(click())
+        tab("jb-mac").check(isCompletelyLeftOf(withContentDescription("jb-devbox")))
+        tab("jb-devbox").check(isCompletelyLeftOf(withContentDescription("office")))
+        assertTrue(isShown("office"))
+    }
+
+    @Test
+    fun aServerIsRenamedFromTheListAndCancelLeavesItAlone() {
+        launch(stub("office"), stub("jb-mac"))
+        openServers()
+
+        onScreen(withText("jb-mac")).perform(click())
+        onView(withText("Edit server")).check(matches(isDisplayed()))
+        onView(withId(R.id.server_name)).perform(replaceText("mac"))
+        onView(withText("Cancel")).perform(click())
+        onScreen(withText("jb-mac")).perform(click())
+        onView(withId(R.id.server_name)).perform(replaceText("mac"))
+        onView(withText("Save")).perform(click())
+
+        onView(withText("Servers")).check(matches(isDisplayed()))
+        onScreen(withText("mac")).check(matches(isDisplayed()))
+        pressBack()
+        tab("mac").check(matches(isDisplayed()))
+        assertEquals(listOf("office", "mac"), savedNames())
+    }
+
+    @Test
+    fun aServerAddedFromTheListOpensInFront() {
+        val office = stub("office")
+        val home = stub("home")
+        launch(office)
+        openServers()
+
+        onView(withText("+ Add server")).perform(click())
+        onView(withId(R.id.server_url)).perform(replaceText(home.url))
+        onView(withId(R.id.server_name)).perform(replaceText("home"))
+        onView(withText("Save")).perform(click())
+
+        tab("home").check(matches(isDisplayed()))
+        eventually { assertEquals("/", path(idOf("home"))) }
+        assertTrue(isShown(idOf("home")))
+        assertEquals(listOf("office", "home"), savedNames())
+    }
+
+    @Test
+    fun removingAServerAsksFirstAndTakesItsLoginWithIt() {
+        launch(stub("office"), stub("jb-mac"))
+        eventually { assertEquals("/?mark_read=0", path("jb-mac")) }
+        openServers()
+
+        onScreen(withText("jb-mac")).perform(click())
+        onView(withText("Remove…")).perform(click())
+        onView(withText("Cancel")).inRoot(isDialog()).perform(click())
+        onView(withText("Remove…")).perform(click())
+        onView(withText("Remove")).inRoot(isDialog()).perform(click())
+
+        onView(withText("Servers")).check(matches(isDisplayed()))
+        onScreen(withText("jb-mac")).check(doesNotExist())
+        assertEquals(listOf("office"), savedNames())
+        assertEquals(setOf("gripi-jb-mac"), store.profilesToDelete)
+    }
+
+    @Test
+    fun aServerMovedToAnotherOriginStartsAfreshWithANewLogin() {
+        val office = stub("office")
+        val moved = stub("moved")
+        launch(office, stub("jb-mac"))
+        openServers()
+
+        onScreen(withText("office")).perform(click())
+        onView(withId(R.id.server_url)).perform(replaceText(moved.url))
+        onView(withText("Save")).perform(click())
+        pressBack()
+
+        val server = store.list.servers.first()
+        assertEquals(moved.url, server.url)
+        assertTrue(server.id != "office")
+        eventually { assertEquals(listOf("/"), moved.paths) }
+        assertEquals(setOf("gripi-office"), store.profilesToDelete)
+    }
+
+    @Test
+    fun removingTheLastServerAsksForAnotherOne() {
+        launch(stub("office"))
+        openServers()
+
+        onScreen(withText("office")).perform(click())
+        onView(withText("Remove…")).perform(click())
+        onView(withText("Remove")).inRoot(isDialog()).perform(click())
+
+        onView(withText("Add server")).check(matches(isDisplayed()))
+        assertEquals(emptyList<String>(), savedNames())
+    }
+
+    @Test
+    fun theFormsBackArrowReturnsToTheList() {
+        launch(stub("office"))
+        openServers()
+
+        onScreen(withText("office")).perform(click())
+        onScreen(withContentDescription("Back")).perform(click())
+
+        onView(withText("Servers")).check(matches(isDisplayed()))
+    }
+}

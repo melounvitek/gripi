@@ -1,14 +1,18 @@
 package dev.gripi.android
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.pm.ApplicationInfo
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -19,15 +23,21 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.Space
 import android.widget.TextView
+import android.window.OnBackInvokedDispatcher
+import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
+import java.util.UUID
 
 // What a server's sidebar tells of its sessions: whether Pi works in one, and whether one has an unread reply.
 private data class Sidebar(val working: Boolean, val unread: Boolean, val currentUnread: Boolean)
@@ -40,19 +50,25 @@ class MainActivity : Activity() {
     private val sidebars = mutableMapOf<String, Sidebar>()
     private val handler = Handler(Looper.getMainLooper())
     private var spinnerFrame = 0
+    private lateinit var root: FrameLayout
     private lateinit var tabLine: LinearLayout
     private lateinit var pages: FrameLayout
+    // The Servers list and the server form, over the tabs, the last one in front.
+    private val screens = ArrayDeque<View>()
+    private var serverRows: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         window.setDecorFitsSystemWindows(false)
         store = ServerStore(this)
+        deleteProfiles()
         list = store.list
         setContentView(layout())
         list.servers.forEach(::addWebView)
         rebuildTabs()
-        select(list.activeId)
+        if (list.servers.isEmpty()) showForm(null) else select(list.activeId)
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack)
     }
 
     override fun onStart() {
@@ -72,6 +88,21 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    // Only before Android 13, which goes back through onBackInvokedDispatcher.
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = goBack()
+
+    private fun goBack() {
+        val webView = webViews[list.activeId]
+        when {
+            screens.isNotEmpty() && list.servers.isNotEmpty() -> closeScreen()
+            screens.isEmpty() && webView?.canGoBack() == true -> webView.goBack()
+            // Like leaving for another app, which keeps the servers loaded.
+            else -> moveTaskToBack(true)
+        }
+    }
+
     private fun layout(): View {
         tabLine = LinearLayout(this)
         val tabScroller = HorizontalScrollView(this).apply {
@@ -80,14 +111,24 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             addView(tabLine, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         }
+        val more = text("⋮", 18f, R.color.muted).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "More"
+            pressable()
+            setOnClickListener { showMenu(it) }
+        }
+        val bar = LinearLayout(this).apply {
+            addView(tabScroller, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(more, LinearLayout.LayoutParams(dp(44), MATCH_PARENT))
+        }
         pages = FrameLayout(this)
         val main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(tabScroller, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
-            addView(View(context).apply { setBackgroundColor(getColor(R.color.rule)) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
+            addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
+            addView(rule(), LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
             addView(pages, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
-        return FrameLayout(this).apply {
+        root = FrameLayout(this).apply {
             setBackgroundColor(getColor(R.color.background))
             addView(main)
             // Edge to edge, the app keeps clear of the system bars, the cutout and the keyboard, so the page shrinks above the
@@ -98,12 +139,13 @@ class MainActivity : Activity() {
                 WindowInsets.CONSUMED
             }
         }
+        return root
     }
 
     private fun addWebView(server: Server) {
         val webView = WebView(this)
         // Before anything else, as WebView requires. Two servers on one host would share their cookies otherwise.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(webView, "gripi-${server.id}")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(webView, profileName(server.id))
         webView.tag = server.id
         webView.visibility = View.GONE
         webView.setBackgroundColor(getColor(R.color.background))
@@ -117,6 +159,43 @@ class MainActivity : Activity() {
         // Only the server in front is looked at, so the others' open sessions stay unread.
         val url = if (server.id == list.activeId) server.url else Uri.parse(server.url).buildUpon().appendQueryParameter("mark_read", "0").toString()
         webView.loadUrl(url)
+    }
+
+    private fun removeWebView(id: String) {
+        val webView = webViews.remove(id) ?: return
+        pages.removeView(webView)
+        webView.destroy()
+        sidebars.remove(id)
+        // WebView keeps a profile that it loaded in use until the app's process ends.
+        store.profilesToDelete += profileName(id)
+    }
+
+    private fun profileName(id: String) = "gripi-$id"
+
+    // Before any WebView loads a profile, which can't be deleted then. One that fails stays for the next start.
+    private fun deleteProfiles() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+        store.profilesToDelete = store.profilesToDelete.filterNot { runCatching { ProfileStore.getInstance().deleteProfile(it) }.isSuccess }.toSet()
+    }
+
+    // Saves a changed list, and brings the WebViews, the tabs and the Servers list in line with it.
+    private fun update(newList: ServerList) {
+        val old = list
+        list = newList
+        store.list = list
+        for (server in old.servers) if (list.byId(server.id) == null) removeWebView(server.id)
+        for (server in list.servers) {
+            val before = old.byId(server.id)
+            if (before == null) addWebView(server) else if (before.url != server.url) webViews[server.id]?.loadUrl(server.url)
+        }
+        rebuildTabs()
+        renderServerRows()
+        if (list.servers.isEmpty()) {
+            closeAllScreens()
+            showForm(null)
+        } else if (screens.isEmpty()) {
+            select(list.activeId)
+        }
     }
 
     private fun select(id: String?) {
@@ -139,6 +218,7 @@ class MainActivity : Activity() {
                 maxWidth = dp(160)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding(dp(10), 0, dp(10), 0)
+                pressable()
                 setOnClickListener { select(server.id) }
             }
             tabs[server.id] = tab
@@ -155,16 +235,21 @@ class MainActivity : Activity() {
             // A reply in the session open on the server in front shows on its page, so only the other tabs tell of it.
             val unread = sidebar != null && (sidebar.unread || (sidebar.currentUnread && !active))
             tabs[server.id]?.apply {
+                paint.isFakeBoldText = unread
                 text = SpannableStringBuilder().apply {
                     if (working) append("${SPINNER[spinnerFrame % SPINNER.length]} ", ForegroundColorSpan(getColor(R.color.working)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     append(server.name)
                 }
                 contentDescription = listOfNotNull(server.name, "Pi is working".takeIf { working }, "unread".takeIf { unread }).joinToString(" · ")
                 setTextColor(getColor(if (active || unread) R.color.text else R.color.muted))
-                setTypeface(Typeface.MONOSPACE, if (unread) Typeface.BOLD else Typeface.NORMAL)
                 background = if (active) underline() else null
             }
         }
+    }
+
+    private fun underline() = LayerDrawable(arrayOf(ColorDrawable(getColor(R.color.accent)))).apply {
+        setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+        setLayerHeight(0, dp(2))
     }
 
     private fun readSidebar(id: String) {
@@ -194,12 +279,133 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun underline() = LayerDrawable(arrayOf(ColorDrawable(getColor(R.color.accent)))).apply {
-        setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
-        setLayerHeight(0, dp(2))
+    private fun showMenu(anchor: View) = PopupMenu(this, anchor).apply {
+        menu.add("Reload").setOnMenuItemClickListener {
+            webViews[list.activeId]?.reload()
+            true
+        }
+        menu.add("Servers").setOnMenuItemClickListener {
+            showServers()
+            true
+        }
+        show()
     }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun openScreen(screen: View) {
+        screens.lastOrNull()?.visibility = View.GONE
+        screens.addLast(screen)
+        root.addView(screen)
+    }
+
+    private fun closeScreen() {
+        root.removeView(screens.removeLast())
+        screens.lastOrNull()?.visibility = View.VISIBLE
+        window.insetsController?.hide(WindowInsets.Type.ime())
+        if (screens.isEmpty()) select(list.activeId)
+    }
+
+    private fun closeAllScreens() {
+        while (screens.isNotEmpty()) closeScreen()
+    }
+
+    private fun showServers() {
+        serverRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        renderServerRows()
+        openScreen(screen("Servers", ::closeScreen, serverRows!!))
+    }
+
+    private fun renderServerRows() {
+        val rows = serverRows ?: return
+        rows.removeAllViews()
+        for ((index, server) in list.servers.withIndex()) {
+            val details = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(server.name))
+                addView(text(server.url.removePrefix("https://").removeSuffix("/"), 12f, R.color.muted))
+            }
+            rows.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(20), dp(12), dp(16), dp(12))
+                pressable()
+                setOnClickListener { showForm(server) }
+                addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(arrow("↑", "Move ${server.name} up", index > 0) { update(list.move(server.id, -1)) })
+                addView(arrow("↓", "Move ${server.name} down", index < list.servers.lastIndex) { update(list.move(server.id, 1)) })
+            })
+            rows.addView(rule(), LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
+        }
+        rows.addView(text("+ Add server", 14f, R.color.accent).apply {
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            pressable()
+            setOnClickListener { showForm(null) }
+        })
+    }
+
+    // Adds a server, or edits one. On the first run, there's nowhere to go back to.
+    private fun showForm(server: Server?) {
+        val firstRun = list.servers.isEmpty()
+        val url = field(R.id.server_url, server?.url ?: "https://", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        url.hint = "https://"
+        val name = field(R.id.server_name, server?.name.orEmpty(), InputType.TYPE_CLASS_TEXT)
+        val error = text("", 12f, R.color.danger).apply { visibility = View.GONE }
+        val save = button("Save", ButtonKind.PRIMARY) {
+            val id = UUID.randomUUID().toString()
+            val newList = if (server == null) list.add(url.text.toString(), name.text.toString(), id) else list.edit(server.id, url.text.toString(), name.text.toString(), id)
+            if (newList == null) {
+                error.text = "Enter an http or https URL."
+                error.visibility = View.VISIBLE
+                return@button
+            }
+            // An added server opens in front, where it may ask to log in.
+            if (server == null) closeAllScreens() else closeScreen()
+            update(newList)
+        }
+        name.imeOptions = EditorInfo.IME_ACTION_DONE
+        name.setOnEditorActionListener { _, _, _ -> save.performClick() }
+        val buttons = LinearLayout(this).apply {
+            addView(save)
+            if (!firstRun) addView(button("Cancel", ButtonKind.PLAIN, ::closeScreen), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
+            if (server != null) {
+                addView(Space(context), LinearLayout.LayoutParams(0, 0, 1f))
+                addView(button("Remove…", ButtonKind.DANGER) { confirmRemove(server) })
+            }
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            addView(text("URL", 12f, R.color.muted).apply { labelFor = R.id.server_url })
+            addView(url, spaced(4))
+            addView(text("Name", 12f, R.color.muted).apply { labelFor = R.id.server_name }, spaced(14))
+            addView(name, spaced(4))
+            addView(text("Leave the name empty to use the start of the hostname. The microphone needs https.", 12f, R.color.muted).apply { setLineSpacing(0f, 1.4f) }, spaced(14))
+            addView(error, spaced(14))
+            addView(buttons, spaced(22))
+        }
+        openScreen(screen(if (server == null) "Add server" else "Edit server", if (firstRun) null else ::closeScreen, form))
+        if (server == null) {
+            url.requestFocus()
+            url.setSelection(url.length())
+            window.insetsController?.show(WindowInsets.Type.ime())
+        }
+    }
+
+    private fun spaced(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
+
+    private fun confirmRemove(server: Server) {
+        AlertDialog.Builder(this)
+            .setTitle("Remove ${server.name}?")
+            .setMessage("Its login on this phone goes with it.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Remove") { _, _ ->
+                closeScreen()
+                update(list.remove(server.id))
+            }
+            .show()
+            .apply {
+                findViewById<TextView>(android.R.id.message).typeface = Typeface.MONOSPACE
+                listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE).forEach { getButton(it).isAllCaps = false }
+            }
+    }
 
     companion object {
         // Pi CLI's working spinner.

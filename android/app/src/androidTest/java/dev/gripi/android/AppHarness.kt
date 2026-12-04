@@ -7,11 +7,15 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.ViewInteraction
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.webkit.ProfileStore
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import org.hamcrest.Matcher
+import org.hamcrest.Matchers.allOf
 import org.hamcrest.Matchers.anyOf
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.startsWith
@@ -34,8 +38,8 @@ class StubServer(val name: String) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
-                paths += path
                 if (path == "/favicon.ico") return MockResponse().setResponseCode(404)
+                paths += path
                 return MockResponse().setHeader("Content-Type", "text/html").setBody(
                     """<!doctype html><title>$path</title><p>$path</p><aside class="session-sidebar" $sidebar></aside>$extra"""
                 )
@@ -58,7 +62,7 @@ abstract class AppHarness {
     fun stub(name: String) = StubServer(name).also { stubs += it }
 
     // Starts the app with a server for each stub, named like it, with the first one in front unless told otherwise.
-    fun launch(vararg servers: StubServer, active: String = servers.first().name): ActivityScenario<MainActivity> {
+    fun launch(vararg servers: StubServer, active: String? = servers.firstOrNull()?.name): ActivityScenario<MainActivity> {
         ServerStore(context).list = ServerList(servers.map { Server(it.name, it.name, it.url) }, active)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         return scenario
@@ -68,14 +72,18 @@ abstract class AppHarness {
     fun cleanUp() {
         if (::scenario.isInitialized) scenario.close()
         stubs.forEach { it.shutdown() }
-        ServerStore(context).list = ServerList()
-        instrumentation.runOnMainSync {
-            val profiles = ProfileStore.getInstance()
-            profiles.allProfileNames.filter { it.startsWith("gripi-") }.forEach { runCatching { profiles.deleteProfile(it) } }
+        ServerStore(context).apply {
+            list = ServerList()
+            profilesToDelete = emptySet()
         }
     }
 
     fun tab(name: String): ViewInteraction = onView(withContentDescription(anyOf(equalTo(name), startsWith("$name · "))))
+
+    // A view on the screen in front, rather than on the tabs or a screen under it.
+    fun onScreen(matcher: Matcher<View>): ViewInteraction = onView(allOf(matcher, isDescendantOfA(withId(R.id.screen)), isDisplayed()))
+
+    fun idOf(name: String) = ServerStore(context).list.servers.first { it.name == name }.id
 
     fun <T> onActivity(block: (MainActivity) -> T): T {
         var result: T? = null

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="screen" type="id" />
+    <item name="server_url" type="id" />
+    <item name="server_name" type="id" />
+</resources>
