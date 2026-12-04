@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
-    <!-- A cloud backup would carry the servers' logins, which each server approved for this phone only. -->
+    <!-- Backups and transfers to a new phone would carry the servers' logins, which each server approved for this phone only.
+         allowBackup stops both before Android 12, and only cloud backups from then on, when the rules leave the logins out of
+         transfers. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:ignore="DataExtractionRules"
         android:icon="@mipmap/ic_launcher"
         android:label="Gripi"
         android:theme="@style/Theme.Gripi"
