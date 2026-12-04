@@ -104,7 +104,7 @@ abstract class AppHarness {
         while (true) {
             try {
                 return assertion()
-            } catch (error: AssertionError) {
+            } catch (error: Throwable) {
                 if (System.currentTimeMillis() > end) throw error
                 Thread.sleep(100)
             }

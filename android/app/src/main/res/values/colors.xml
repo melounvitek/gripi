@@ -7,4 +7,5 @@
     <color name="muted">#808080</color>
     <color name="accent">#ff5a1f</color>
     <color name="rule">#50505066</color>
+    <color name="working">#b5bd68</color>
 </resources>

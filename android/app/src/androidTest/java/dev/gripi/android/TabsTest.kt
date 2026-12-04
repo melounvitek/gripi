@@ -1,6 +1,8 @@
 package dev.gripi.android
 
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,5 +57,28 @@ class TabsTest : AppHarness() {
 
         assertEquals("\"login=office\"", js("office", "document.cookie"))
         assertEquals("\"login=mac\"", js("jb-mac", "document.cookie"))
+    }
+
+    @Test
+    fun aTabShowsWhetherPiWorksOnItsServerAndWhetherASessionThereIsUnread() {
+        val office = stub("office").apply { sidebar = """data-unread-session-count="0" data-sessions-working""" }
+        val mac = stub("jb-mac").apply { sidebar = """data-unread-session-count="2"""" }
+        val devbox = stub("jb-devbox").apply { sidebar = """data-unread-session-count="0" data-current-session-unread""" }
+        val work = stub("work").apply { sidebar = """data-unread-session-count="0"""" }
+        launch(office, mac, devbox, work)
+
+        eventually {
+            tab("office").check(matches(withContentDescription("office · Pi is working")))
+            tab("jb-mac").check(matches(withContentDescription("jb-mac · unread")))
+            tab("jb-devbox").check(matches(withContentDescription("jb-devbox · unread")))
+            tab("work").check(matches(withContentDescription("work")))
+        }
+
+        // The session open on the server in front shows on its page, so its tab tells only of the others.
+        tab("jb-devbox").perform(click())
+        eventually { tab("jb-devbox").check(matches(withContentDescription("jb-devbox"))) }
+
+        js("work", "document.querySelector('.session-sidebar').dataset.unreadSessionCount = '1'")
+        eventually { tab("work").check(matches(withContentDescription("work · unread"))) }
     }
 }

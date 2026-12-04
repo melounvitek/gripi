@@ -2,11 +2,17 @@ package dev.gripi.android
 
 import android.app.Activity
 import android.content.pm.ApplicationInfo
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -21,12 +27,19 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+
+// What a server's sidebar tells of its sessions: whether Pi works in one, and whether one has an unread reply.
+private data class Sidebar(val working: Boolean, val unread: Boolean, val currentUnread: Boolean)
 
 class MainActivity : Activity() {
     private lateinit var store: ServerStore
     private var list = ServerList()
     private val webViews = mutableMapOf<String, WebView>()
     private val tabs = mutableMapOf<String, TextView>()
+    private val sidebars = mutableMapOf<String, Sidebar>()
+    private val handler = Handler(Looper.getMainLooper())
+    private var spinnerFrame = 0
     private lateinit var tabLine: LinearLayout
     private lateinit var pages: FrameLayout
 
@@ -40,6 +53,18 @@ class MainActivity : Activity() {
         list.servers.forEach(::addWebView)
         rebuildTabs()
         select(list.activeId)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        poll.run()
+        spin.run()
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(poll)
+        handler.removeCallbacks(spin)
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -84,7 +109,9 @@ class MainActivity : Activity() {
         webView.setBackgroundColor(getColor(R.color.background))
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) = readSidebar(server.id)
+        }
         pages.addView(webView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         webViews[server.id] = webView
         // Only the server in front is looked at, so the others' open sessions stay unread.
@@ -123,12 +150,47 @@ class MainActivity : Activity() {
     private fun renderTabs() {
         for (server in list.servers) {
             val active = server.id == list.activeId
+            val sidebar = sidebars[server.id]
+            val working = sidebar?.working == true
+            // A reply in the session open on the server in front shows on its page, so only the other tabs tell of it.
+            val unread = sidebar != null && (sidebar.unread || (sidebar.currentUnread && !active))
             tabs[server.id]?.apply {
-                text = server.name
-                contentDescription = server.name
-                setTextColor(getColor(if (active) R.color.text else R.color.muted))
+                text = SpannableStringBuilder().apply {
+                    if (working) append("${SPINNER[spinnerFrame % SPINNER.length]} ", ForegroundColorSpan(getColor(R.color.working)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    append(server.name)
+                }
+                contentDescription = listOfNotNull(server.name, "Pi is working".takeIf { working }, "unread".takeIf { unread }).joinToString(" · ")
+                setTextColor(getColor(if (active || unread) R.color.text else R.color.muted))
+                setTypeface(Typeface.MONOSPACE, if (unread) Typeface.BOLD else Typeface.NORMAL)
                 background = if (active) underline() else null
             }
+        }
+    }
+
+    private fun readSidebar(id: String) {
+        webViews[id]?.evaluateJavascript(SIDEBAR_SCRIPT) { result ->
+            val data = runCatching { JSONObject(result) }.getOrNull() ?: return@evaluateJavascript
+            val sidebar = Sidebar(data.optBoolean("working"), data.optBoolean("unread"), data.optBoolean("currentUnread"))
+            if (id in webViews && sidebars.put(id, sidebar) != sidebar) {
+                handler.removeCallbacks(spin)
+                spin.run()
+            }
+        }
+    }
+
+    private val poll = object : Runnable {
+        override fun run() {
+            webViews.keys.forEach(::readSidebar)
+            handler.postDelayed(this, 5000)
+        }
+    }
+
+    // Draws the tabs, and keeps drawing Pi's spinner while it works on a server.
+    private val spin = object : Runnable {
+        override fun run() {
+            spinnerFrame++
+            renderTabs()
+            if (sidebars.values.any { it.working }) handler.postDelayed(this, 80)
         }
     }
 
@@ -138,4 +200,19 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        // Pi CLI's working spinner.
+        private const val SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+        // The same reading of the server's sidebar as the desktop app's tabs (electron/shell.js).
+        private const val SIDEBAR_SCRIPT = """(() => {
+          const sidebar = document.querySelector(".session-sidebar");
+          return {
+            working: Boolean(sidebar?.hasAttribute("data-sessions-working")),
+            unread: Number(sidebar?.dataset.unreadSessionCount) > 0,
+            currentUnread: Boolean(sidebar?.hasAttribute("data-current-session-unread"))
+          };
+        })()"""
+    }
 }
