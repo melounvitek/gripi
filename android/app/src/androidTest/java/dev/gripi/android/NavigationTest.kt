@@ -24,6 +24,7 @@ class NavigationTest : AppHarness() {
         val office = stub("office")
         val mac = stub("jb-mac")
         office.extra = """
+            <a id="mail" href="mailto:vit@example.com">mail</a>
             <a id="out" href="https://example.com/">out</a>
             <a id="blank" href="https://example.com/blank" target="_blank">blank</a>
             <a id="mac" href="${mac.url}?session=a.jsonl">mac</a>
@@ -33,6 +34,8 @@ class NavigationTest : AppHarness() {
         val browsed = captureIntents(Intent.ACTION_VIEW)
         eventually { assertEquals("/", path("office")) }
 
+        // Like the desktop app, only web pages open outside, not whatever app a scheme names.
+        clickLink("office", "mail")
         clickLink("office", "out")
         clickLink("office", "blank")
         eventually { assertEquals(listOf("https://example.com/", "https://example.com/blank"), browsed.map { it.dataString }) }
@@ -44,6 +47,25 @@ class NavigationTest : AppHarness() {
 
         clickLink("office", "same")
         eventually { assertEquals("/?session=b.jsonl", path("office")) }
+    }
+
+    @Test
+    fun aPageOutOfSightNeitherSwitchesTabsNorOpensTheBrowser() {
+        val devbox = stub("jb-devbox")
+        launch(stub("office"), stub("jb-mac"), devbox)
+        val browsed = captureIntents(Intent.ACTION_VIEW)
+        eventually { assertEquals("/?mark_read=0", path("jb-mac")) }
+
+        js("jb-mac", "location.href = 'https://example.com/'")
+        Thread.sleep(1000)
+        js("jb-mac", "location.href = '${devbox.url}?session=a.jsonl'")
+        Thread.sleep(1000)
+
+        assertEquals(emptyList<Intent>(), browsed)
+        assertTrue(isShown("office"))
+        assertEquals("/?mark_read=0", path("jb-devbox"))
+        js("jb-mac", "location.href = '/?session=b.jsonl'")
+        eventually { assertEquals("/?session=b.jsonl", path("jb-mac")) }
     }
 
     @Test

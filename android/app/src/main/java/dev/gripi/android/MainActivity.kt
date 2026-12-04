@@ -284,20 +284,24 @@ class MainActivity : Activity() {
         microphoneRequest = null
     }
 
-    // Follows a page's link elsewhere than to its own server, and tells whether it did.
+    // Follows a page's link elsewhere than to its own server, and tells whether it did. A page out of sight goes nowhere
+    // else, rather than switch tabs or open the browser by itself.
     private fun follow(url: String, fromId: String): Boolean {
-        when (val route = list.route(url, fromId)) {
-            Route.InPlace -> return false
-            is Route.ToServer -> {
-                select(route.id)
-                webViews[route.id]?.loadUrl(url)
-            }
-            Route.ToBrowser -> openInBrowser(url)
+        val route = list.route(url, fromId)
+        if (route == Route.InPlace) return false
+        if (fromId != list.activeId || screens.isNotEmpty()) return true
+        if (route is Route.ToServer) {
+            select(route.id)
+            webViews[route.id]?.loadUrl(url)
+        } else {
+            openInBrowser(url)
         }
         return true
     }
 
+    // Like the desktop app, only web pages, rather than whatever app a scheme names.
     private fun openInBrowser(url: String) {
+        if (Uri.parse(url).scheme !in listOf("http", "https")) return
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {

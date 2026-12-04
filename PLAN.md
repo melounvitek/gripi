@@ -145,6 +145,7 @@ Each round is test first and ends in one or more commits. Native touch controls 
 Deviations in round 1:
 
 - The instrumented tests' stub servers run inside the test's process on the emulator's `localhost` (OkHttp's `MockWebServer`), not on the host at `10.0.2.2`. `connectedAndroidTest` then needs nothing running on the host, each test serves its own pages, and servers on several ports give the several origins that profiles and links need.
+- Only http and https links open outside the app, as in the desktop app (`electron/main.js` `safeExternalUrl`); other schemes, such as `mailto:`, go nowhere. A page out of sight, behind another tab or a Servers screen, neither switches tabs nor opens the browser.
 - A removed server's profile is always deleted on the next start, not right away: WebView keeps a profile that it loaded in use until the app's process ends (`Cannot delete in-use profile`, even after `destroy()`). The plan's retry on the next start covers it.
 
 Found in round 1:
