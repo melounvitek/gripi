@@ -3,6 +3,8 @@ import { newSessionModalUrl, sessionUrl, withReadState } from "./urls.js";
 
 const DESKTOP_SIDEBAR_HIDDEN_KEY = "gripi:desktop-sidebar-hidden";
 const DESKTOP_SIDEBAR_MEDIA = "(min-width: 761px)";
+// The line that unfolds a parent's sub-sessions, and the one after them that folds them again.
+const WORKER_FOLD_CONTROL = "[data-worker-fold] > summary, [data-worker-fold-hide]";
 
 export class SidebarController {
   constructor(document, window, projectSelectController, gatewayUpdateController, notify) {
@@ -128,6 +130,16 @@ export class SidebarController {
         const hidden = !this.document.body.classList.contains("desktop-sidebar-hidden");
         this.setDesktopVisibility(hidden, true);
         this.document.querySelector(hidden ? ".desktop-sessions-open-button" : ".desktop-sessions-close-button")?.focus();
+        return;
+      }
+
+      const foldControl = event.target.closest?.(WORKER_FOLD_CONTROL);
+      if (foldControl) {
+        event.preventDefault();
+        const fold = foldControl.parentElement;
+        fold.open = !fold.open;
+        // The pressed line hides, so its focus moves to the first sub-session, or back to the folded line.
+        if (foldControl === this.document.activeElement) fold.querySelector(fold.open ? "a.session" : "summary").focus();
         return;
       }
 
@@ -264,7 +276,7 @@ export class SidebarController {
     const previousSearchOpen = previousSearchForm?.classList.contains("is-open");
     const focusedControl = oldElement.contains(this.document.activeElement) ? this.document.activeElement : null;
     const focusedControlSelector = ["a.session", "[data-session-pin-toggle]", "[data-session-actions-toggle]"].find((selector) => focusedControl?.matches(selector));
-    const focusedFold = focusedControl?.matches("[data-worker-fold] > summary") ? focusedControl.parentElement.dataset.workerFold : null;
+    const focusedFold = focusedControl?.matches(WORKER_FOLD_CONTROL) ? focusedControl.parentElement.dataset.workerFold : null;
     const focusedSessionPath = focusedControl?.closest(".session-row")?.dataset.sessionPath;
     const focusedVisibilityToggle = this.document.activeElement?.closest?.("[data-sidebar-visibility-toggle]");
     const visibilityToggleFocused = !!focusedVisibilityToggle && oldElement.contains(focusedVisibilityToggle);
@@ -286,7 +298,8 @@ export class SidebarController {
     if (resourceUsage) this.element.querySelector("[data-resource-usage]")?.replaceWith(resourceUsage);
     if (blockedWindows) this.element.querySelector("[data-blocked-windows]")?.replaceWith(blockedWindows);
     if (focusedFold) {
-      [...this.element.querySelectorAll("details[data-worker-fold]")].find((fold) => fold.dataset.workerFold === focusedFold)?.querySelector("summary").focus({ preventScroll: true });
+      const fold = [...this.element.querySelectorAll("details[data-worker-fold]")].find((element) => element.dataset.workerFold === focusedFold);
+      fold?.querySelector(fold.open ? "[data-worker-fold-hide]" : "summary").focus({ preventScroll: true });
     } else if (focusedControlSelector) {
       const focusedRow = [...this.element.querySelectorAll(".session-row")].find((row) => row.dataset.sessionPath === focusedSessionPath);
       (focusedRow?.querySelector(focusedControlSelector) || focusedRow?.querySelector("[data-session-actions-toggle]") || this.element.querySelector("[data-sidebar-search-toggle]"))?.focus({ preventScroll: true });

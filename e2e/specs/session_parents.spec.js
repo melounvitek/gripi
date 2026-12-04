@@ -59,24 +59,33 @@ for (const touch of [false, true]) {
     const row = (page, session) => page.locator(`.session-row[data-session-path="${session.file}"]`);
     const fold = (page, session) => page.locator(`details[data-worker-fold="${session.file}"]`);
 
-    test("sub-sessions fold into a line under their parent that counts them, opens on the first tap and stays open", async ({ page, linked }, testInfo) => {
+    test("sub-sessions fold into a line under their parent that counts them, open on the first tap, stay open and fold again from after them", async ({ page, linked }, testInfo) => {
       await page.clock.install();
       await openSidebar(page, linked.parent);
       const parentRow = row(page, linked.parent);
       const summary = fold(page, linked.parent).locator("summary");
+      const hide = fold(page, linked.parent).getByRole("button", { name: "Hide sub-sessions" });
       expect(await parentRow.evaluate((element) => element.nextElementSibling?.dataset.workerFold)).toBe(linked.parent.file);
       await expect(summary).toHaveText("Sub-sessions: 3 done");
       for (const worker of linked.workers) await expect(row(page, worker)).toBeHidden();
+      const summaryBox = await summary.boundingBox();
 
+      // The counting line gives way to the rows, and a quiet hide line after them folds them again.
       await press(summary);
+      await expect(summary).toBeHidden();
       for (const worker of linked.workers) await expect(row(page, worker)).toBeVisible();
+      await expect(hide).toHaveText("hide");
+      await expect(hide).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      expect(await hide.evaluate((element) => [element.previousElementSibling.classList.contains("is-worker"), element.nextElementSibling])).toEqual([true, null]);
       const workerRow = row(page, linked.workers[0]);
       await expect(workerRow).toHaveClass(/\bis-worker\b/);
       await expect(workerRow.locator(".session-project")).toBeHidden();
       // Lower than a normal row, yet still easy to tap on a phone.
-      const [workerBox, summaryBox, parentBox] = await Promise.all([workerRow.boundingBox(), summary.boundingBox(), parentRow.boundingBox()]);
+      const [workerBox, hideBox, parentBox] = await Promise.all([workerRow.boundingBox(), hide.boundingBox(), parentRow.boundingBox()]);
       expect(workerBox.height).toBeCloseTo(touch ? 40 : 28.8, 0);
       expect(summaryBox.height).toBeCloseTo(workerBox.height, 0);
+      expect(hideBox.height).toBeCloseTo(workerBox.height, 0);
+      expect(hideBox.width).toBeCloseTo(workerBox.width, 0);
       expect(workerBox.height).toBeLessThan(parentBox.height);
       expect(workerBox.x).toBeGreaterThan(parentBox.x);
 
@@ -87,6 +96,11 @@ for (const touch of [false, true]) {
       await expect(fold(page, linked.parent)).toHaveAttribute("open", "");
       await workerRow.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath("sub-sessions.png") });
+
+      await press(hide);
+      await expect(summary).toBeVisible();
+      for (const worker of linked.workers) await expect(row(page, worker)).toBeHidden();
+      await press(summary);
 
       // Opening one redraws the sidebar too.
       await press(workerRow.locator("a.session"));
@@ -113,6 +127,8 @@ for (const touch of [false, true]) {
         await expect(row(page, running)).toBeHidden();
 
         await press(summary);
+        // The running row takes the line's place under the pointer, whose hover would swap its dot for the row's controls.
+        if (!touch) await page.mouse.move(0, 0);
         await expect(row(page, running).getByRole("img", { name: "Pi is working" })).toBeVisible();
         expect(await summary.evaluate((element) => element.nextElementSibling?.dataset.sessionPath)).toBe(running.file);
       } finally {
@@ -157,6 +173,19 @@ for (const touch of [false, true]) {
     });
   });
 }
+
+test("the keyboard focus stays with sub-sessions as they unfold and fold", async ({ page, linked }) => {
+  await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
+  const fold = page.locator(`details[data-worker-fold="${linked.parent.file}"]`);
+  await fold.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(fold.locator("a.session").first()).toBeFocused();
+
+  await fold.getByRole("button", { name: "Hide sub-sessions" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(fold.locator("summary")).toBeFocused();
+  await expect(fold).not.toHaveAttribute("open", "");
+});
 
 test("an open sub-session notifies of the user's own turns, not of those that its parent started or joined", async ({ page, linked }) => {
   await page.addInitScript(() => {
