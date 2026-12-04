@@ -77,21 +77,15 @@ class Push(
             .toString()
     )
 
-    fun subscription(server: String) = registrations[server]?.subscription
-
-    fun receive(server: String, page: Page, message: String, prepare: (done: (error: String?) -> Unit) -> Unit) {
+    // prepare gets what turning a server's notifications on needs first, such as Android's permission, and gives a way to
+    // stop waiting for it.
+    fun receive(server: String, page: Page, message: String, prepare: (done: (error: String?) -> Unit) -> () -> Unit) {
         val request = runCatching { JSONObject(message) }.getOrNull() ?: return
         val id = request.opt("id") ?: return
         pages[server] = page
         when (request.optString("type")) {
             "push-subscription" -> {
-                val subscription = registrations[server]?.subscription
-                if (server in registrations && !allowed()) return answer(server, id, "error", "blocked")
-                if (server !in stored && subscription != null) stored[server] = subscription.endpoint
-                // Before the answer, a page that the server loaded since a change hears of it. The page stores the answer then,
-                // rather than the event.
-                sync(server)
-                answer(server, id, "subscription", subscription?.toJson() ?: JSONObject.NULL)
+                if (server in registrations && !allowed()) answer(server, id, "error", "blocked") else give(server, id)
             }
             "push-enable" -> enable(server, Request(page, id), request.optString("vapidKey"), prepare)
             "push-disable" -> {
@@ -101,14 +95,9 @@ class Push(
         }
     }
 
-    private fun enable(server: String, request: Request, vapidKey: String, prepare: (done: (error: String?) -> Unit) -> Unit) {
+    private fun enable(server: String, request: Request, vapidKey: String, prepare: (done: (error: String?) -> Unit) -> () -> Unit) {
         enabling[server] = request
-        // Before the page gives up after a minute, so that it doesn't miss an answer. A registration that comes later
-        // reaches it as a change.
-        later(59_000) {
-            if (enabling[server] == request) finish(server) { answer(server, it, "error", "failed") }
-        }
-        prepare { error ->
+        val stop = prepare { error ->
             if (enabling[server] != request) return@prepare
             if (error == null && runCatching { distributor.register(server, vapidKey) }.isSuccess) {
                 registrations[server] = Registration(vapidKey, registrations[server]?.subscription)
@@ -116,6 +105,13 @@ class Push(
             } else {
                 finish(server) { answer(server, it, "error", error ?: "failed") }
             }
+        }
+        // Before the page gives up after a minute, so that it doesn't miss an answer. A registration that comes later
+        // reaches it as a change.
+        later(59_000) {
+            if (enabling[server] != request) return@later
+            stop()
+            finish(server) { answer(server, it, "error", "failed") }
         }
     }
 
@@ -127,12 +123,7 @@ class Push(
         val registration = registrations[server] ?: return distributor.unregister(server)
         registrations[server] = registration.copy(subscription = subscription)
         save()
-        finish(server) {
-            // The page deletes the endpoint that this one replaces itself.
-            stored[server] = subscription.endpoint
-            save()
-            answer(server, it, "subscription", subscription.toJson())
-        }
+        finish(server) { if (allowed()) give(server, it) else answer(server, it, "error", "blocked") }
     }
 
     fun failed(server: String) = finish(server) { answer(server, it, "error", "failed") }
@@ -149,9 +140,12 @@ class Push(
         pages -= server
     }
 
-    fun remove(server: String) {
+    // Forgets a removed server, and gives the endpoint that its pages stored on it.
+    fun remove(server: String): String? {
+        val endpoint = stored[server]
         turnOff(server)
         pages -= server
+        return endpoint
     }
 
     // After the page deleted the subscription on the server.
@@ -174,12 +168,24 @@ class Push(
         pages[server]?.post(JSONObject().put("id", id).put(key, value).toString())
     }
 
-    // Tells the server's page of a subscription that the server's pages didn't store, with the one they did, unless the
-    // page waits for its push-enable's answer. A new one waits until Android lets the app notify.
+    // Answers with the server's subscription, which the page stores. An event right before tells it of another one that
+    // the server's pages stored, which it may not know, and deletes then.
+    private fun give(server: String, id: Any) {
+        val subscription = registrations[server]?.subscription
+        if (server !in stored && subscription != null) {
+            stored[server] = subscription.endpoint
+            save()
+        }
+        sync(server)
+        answer(server, id, "subscription", subscription?.toJson() ?: JSONObject.NULL)
+    }
+
+    // Tells the server's page of a subscription that the server's pages didn't store, with the one they did. A new one
+    // waits until Android lets the app notify. A pending push-enable never sees one, as each change answers it first.
     private fun sync(server: String) {
         val page = pages[server] ?: return
         val subscription = registrations[server]?.subscription
-        if (enabling[server]?.page == page || subscription?.endpoint == stored[server] || (subscription != null && !allowed())) return
+        if (subscription?.endpoint == stored[server] || (subscription != null && !allowed())) return
         page.post(
             JSONObject()
                 .put("type", "push-subscription-changed")

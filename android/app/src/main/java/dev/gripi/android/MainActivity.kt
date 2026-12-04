@@ -77,8 +77,8 @@ class MainActivity : Activity() {
     private var pickedFiles: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: Pair<String, PermissionRequest>? = null
     private var askingForMicrophone = false
-    // A page's wait for Android's permission to notify, on its way to turning its notifications on.
-    private var notificationPermission: ((String?) -> Unit)? = null
+    // A page's wait for Android's permission to notify, with its server, on its way to turning its notifications on.
+    private var notificationPermission: Pair<String, (String?) -> Unit>? = null
     private val handler = Handler(Looper.getMainLooper())
     private var started = false
     private var spinnerFrame = 0
@@ -208,12 +208,11 @@ class MainActivity : Activity() {
         val webView = WebView(this)
         // Before anything else, as WebView requires. Two servers on one host would share their cookies otherwise.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(webView, profileName(server.id))
-        // Before the page loads, which asks at once. Only the server's own page, in the main frame, has the bridge, and only
-        // the page on screen may have the app ask for Android's permission or show its help.
+        // Before the page loads, which asks at once. Only the server's own page, in the main frame, has the bridge.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "gripiAndroid", setOf(origin(server.url)!!)) { _, message, _, isMainFrame, reply ->
                 if (!isMainFrame || message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
-                push.receive(server.id, ReplyPage(reply), message.data!!) { done -> if (inFront(server.id)) prepareNotifications(done) else done("failed") }
+                push.receive(server.id, ReplyPage(reply), message.data!!) { done -> prepareNotifications(server.id, done) }
             }
         }
         webView.tag = server.id
@@ -341,16 +340,19 @@ class MainActivity : Activity() {
     }
 
     // What turning a server's notifications on needs first: Android's permission, which Android stops asking for after two
-    // denials, and a distributor. The app helps with either one missing.
-    private fun prepareNotifications(done: (error: String?) -> Unit) {
+    // denials, and a distributor. The app helps with either one missing, for the page on screen only. Gives a way to stop
+    // waiting for Android's prompt, whose answer then sets nothing up.
+    private fun prepareNotifications(id: String, done: (error: String?) -> Unit): () -> Unit {
         val asked = getPreferences(MODE_PRIVATE).getBoolean(ASKED_TO_NOTIFY, false)
         when {
+            !inFront(id) -> done("failed")
             Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
                 (!asked || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) -> {
-                notificationPermission?.invoke("blocked")
-                notificationPermission = done
+                val waiting = id to done
+                notificationPermission = waiting
                 getPreferences(MODE_PRIVATE).edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ALLOW_NOTIFICATIONS)
+                return { if (notificationPermission === waiting) notificationPermission = null }
             }
             !notificationsAllowed() -> {
                 dialog(
@@ -377,13 +379,14 @@ class MainActivity : Activity() {
             }
             else -> push.distributor.choose(this) { chosen -> done(if (chosen) null else "no-distributor") }
         }
+        return {}
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (requestCode == ALLOW_NOTIFICATIONS) {
-            val done = notificationPermission ?: return
+            val (id, done) = notificationPermission ?: return
             notificationPermission = null
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) prepareNotifications(done) else done("blocked")
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) prepareNotifications(id, done) else done("blocked")
             return
         }
         if (requestCode != ALLOW_MICROPHONE) return
@@ -430,9 +433,7 @@ class MainActivity : Activity() {
         sidebars.remove(server.id)
         offline.remove(server.id)
         loading.remove(server.id)
-        val endpoint = push.subscription(server.id)?.endpoint
-        push.remove(server.id)
-        if (endpoint == null) return webView.destroy()
+        val endpoint = push.remove(server.id) ?: return webView.destroy()
         webView.evaluateJavascript(
             """fetch(${JSONObject.quote("${origin(server.url)}/web-push/subscription")}, {
               method: "DELETE",

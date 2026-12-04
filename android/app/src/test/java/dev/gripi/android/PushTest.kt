@@ -44,7 +44,13 @@ class PushTest {
     private val first = Subscription("https://ntfy.test/upFirst", "p256dh-first", "auth-first")
     private val next = Subscription("https://ntfy.test/upNext", "p256dh-next", "auth-next")
 
-    private fun request(page: Page, json: String, preparation: String? = null) = push.receive("office", page, json) { done -> done(preparation) }
+    private var stopped = 0
+
+    private fun request(page: Page, json: String, preparation: String? = null) = push.receive("office", page, json) { done ->
+        done(preparation)
+        val stop: () -> Unit = { stopped++ }
+        stop
+    }
 
     private fun subscription(s: Subscription?) = s?.let { """{"endpoint":"${it.endpoint}","keys":{"p256dh":"${it.p256dh}","auth":"${it.auth}"}}""" } ?: "null"
 
@@ -104,14 +110,14 @@ class PushTest {
     }
 
     @Test
-    fun whilePushEnableWaitsTheAppSendsNoEventsAndAnswersWithTheFinalState() {
+    fun aPushEnableThatGetsANewEndpointIsAnsweredRightAfterAnEventWithTheOneThatItReplaces() {
         val page = enabledPage()
         request(page, """{"id": 2, "type": "push-enable", "vapidKey": "KEY"}""")
 
         push.newEndpoint("office", next)
 
-        // The page deletes the first one, which it replaces.
-        assertMessages(page, """{"id": 2, "subscription": ${subscription(next)}}""")
+        // The page deletes the first one then, unless it did, as it replaced it.
+        assertMessages(page, changed(next, first), """{"id": 2, "subscription": ${subscription(next)}}""")
     }
 
     @Test
@@ -127,6 +133,8 @@ class PushTest {
         push.newEndpoint("office", first)
 
         assertMessages(page, """{"id": 1, "subscription": null}""", """{"id": 2, "error": "failed"}""", changed(first, null))
+        // Nor does Android's prompt, still on screen, go on to set notifications up.
+        assertEquals(1, stopped)
     }
 
     @Test
@@ -179,6 +187,49 @@ class PushTest {
     }
 
     @Test
+    fun aPageThatFirstHearsOfASubscriptionInAnAnswerDeletesItLaterAfterARestart() {
+        val earlier = FakePage()
+        request(earlier, """{"id": 1, "type": "push-enable", "vapidKey": "KEY"}""")
+        push.left("office")
+        push.newEndpoint("office", first)
+        val page = FakePage()
+        request(page, """{"id": 1, "type": "push-subscription"}""")
+
+        push = newPush()
+        push.unregistered("office")
+        request(page, """{"id": 2, "type": "push-subscription"}""")
+
+        assertMessages(page, """{"id": 1, "subscription": ${subscription(first)}}""", changed(null, first), """{"id": 2, "subscription": null}""")
+    }
+
+    @Test
+    fun turningOnAgainFromAPageThatDoesntKnowTheStoredEndpointDeletesIt() {
+        enabledPage()
+        allowed = false
+        val blocked = FakePage()
+        request(blocked, """{"id": 1, "type": "push-subscription"}""")
+
+        allowed = true
+        request(blocked, """{"id": 2, "type": "push-enable", "vapidKey": "KEY"}""")
+        push.newEndpoint("office", next)
+
+        assertMessages(blocked, """{"id": 1, "error": "blocked"}""", changed(next, first), """{"id": 2, "subscription": ${subscription(next)}}""")
+    }
+
+    @Test
+    fun aRegistrationThatFinishesAfterAndroidBlockedNotificationsAnswersBlocked() {
+        val page = enabledPage()
+        request(page, """{"id": 2, "type": "push-enable", "vapidKey": "KEY"}""")
+
+        allowed = false
+        push.newEndpoint("office", next)
+        allowed = true
+        request(page, """{"id": 3, "type": "push-subscription"}""")
+
+        assertMessages(page, """{"id": 2, "error": "blocked"}""", changed(next, first), """{"id": 3, "subscription": ${subscription(next)}}""")
+    }
+
+    @Test
     fun whileAndroidBlocksNotificationsANewEndpointWaitsForThePageToAskAgain() {
         val page = enabledPage()
         allowed = false
@@ -215,14 +266,17 @@ class PushTest {
     }
 
     @Test
-    fun aRemovedServerIsUnregisteredAndForgotten() {
+    fun aRemovedServerIsUnregisteredAndForgottenWithTheEndpointThatItsPagesStored() {
         val page = enabledPage()
+        // Which the page doesn't hear of while Android blocks notifications.
+        allowed = false
+        push.newEndpoint("office", next)
 
-        push.remove("office")
+        assertEquals(first.endpoint, push.remove("office"))
         push.newEndpoint("office", next)
 
         assertMessages(page)
         assertEquals(listOf("unregister office", "unregister office"), distributor.calls)
-        assertEquals(null, push.subscription("office"))
+        assertEquals(null, push.remove("office"))
     }
 }
