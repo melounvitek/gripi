@@ -401,7 +401,7 @@ function commandPaletteCommands() {
   const projectFilter = document.querySelector("[data-sidebar-project-filter]");
   const notificationToggle = document.querySelector("[data-notification-toggle]");
   const updates = document.querySelector("[data-updates-available]:not([hidden])");
-  const gatewayRetry = document.querySelector("[data-gateway-update]:not([hidden]) [data-gateway-update-button]:not([hidden])");
+  const gatewayRetry = document.querySelector("[data-gateway-update]:not([hidden]) [data-gateway-update-retry]:not([hidden])");
   const hermesPanel = hermesPanelController.panel;
   const worker = pi && workerController.location;
   const workerState = workerController.indicator();
@@ -445,7 +445,7 @@ function commandPaletteCommands() {
       projectFilter && { label: "Show only a project…", run: () => sidebarController.openProjectFilter() },
       notificationToggle && { label: notificationsEnabled() ? "Turn off notifications" : "Turn on notifications", run: () => notificationToggle.click() },
       updates && { label: "Updates…", run: () => updates.click() },
-      gatewayRetry && { label: "Retry gateway update", run: () => gatewayRetry.click() }
+      gatewayRetry && { label: "Retry gateway update…", run: () => gatewayRetry.click() }
     ]]
   ];
 }

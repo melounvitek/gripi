@@ -22,6 +22,8 @@ export class GatewayUpdateController {
 
     document.addEventListener("click", (event) => {
       if (event.target.closest("[data-gateway-update-button]")) this.start();
+      // Unlike the dialogs, the sidebar line has shown nothing to review: the error may be a failed check.
+      if (event.target.closest("[data-gateway-update-retry]") && this.window.confirm(`Update the gateway to ${this.state?.targetSha || "the latest version"}? It will wait for active Pi work before updating and restarting.`)) this.start();
       const copy = event.target.closest("[data-gateway-update-failure-copy]");
       if (copy) this.copyFailure(copy);
       const copyCommand = event.target.closest("[data-desktop-app-update-copy]");
@@ -83,7 +85,7 @@ export class GatewayUpdateController {
     control.querySelector("[data-gateway-update-message]").textContent = failure ? "Gateway update failed" : payload.message || progressMessage;
     control.querySelector("[data-gateway-update-details]").hidden = !failure;
     // The failure's details have their own Retry.
-    control.querySelector("[data-gateway-update-button]").hidden = !retryable || !!failure;
+    control.querySelector("[data-gateway-update-retry]").hidden = !retryable || !!failure;
   }
 
   // One line sums up what can be updated; its dialog has a row for each.
@@ -103,7 +105,9 @@ export class GatewayUpdateController {
     if (!gateway) return;
     // The summary has a line for each commit: its short hash and subject.
     const commits = (this.state.summary || "").split("\n").filter(Boolean);
-    modal.querySelector("[data-gateway-update-commit-count]").textContent = commits.length ? `${commits.length} new commit${commits.length === 1 ? "" : "s"}` : this.state.message;
+    // The summary keeps only the end of a long log, so the count comes from the gateway.
+    const count = this.state.behindCount ?? commits.length;
+    modal.querySelector("[data-gateway-update-commit-count]").textContent = count ? `${count} new commit${count === 1 ? "" : "s"}` : this.state.message;
     modal.querySelector("[data-gateway-update-commits]").replaceChildren(...commits.map((commit) => {
       const [sha, ...subject] = commit.split(" ");
       const item = this.document.createElement("li");

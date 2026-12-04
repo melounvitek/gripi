@@ -127,23 +127,6 @@ async function mockDesktopAppUpdate(page, outdated) {
   return asked;
 }
 
-test("sums up the available updates in one line and lists them in a dialog", async ({ page }) => {
-  await mockGateway(page, { ...available, summary: "abc12345 Draw the search icon smaller\n0ld98765 Name the gateway in its notifications" });
-  await desktopApp(page);
-  await mockDesktopAppUpdate(page, true);
-  await page.goto("/");
-  const instanceName = await page.locator(".sidebar-server-origin").textContent();
-  const dialog = page.getByRole("dialog", { name: "Updates" });
-
-  await page.getByRole("button", { name: /2 updates available/ }).click();
-
-  await expect(dialog).toContainText(`Gateway on ${instanceName}`);
-  await expect(dialog).toContainText("2 new commits");
-  await expect(dialog).toContainText("abc12345 Draw the search icon smaller");
-  await expect(dialog).toContainText("0ld98765 Name the gateway in its notifications");
-  await expect(dialog).toContainText("Desktop app on this computer");
-});
-
 test("says when the desktop app is out of date and copies the command that updates it", async ({ page }) => {
   await mockGateway(page, { state: "up_to_date" });
   await desktopApp(page);
@@ -209,6 +192,26 @@ const failedStep = {
 test.describe("with touch", () => {
   test.use({ hasTouch: true });
 
+  test("sums up the available updates in one line and lists them in a dialog on the first tap", async ({ page }) => {
+    // More than the summary lists, as when it keeps only the end of a long log.
+    await mockGateway(page, { ...available, behindCount: 5, summary: "abc12345 Draw the search icon smaller\n0ld98765 Name the gateway in its notifications" });
+    await desktopApp(page);
+    await mockDesktopAppUpdate(page, true);
+    await page.goto("/");
+    const instanceName = await page.locator(".sidebar-server-origin").textContent();
+    const dialog = page.getByRole("dialog", { name: "Updates" });
+
+    await page.getByRole("button", { name: /2 updates available/ }).tap();
+
+    await expect(dialog.getByText(`Gateway on ${instanceName}`)).toBeVisible();
+    await expect(dialog.getByText("5 new commits")).toBeVisible();
+    await expect(dialog.getByText("abc12345 Draw the search icon smaller")).toBeVisible();
+    await expect(dialog.getByText("0ld98765 Name the gateway in its notifications")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+    await expect(dialog.getByText("Desktop app on this computer")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Copy command" })).toBeVisible();
+  });
+
   test("keeps a failed update short in the sidebar and shows the failed step on the first tap", async ({ page, context }) => {
     const gateway = await mockGateway(page, failedStep);
     gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish before updating…" };
@@ -249,4 +252,12 @@ test("keeps the retry action inside the sidebar under an error with a long unbro
   await expect(retry).toBeVisible();
   const [sidebar, button] = [await page.locator(".session-sidebar").boundingBox(), await retry.boundingBox()];
   expect(button.x + button.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
+
+  // The error may come from a failed check, so retrying asks before it updates to a version nobody has reviewed.
+  const confirmation = new Promise((resolve) => page.once("dialog", (shown) => {
+    resolve(shown.message());
+    shown.dismiss();
+  }));
+  await retry.click();
+  expect(await confirmation).toContain("Update the gateway to abc12345?");
 });

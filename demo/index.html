@@ -630,7 +630,6 @@
     .sidebar-resource-usage[hidden] { display: none; }
     .sidebar-resource-usage-breakdown { color: var(--muted); }
     .sidebar-update { display: flex; align-items: baseline; gap: 0.5rem; width: 100%; margin: 0.75rem 0 0; padding: 0.45rem 0.5rem; border: 0; border-radius: 0.3rem; background: transparent; color: var(--copy); font-family: var(--mono); font-size: 0.72rem; font-weight: 400; letter-spacing: 0; line-height: 1.35; text-align: left; text-transform: none; }
-    .sidebar-update[hidden], .sidebar-update-action[hidden] { display: none; }
     .sidebar-update:not([hidden]) + .sidebar-update { margin-top: 0; }
     .sidebar-update:hover, .sidebar-update-action:hover { background: transparent; }
     @media (hover: hover) and (pointer: fine) { button.sidebar-update:hover { background: #ffffff08; color: var(--text); } }
@@ -983,13 +982,12 @@
     .extension-ui-modal-card h2 { white-space: normal; }
     .gateway-update-failure-card { width: min(42rem, 100%); }
     .update-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.35rem 1rem; padding-block: 0.25rem 0.85rem; }
-    .update-row[hidden] { display: none; }
     .update-row:not([hidden]) ~ .update-row { padding-top: 0.85rem; border-top: 1px solid var(--border); }
     .update-name { margin: 0; color: var(--text); font-family: var(--mono); font-size: 0.8rem; font-weight: 700; overflow-wrap: anywhere; }
     .update-where { color: var(--muted); font-weight: 400; }
     .update-meta { grid-column: 1; margin: 0; color: var(--muted); font-family: var(--mono); font-size: 0.72rem; line-height: 1.45; }
     .update-row > button { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
-    .update-commits { grid-column: 1 / -1; max-height: 12rem; overflow-y: auto; margin: 0.25rem 0 0; padding: 0; list-style: none; color: var(--copy); font-family: var(--mono); font-size: 0.7rem; line-height: 1.6; }
+    .update-commits { grid-column: 1 / -1; overflow-wrap: anywhere; margin: 0.25rem 0 0; padding: 0; list-style: none; color: var(--copy); font-family: var(--mono); font-size: 0.7rem; line-height: 1.6; }
     .update-commits span { color: var(--muted); }
     .gateway-update-failure-card > div { min-width: 0; }
     .gateway-update-failure-card p { margin: 0; line-height: 1.5; }
