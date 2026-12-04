@@ -638,6 +638,10 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        // A tapped notification's server and the page it opens there.
+        const val EXTRA_SERVER = "server"
+        const val EXTRA_URL = "url"
+
         private const val PICK_FILES = 1
         private const val ALLOW_MICROPHONE = 2
 

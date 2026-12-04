@@ -71,10 +71,12 @@ abstract class AppHarness {
 
     // Starts the app with a server for each stub, named like it, with the first one in front unless told otherwise.
     fun launch(vararg servers: StubServer, active: String? = servers.firstOrNull()?.name): ActivityScenario<MainActivity> {
-        ServerStore(context).save(ServerList(servers.map { Server(it.name, it.name, it.url) }, active))
+        saveServers(*servers.map { Server(it.name, it.name, it.url) }.toTypedArray(), active = active)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         return scenario
     }
+
+    fun saveServers(vararg servers: Server, active: String? = servers.firstOrNull()?.id) = ServerStore(context).save(ServerList(servers.toList(), active))
 
     // Starts the app again, as after Android ended it.
     fun relaunch() {

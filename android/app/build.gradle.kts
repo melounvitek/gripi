@@ -36,6 +36,7 @@ kotlin {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("org.unifiedpush.android:connector:3.3.6")
 
     testImplementation("junit:junit:4.13.2")
     // Android's own org.json is only a stub in JVM tests.
