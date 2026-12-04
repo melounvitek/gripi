@@ -1,0 +1,42 @@
+name: Android release
+
+on:
+  push:
+    tags:
+      - android-v[0-9]+
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The build has the signing key; it needn't have the token that can publish releases.
+          persist-credentials: false
+      - uses: jdx/mise-action@v3
+        with:
+          working_directory: android
+          # Only Java, without the gateway's tools from the root config.
+          install_args: java
+          cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the signed APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/gripi.p12"
+          base64 --decode <<< "$ANDROID_KEYSTORE_BASE64" > "$ANDROID_KEYSTORE_FILE"
+          ./gradlew assembleRelease -PversionCode="${GITHUB_REF_NAME#android-v}" -Pcommit="$GITHUB_SHA"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/gripi.apk"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/gripi.apk" --verify-tag \
+            --title "Android app ${GITHUB_REF_NAME#android-v}" \
+            --notes "See [Phone]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#phone) for installing it."
