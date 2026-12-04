@@ -84,6 +84,8 @@ export class ConversationController {
     this.listen(this.element, "click", (event) => {
       const toggle = event.target.closest?.("[data-focus-activity-toggle]");
       if (toggle) this.toggleFocusedActivity(toggle);
+      // A click can resize an open group's blocks, such as Expand on a tool's output, which moves where its pin ends.
+      else requestAnimationFrame(() => this.pinOpenSummaries());
     });
     this.listen(this.element, "pointerdown", (event) => {
       if (event.pointerType === "touch" && event.target.closest?.("[data-focus-activity-toggle], .active-activity")) this.focusedActivityTouchActive = true;
@@ -511,7 +513,7 @@ export class ConversationController {
     const group = this.activeActivityGroup;
     displayed.forEach((message) => {
       if (group.contains(message)) return;
-      // Keep the original slot so full view and history retain chronological order.
+      // Keep the original slot, so the step goes back there and history keeps its order.
       const position = this.document.createElement("span");
       position.hidden = true;
       position.dataset.activeActivityPosition = "";
@@ -644,14 +646,15 @@ export class ConversationController {
   toggleFocusedActivity(toggle) {
     const summary = toggle.closest("[data-focus-activity-summary]");
     const firstMessage = this.element.querySelector(`[data-focus-activity-group="${summary.dataset.focusActivitySummary}"]`);
-    const top = summary.getBoundingClientRect().top;
+    // The toggle, as a summary in the running group has no box of its own.
+    const top = toggle.getBoundingClientRect().top;
     toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
     this.focusedActivitySignature = null;
     this.refreshFocusedActivity();
-    // The summary stays where it was tapped, rather than the view following the latest output, also when an open
-    // summary leaves the running group for the top of its messages.
+    // The toggle stays where it was tapped, rather than the view following the latest output, also when an open
+    // summary leaves the running group for the top of its messages, or a closed one joins it.
     this.stopAutoFollow();
-    const moved = firstMessage && this.element.querySelector(`[data-focus-activity-summary="${firstMessage.dataset.focusActivityGroup}"]`);
+    const moved = firstMessage && this.element.querySelector(`[data-focus-activity-summary="${firstMessage.dataset.focusActivityGroup}"] [data-focus-activity-toggle]`);
     if (moved) this.withProgrammaticScroll(() => { this.element.scrollTop += moved.getBoundingClientRect().top - top; });
     this.updateJumpControls();
   }

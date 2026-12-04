@@ -41,9 +41,19 @@ test("opens Pi's activity from its summary by keyboard, and for a find match amo
   await page.keyboard.press("Control+f");
   await page.getByRole("searchbox", { name: "Find in conversation" }).fill("deterministic-tool-result");
   await expect(page.locator("[data-current-session-find-count]")).toHaveText("1 / 1");
-  await expect(await activityToggle(page, toolCall)).toHaveAttribute("aria-expanded", "true");
+  const found = await activityToggle(page, toolCall);
+  await expect(found).toHaveAttribute("aria-expanded", "true");
   await expect(toolCall).toBeVisible();
   await expect(page.locator(".current-session-find-match.is-active")).toBeInViewport();
+
+  // Closed while finding, it stays closed until find moves to the match again.
+  await found.focus();
+  await page.keyboard.press("Enter");
+  await expect(found).toHaveAttribute("aria-expanded", "false");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(found).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("searchbox", { name: "Find in conversation" }).press("Enter");
+  await expect(found).toHaveAttribute("aria-expanded", "true");
 });
 
 test("opens a long conversation at the latest message before the app script loads", async ({ page }) => {

@@ -214,12 +214,13 @@ export class CurrentSessionFindController {
     this.observer.observe(this.conversation.element, { childList: true, subtree: true, characterData: true });
   }
 
-  renderHighlights() {
+  // Only moving to a match opens its summary, so one closed while finding stays closed when the page refreshes the matches.
+  renderHighlights(revealActivity = true) {
     this.observer?.disconnect();
     this.removeHighlights();
     const activeMatch = this.matches[this.index];
     this.restoreToolOutput(activeMatch?.collapse);
-    this.revealActivity(activeMatch);
+    if (revealActivity) this.revealActivity(activeMatch);
     this.revealToolOutput(activeMatch);
     const spoken = activeMatch?.root.closest(".message-spoken");
     if (spoken) spoken.open = true;
@@ -265,7 +266,7 @@ export class CurrentSessionFindController {
     const previousIndex = resetIndex ? 0 : this.index;
     this.matches = this.collectMatches();
     this.index = this.matches.length > 0 ? Math.min(Math.max(previousIndex, 0), this.matches.length - 1) : -1;
-    this.renderHighlights();
+    this.renderHighlights(scroll);
     this.updateCount();
     if (scroll) this.scrollMatchIntoView();
   }

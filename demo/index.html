@@ -137,14 +137,14 @@
     .scratch-window-controls { position: absolute; grid-row: 1 / 2; top: 0; right: 0; bottom: 0; display: flex; align-items: center; }
     .scratch-window-controls button, .scratch-window-controls button:hover { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
     .scratch-window-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-    /* The stop button says stop, as a square alone reads as a window's maximize button. */
-    .scratch-window-controls button.scratch-window-stop { width: auto; gap: 0.4rem; padding: 0 0.75rem; color: var(--danger); font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+    /* The stop buttons, here and in a session's header, say stop, as a square alone reads as a window's maximize button. */
+    .scratch-window-controls button.scratch-window-stop, .session-abort-button { width: auto; gap: 0.4rem; padding: 0 0.75rem; color: var(--danger); font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
     .scratch-window-controls .scratch-window-stop:disabled { background: transparent; }
-    .scratch-window-controls .scratch-window-stop svg { width: 9px; height: 9px; fill: var(--danger); stroke: none; }
+    :is(.scratch-window-controls .scratch-window-stop, .session-abort-button) svg { width: 9px; height: 9px; fill: var(--danger); stroke: none; }
     .scratch-window-controls .scratch-window-stop.is-visible:not(:disabled)::before { inset: 0.5rem 0.25rem; border-radius: 0.3rem; }
     @media (hover: hover) and (pointer: fine) {
       .scratch-window-controls button:hover { background: #ffffff0f; color: var(--text); }
-      .scratch-window-controls .scratch-window-stop:not(:disabled):hover { background: var(--danger-soft); color: var(--danger); }
+      :is(.scratch-window-controls .scratch-window-stop, .session-abort-button):not(:disabled):hover { background: var(--danger-soft); color: var(--danger); }
     }
     .scratch-page-header h1 .scratch-glyph { color: var(--accent); }
     .scratch-note { color: var(--muted); font: 400 0.75rem var(--mono); }
@@ -921,12 +921,10 @@
     button.danger { background: var(--danger); color: #18181e; }
     button.danger:hover { background: #e07a7a; }
     button.danger:disabled:hover { background: var(--danger); }
-    /* Says stop like the quick session's, as a square alone reads as a window's maximize button. */
-    .session-abort-button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; height: 2.1rem; padding: 0 0.75rem; border: 0; background: transparent; color: var(--danger); font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+    /* Like the quick session's stop button, above. */
+    .session-abort-button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; height: 2.1rem; border: 0; background: transparent; }
     .session-abort-button:hover, .session-abort-button:disabled:hover { background: transparent; }
-    .session-abort-button svg { width: 9px; height: 9px; fill: var(--danger); }
     .session-abort-button.is-visible:not(:disabled)::before { inset: 0; }
-    @media (hover: hover) and (pointer: fine) { .session-abort-button:not(:disabled):hover { background: var(--danger-soft); } }
     .copy-button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 0.68rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
     .copy-button:hover { color: var(--text); background: transparent; transform: none; }
     .jump-controls { position: sticky; z-index: 3; display: flex; justify-content: center; gap: 0.35rem; min-height: 2rem; margin: 0.25rem auto; visibility: hidden; opacity: 0; pointer-events: none; }

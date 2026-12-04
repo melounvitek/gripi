@@ -256,6 +256,13 @@ test("joins the latest activity summary into the active group", async ({ page })
     return summaryBottom <= top && bottom <= groupTop;
   })).toBe(true);
   await page.screenshot({ path: test.info().outputPath("joined-active-now-open.png") });
+  // Closed again, it rejoins the running group, where its toggle stays in view.
+  await opened.getByRole("button").tap();
+  await expect(group.locator(".focus-activity-summary")).toHaveCount(1);
+  await expect(group.getByRole("button", { name: "1 tool update" })).toBeInViewport();
+  await expect(read).toBeHidden();
+  await group.getByRole("button", { name: "1 tool update" }).tap();
+  await expect(read).toBeVisible();
   await deliver(end("joined-bash", "bash"));
   await expect(group.locator(".active-activity-count")).toHaveText("Done");
   await deliver({ type: "agent_end" });
@@ -271,7 +278,7 @@ test("an open summary stays at the top while its blocks scroll past, and closes 
   const deliver = await liveEvents(page);
   const output = Array.from({ length: 40 }, (_, index) => `Output line ${index + 1}`).join("\n");
   const tools = Array.from({ length: 10 }, (_, index) => call(`pinned-${index}`, "bash", { command: `inspect part ${index}` }));
-  const reply = assistant([{ type: "text", text: "All ten parts inspected." }]);
+  const reply = assistant([{ type: "text", text: `All ten parts inspected.\n\n${Array.from({ length: 40 }, (_, index) => `Finding ${index + 1}.`).join("\n\n")}` }]);
   await deliver({ type: "agent_start" }, { type: "message_start", message: assistant(tools) }, { type: "message_end", message: assistant(tools) }, ...tools.flatMap((tool) => [start(tool.id, tool.name, tool.arguments), end(tool.id, tool.name, output)]), { type: "message_start", message: reply }, { type: "message_end", message: reply }, { type: "agent_end" });
   await expect(page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." })).toBeVisible();
   await expect(activeGroup(page)).toHaveCount(0);
@@ -289,8 +296,11 @@ test("an open summary stays at the top while its blocks scroll past, and closes 
   await expect(summary).toHaveClass(/is-pinned/);
   await page.screenshot({ path: test.info().outputPath("pinned-summary.png") });
   // Past the group, it leaves with the last block instead of covering what follows.
-  await scrollTo(await page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." }).elementHandle());
+  await scrollTo(await last.elementHandle());
+  await scroller.evaluate((element) => { element.scrollTop += element.clientHeight / 2; });
   await expect.poll(async () => summary.evaluate((element, card) => element.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom, await last.elementHandle())).toBeLessThanOrEqual(1);
+  await scrollTo(await page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." }).elementHandle());
+  await expect(summary).not.toBeInViewport();
 
   // Closing it from the top keeps it in view, as close to the top as what follows allows.
   await scrollTo(await page.locator('[data-tool-call-id="pinned-5"]').elementHandle());
