@@ -70,6 +70,7 @@ class MainActivity : Activity() {
     private var pickedFiles: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var started = false
     private var spinnerFrame = 0
     private lateinit var root: FrameLayout
     private lateinit var main: LinearLayout
@@ -98,17 +99,20 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        started = true
         poll.run()
         spin.run()
     }
 
     override fun onStop() {
+        started = false
         handler.removeCallbacks(poll)
         handler.removeCallbacks(spin)
         super.onStop()
     }
 
     override fun onDestroy() {
+        pages.removeAllViews()
         webViews.values.forEach { it.destroy() }
         super.onDestroy()
     }
@@ -431,7 +435,7 @@ class MainActivity : Activity() {
                 }
                 contentDescription = listOfNotNull(server.name, "Pi is working".takeIf { working }, "unread".takeIf { unread }).joinToString(" · ")
                 setTextColor(getColor(if (active || unread) R.color.text else R.color.muted))
-                background = if (active) underline() else null
+                if ((background != null) != active) background = if (active) underline() else null
             }
         }
     }
@@ -442,10 +446,11 @@ class MainActivity : Activity() {
     }
 
     private fun readSidebar(id: String) {
-        webViews[id]?.evaluateJavascript(SIDEBAR_SCRIPT) { result ->
+        val webView = webViews[id] ?: return
+        webView.evaluateJavascript(SIDEBAR_SCRIPT) { result ->
             val data = runCatching { JSONObject(result) }.getOrNull() ?: return@evaluateJavascript
             val sidebar = Sidebar(data.optBoolean("working"), data.optBoolean("unread"), data.optBoolean("currentUnread"))
-            if (id in webViews && sidebars.put(id, sidebar) != sidebar) {
+            if (webViews[id] === webView && sidebars.put(id, sidebar) != sidebar) {
                 handler.removeCallbacks(spin)
                 spin.run()
             }
@@ -459,12 +464,12 @@ class MainActivity : Activity() {
         }
     }
 
-    // Draws the tabs, and keeps drawing Pi's spinner while it works on a server.
+    // Draws the tabs, and keeps drawing Pi's spinner while it works on a server and the app is on screen.
     private val spin = object : Runnable {
         override fun run() {
             spinnerFrame++
             renderTabs()
-            if (sidebars.values.any { it.working }) handler.postDelayed(this, 80)
+            if (started && sidebars.values.any { it.working }) handler.postDelayed(this, 80)
         }
     }
 
