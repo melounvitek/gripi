@@ -69,9 +69,11 @@ class MainActivity : Activity() {
     private lateinit var panelTitle: TextView
     private lateinit var panelDetails: TextView
     private lateinit var retryButton: TextView
-    // A page's wait for the file picker, or for Android's permission to use the microphone.
+    // A page's wait for the file picker, or, with its server, for Android's permission to use the microphone, which
+    // Android asks for once at a time.
     private var pickedFiles: ValueCallback<Array<Uri>>? = null
-    private var microphoneRequest: PermissionRequest? = null
+    private var microphoneRequest: Pair<String, PermissionRequest>? = null
+    private var askingForMicrophone = false
     private val handler = Handler(Looper.getMainLooper())
     private var started = false
     private var spinnerFrame = 0
@@ -265,17 +267,17 @@ class MainActivity : Activity() {
                     request.deny()
                 } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-                } else if (microphoneRequest != null) {
-                    // Android asks once at a time.
+                } else if (askingForMicrophone) {
                     request.deny()
                 } else {
-                    microphoneRequest = request
+                    microphoneRequest = server.id to request
+                    askingForMicrophone = true
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ALLOW_MICROPHONE)
                 }
             }
 
             override fun onPermissionRequestCanceled(request: PermissionRequest) {
-                if (request == microphoneRequest) microphoneRequest = null
+                if (request == microphoneRequest?.second) microphoneRequest = null
             }
         }
         webView.setDownloadListener { url, _, _, _, _ ->
@@ -302,10 +304,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (requestCode != ALLOW_MICROPHONE) return
-        val request = microphoneRequest ?: return
+        askingForMicrophone = false
+        val (id, request) = microphoneRequest ?: return
         microphoneRequest = null
-        // Nothing comes back when the prompt was cut short, which leaves the microphone off too.
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
+        // Nothing comes back when the prompt was cut short, which leaves the microphone off, as does a page out of sight by now.
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && inFront(id)) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
     }
 
     // Whether the server's page is on screen, rather than behind another tab, a Servers screen or another app.
