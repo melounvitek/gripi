@@ -471,7 +471,9 @@ test("keep parallel subagent order and timestamps stable on mobile", async ({ pa
     label: entry.querySelector(".message-meta")?.textContent || ""
   })))).toEqual(activeState);
 
-  await page.getByRole("button", { name: "Abort running Pi" }).tap();
+  const stop = page.getByRole("button", { name: "Abort running Pi" });
+  await expect(stop).toHaveText("stop");
+  await stop.tap();
   await expectRunFinished(page);
   await expect(cards).toHaveCount(2);
 });

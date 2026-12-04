@@ -926,7 +926,12 @@
     button.danger { background: var(--danger); color: #18181e; }
     button.danger:hover { background: #e07a7a; }
     button.danger:disabled:hover { background: var(--danger); }
-    .session-abort-button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; padding: 0; border-radius: 0.3rem; font-size: 1rem; line-height: 1; }
+    /* Says stop like the quick session's, as a square alone reads as a window's maximize button. */
+    .session-abort-button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; height: 2.1rem; padding: 0 0.75rem; border: 0; background: transparent; color: var(--danger); font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+    .session-abort-button:hover, .session-abort-button:disabled:hover { background: transparent; }
+    .session-abort-button svg { width: 9px; height: 9px; fill: var(--danger); }
+    .session-abort-button.is-visible:not(:disabled)::before { inset: 0; }
+    @media (hover: hover) and (pointer: fine) { .session-abort-button:not(:disabled):hover { background: var(--danger-soft); } }
     .copy-button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 0.68rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
     .copy-button:hover { color: var(--text); background: transparent; transform: none; }
     .jump-controls { position: sticky; z-index: 3; display: flex; justify-content: center; gap: 0.35rem; min-height: 2rem; margin: 0.25rem auto; visibility: hidden; opacity: 0; pointer-events: none; }
@@ -1226,7 +1231,7 @@
       .session-header-view-option { min-height: 2.75rem; }
       .project-select-listbox { inset: auto 0.75rem calc(0.75rem + env(safe-area-inset-bottom)) !important; max-height: min(60dvh, 28rem) !important; width: auto !important; padding: 0.5rem; border-radius: 0.4rem; font-size: 0.95rem; }
       .project-select-option { min-height: 2.75rem; }
-      .session-abort-button { width: 2.4rem; height: 2.4rem; }
+      .session-abort-button { height: 2.4rem; }
       :root { --text-inset: 0.75rem; }
       .conversation-scroll { padding: 0.75rem; }
       .active-activity .focus-activity-header { justify-self: stretch; padding-inline: var(--text-inset); }
