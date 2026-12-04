@@ -102,9 +102,11 @@ The bridge contract, which the app and the page both follow:
 - The app can only send events to a page that has sent it a message, so the page sends `push-subscription` on every load. The app answers `push-subscription` at once, since the page holds back other bell actions until then.
 - **Ordering guarantees from the app**, so the page needn't defend against more races:
   - While a `push-enable` is pending, the app sends no `push-subscription-changed` events for that server; it answers the request with the final state instead.
-  - An event's `previous` is always the endpoint the app last gave the server's pages, in an answer or an event, or `null`. A page loaded since may not have it, as when the distributor dropped the registration, or gave a new endpoint, before the page loaded; the page deletes it all the same.
+  - An event's `previous` is always the endpoint the app last gave the server's pages, in an answer or an event, or `null`. A page loaded since may not have it, as when the distributor dropped the registration, or gave a new endpoint, while no page was there; the app then sends the event right before its answer to `push-subscription`, and the page deletes `previous` all the same.
   - The app sends events in the order the changes happened, and answers requests in the order received.
-- **Late registration:** if a registration finishes after the page gave up on `push-enable`, the app sends `push-subscription-changed` with `previous: null`, and the page stores it.
+  - While Android blocks the app's notifications, the app holds back events with a new subscription until the page asks again.
+- **Late registration:** the app answers a `push-enable` still waiting after 59 s with `failed`, before the page gives up. If the registration finishes later, the app sends `push-subscription-changed`, and the page stores it.
+- Only the page on screen can have the app ask for Android's permission or show its help; the app answers `push-enable` from another one with `failed`.
 - **Blocked:** clicking a blocked bell sends `push-enable` again, so the app then shows its help with a link to the app's notification settings, since Android stops prompting after two denials. With `no-distributor`, the app's ntfy help is the only explanation the user sees.
 
 - **The bell:** with the bridge, `public/assets/web_push.js` uses these instead of `PushManager`, and keeps its flow. Turning on sends `push-enable`, then `PUT /web-push/subscription`, and shows the bell on only after a `204`. Every page load sends `push-subscription` and, if there is one, `PUT`s it. Turning off sends `DELETE`, then `push-disable`. `app.js` and `notification_test.js` stop assuming the browser's permission when the bridge is there.
@@ -168,7 +170,7 @@ Deviations in round 2:
 - The first time, the app chooses the distributor through its link activity (`unifiedpush://link`), also when there's only one. Android keeps broadcasts from an app that nobody opened since it was installed, so ntfy installed from the app's help never got the registration otherwise. ntfy's link activity has no screen.
 - An event's `previous` is the endpoint that the app last gave the server's pages, not only this page (the contract above says so now). Registering on start can drop a registration or get a new endpoint before the page loads, which then deletes the endpoint that the earlier page stored. The page needed no change.
 - Android's permission prompt and the app's blocked help have no instrumented tests: revoking a runtime permission ends the app's process, and the tests with it. They were checked by hand in the emulator.
-- A removed server's `DELETE` is sent with `keepalive`, so its WebView goes at once rather than waiting for the answer.
+- A removed server's `DELETE` is sent with `keepalive`, and the app turns its notifications off on the phone at once rather than waiting for the answer.
 
 Found in round 2:
 

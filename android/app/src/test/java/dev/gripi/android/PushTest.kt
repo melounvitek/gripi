@@ -110,12 +110,12 @@ class PushTest {
 
         push.newEndpoint("office", next)
 
-        // Then it has the first one deleted, which the page deletes too if it had it.
-        assertMessages(page, """{"id": 2, "subscription": ${subscription(next)}}""", changed(next, first))
+        // The page deletes the first one, which it replaces.
+        assertMessages(page, """{"id": 2, "subscription": ${subscription(next)}}""")
     }
 
     @Test
-    fun aRegistrationAfterThePageGaveUpReachesItAsAChange() {
+    fun aRegistrationAfterTheAppGaveUpReachesThePageAsAChange() {
         val page = FakePage()
         request(page, """{"id": 1, "type": "push-subscription"}""")
         request(page, """{"id": 2, "type": "push-enable", "vapidKey": "KEY"}""")
@@ -126,7 +126,7 @@ class PushTest {
         giveUp()
         push.newEndpoint("office", first)
 
-        assertMessages(page, """{"id": 1, "subscription": null}""", changed(first, null))
+        assertMessages(page, """{"id": 1, "subscription": null}""", """{"id": 2, "error": "failed"}""", changed(first, null))
     }
 
     @Test
@@ -157,22 +157,37 @@ class PushTest {
     }
 
     @Test
-    fun aPageLoadedAfterAChangeWithoutAPageReplacesTheEndpointThatTheServersPagesStored() {
-        enabledPage()
-        push = newPush()
-        // At start, before the page loads.
-        push.registerAll()
+    fun aPageLoadedAfterAChangeWithoutAPageDeletesTheEndpointThatTheServersPagesStored() {
+        val earlier = enabledPage()
+        // The page went, and then the app's process.
+        push.left("office")
         push.newEndpoint("office", next)
+        push = newPush()
         val page = FakePage()
         request(page, """{"id": 1, "type": "push-subscription"}""")
 
-        push = newPush()
+        push.left("office")
         push.unregistered("office")
+        push = newPush()
         val later = FakePage()
         request(later, """{"id": 1, "type": "push-subscription"}""")
 
-        assertMessages(page, """{"id": 1, "subscription": ${subscription(next)}}""", changed(next, first))
-        assertMessages(later, """{"id": 1, "subscription": null}""", changed(null, next))
+        // Before the answer, which the page stores then, rather than twice.
+        assertMessages(earlier)
+        assertMessages(page, changed(next, first), """{"id": 1, "subscription": ${subscription(next)}}""")
+        assertMessages(later, changed(null, next), """{"id": 1, "subscription": null}""")
+    }
+
+    @Test
+    fun whileAndroidBlocksNotificationsANewEndpointWaitsForThePageToAskAgain() {
+        val page = enabledPage()
+        allowed = false
+
+        push.newEndpoint("office", next)
+        allowed = true
+        request(page, """{"id": 2, "type": "push-subscription"}""")
+
+        assertMessages(page, changed(next, first), """{"id": 2, "subscription": ${subscription(next)}}""")
     }
 
     @Test
