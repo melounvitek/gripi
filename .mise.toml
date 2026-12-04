@@ -77,3 +77,15 @@ run = "npm run dist:mac"
 [tasks.desktop-install]
 description = "Build and install the Electron desktop shell for the current user"
 run = "bin/install-desktop"
+
+[tasks.android-check]
+description = "Run the Android app's unit tests and lint"
+run = "mise -C android exec -- ./gradlew test lint"
+
+[tasks.android-build]
+description = "Build the Android app's debug APK"
+run = "mise -C android exec -- ./gradlew assembleDebug"
+
+[tasks.android-e2e]
+description = "Run the Android app's instrumented tests on the running emulator or a connected phone"
+run = "mise -C android exec -- ./gradlew connectedDebugAndroidTest"

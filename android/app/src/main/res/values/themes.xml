@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Gripi" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:alertDialogTheme">@style/Theme.Gripi.Dialog</item>
+        <item name="android:popupMenuStyle">@style/Gripi.PopupMenu</item>
+    </style>
+
+    <style name="Gripi.PopupMenu" parent="android:Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/menu_background</item>
+    </style>
+
+    <style name="Theme.Gripi.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">@color/panel</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:fontFamily">monospace</item>
+    </style>
+</resources>

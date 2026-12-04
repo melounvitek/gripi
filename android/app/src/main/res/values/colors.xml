@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From Gripi's page and the mockups. -->
+<resources>
+    <color name="background">#18181e</color>
+    <color name="panel">#1e1e24</color>
+    <color name="text">#d4d4d4</color>
+    <color name="muted">#808080</color>
+    <color name="accent">#ff5a1f</color>
+    <color name="rule">#50505066</color>
+    <color name="working">#b5bd68</color>
+    <color name="danger">#ff9f9f</color>
+    <color name="field">#111116</color>
+    <color name="border">#505050b3</color>
+</resources>

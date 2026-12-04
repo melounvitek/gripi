@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Installs the Android SDK that the app builds with into $ANDROID_HOME, or ~/Android/Sdk, and points Gradle at it.
+# With --emulator, it also installs the emulator and creates the AVD gripi, which `mise run android-e2e` can run on.
+# sdkmanager needs Java, which mise provides in android/.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+sdk="${ANDROID_HOME:-$HOME/Android/Sdk}"
+sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+packages=("platform-tools" "platforms;android-36" "build-tools;36.0.0")
+
+if [[ ! -x "$sdkmanager" ]]; then
+  case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=mac ;;
+    *) echo "No Android command-line tools for $(uname -s)" >&2; exit 1 ;;
+  esac
+  archive="$(mktemp)"
+  curl -fsSL -o "$archive" "https://dl.google.com/android/repository/commandlinetools-$os-13114758_latest.zip"
+  mkdir -p "$sdk/cmdline-tools"
+  rm -rf "$sdk/cmdline-tools/cmdline-tools"
+  unzip -q "$archive" -d "$sdk/cmdline-tools"
+  mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+  rm "$archive"
+fi
+
+if [[ "${1:-}" == "--emulator" ]]; then
+  case "$(uname -m)" in
+    arm64 | aarch64) abi=arm64-v8a ;;
+    *) abi=x86_64 ;;
+  esac
+  image="system-images;android-36;google_apis;$abi"
+  packages+=("emulator" "$image")
+fi
+
+{ yes 2> /dev/null || true; } | "$sdkmanager" --licenses > /dev/null
+"$sdkmanager" "${packages[@]}"
+
+if [[ -n "${image:-}" ]] && ! "$sdk/cmdline-tools/latest/bin/avdmanager" list avd -c | grep -qx gripi; then
+  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --name gripi --package "$image" --device pixel_7
+fi
+
+echo "sdk.dir=$sdk" > local.properties

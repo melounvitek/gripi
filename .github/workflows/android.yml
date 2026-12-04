@@ -1,0 +1,32 @@
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - android/**
+      - .github/workflows/android.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The instrumented tests need an emulator, so they run locally with `mise run android-e2e` for now.
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+        with:
+          working_directory: android
+          # Only Java, without the gateway's tools from the root config.
+          install_args: java
+          cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test lint assembleDebug
