@@ -99,7 +99,13 @@ The bridge contract, which the app and the page both follow:
   - `{ "id": 3, "ok": true }` for `push-disable`.
   - `{ "id": 1, "error": "no-distributor" | "blocked" | "failed" }` for any of them.
 - **Events** from the app have no `id`: `{ "type": "push-subscription-changed", "subscription": { endpoint, keys } | null, "previous": { "endpoint": "…" } | null }`. On a new endpoint, the page `PUT`s `subscription` and `DELETE`s `previous`. On a dropped registration, `subscription` is `null`: the page `DELETE`s `previous` and shows the bell off.
-- The app can only send events to a page that has sent it a message, so the page sends `push-subscription` on every load.
+- The app can only send events to a page that has sent it a message, so the page sends `push-subscription` on every load. The app answers `push-subscription` at once, since the page holds back other bell actions until then.
+- **Ordering guarantees from the app**, so the page needn't defend against more races:
+  - While a `push-enable` is pending, the app sends no `push-subscription-changed` events for that server; it answers the request with the final state instead.
+  - An event's `previous` is always the endpoint the app last gave this page, in an answer or an event, or `null`.
+  - The app sends events in the order the changes happened, and answers requests in the order received.
+- **Late registration:** if a registration finishes after the page gave up on `push-enable`, the app sends `push-subscription-changed` with `previous: null`, and the page stores it.
+- **Blocked:** clicking a blocked bell sends `push-enable` again, so the app then shows its help with a link to the app's notification settings, since Android stops prompting after two denials. With `no-distributor`, the app's ntfy help is the only explanation the user sees.
 
 - **The bell:** with the bridge, `public/assets/web_push.js` uses these instead of `PushManager`, and keeps its flow. Turning on sends `push-enable`, then `PUT /web-push/subscription`, and shows the bell on only after a `204`. Every page load sends `push-subscription` and, if there is one, `PUT`s it. Turning off sends `DELETE`, then `push-disable`. `app.js` and `notification_test.js` stop assuming the browser's permission when the bridge is there.
 - **Turning on in the app:** the app asks for Android's notification permission if needed, uses the default UnifiedPush distributor (Android's own picker if there are several), and registers one instance per server with the server's VAPID key, since some distributors require it. It answers once the endpoint arrives.
