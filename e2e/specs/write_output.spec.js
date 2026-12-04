@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { prompts, sessions, writeTool } from "../support/contract.mjs";
-import { expectRunFinished, selectSession, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, openActivity, selectSession, sendPrompt } from "../support/ui.mjs";
 
 test("expands complete live and restored write output", async ({ page }) => {
   await page.goto("/");
@@ -21,6 +21,7 @@ function writeCard(page) {
 }
 
 async function verifyCompleteWrite(card) {
+  await openActivity(card.page(), card);
   await card.getByRole("button", { name: "Expand" }).click();
   const region = card.getByRole("region", { name: "Expanded tool output" });
   await expect(region).toContainText("oldest-write-content");

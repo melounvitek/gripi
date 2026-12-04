@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mobileSubagents, prompts, sessions, subagents } from "../support/contract.mjs";
-import { activityView, expectRunFinished, sendPrompt } from "../support/ui.mjs";
+import { activityToggle, expectRunFinished, openActivity, sendPrompt } from "../support/ui.mjs";
 
 test.use({ hasTouch: true });
 
@@ -12,7 +12,6 @@ async function liveEvents(page) {
   });
   await page.goto(`/?session_search=${encodeURIComponent(sessions.marker)}`);
   await page.goto(await page.getByRole("link", { name: new RegExp(sessions.marker) }).getAttribute("href"));
-  await activityView(page, "Brief").tap();
   return async (...updates) => {
     events.push(...updates);
     await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
@@ -51,15 +50,15 @@ test("tool images survive activity retirement, including standalone custom-tool 
   await expect(standalone.getByText("screenshot", { exact: true })).toBeVisible();
   await expect(standalone.getByText("Screenshot captured")).toBeHidden();
   await page.screenshot({ path: test.info().outputPath("focused-tool-images.png") });
-  // Find matches the two summary lines, not the hidden output below them.
+  // Find also matches the hidden output, and opens its summary for it.
   await page.keyboard.press("Control+f");
-  await page.getByRole("searchbox", { name: "Find in conversation" }).fill("screenshot");
+  await page.getByRole("searchbox", { name: "Find in conversation" }).fill("Screenshot captured");
   await expect(page.locator("[data-current-session-find-count]")).toHaveText("1 / 2");
-  await page.getByRole("button", { name: "Close find" }).click();
-  await activityView(page, "Full").tap();
+  await expect(await activityToggle(page, card)).toHaveAttribute("aria-expanded", "true");
   await expect(card.getByText("Screenshot captured")).toBeVisible();
   await expect(standalone.getByText("Screenshot captured")).toBeVisible();
   await expect(page.locator(".message-images")).toHaveCount(2);
+  await page.getByRole("button", { name: "Close find" }).click();
 });
 
 test("bridges activity gaps without removing the group or keeping a stale running count", async ({ page }) => {
@@ -183,9 +182,10 @@ test("the next step cannot move a finished card during its first Expand tap", as
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await touch.detach();
   await expect(group.locator('[data-tool-call-id="after-touch"]')).toBeVisible();
-  await expect(page.locator('[data-tool-call-id="completed-touch"]')).toBeHidden();
-  await activityView(page, "Full").tap();
-  await expect(page.locator('[data-tool-call-id="completed-touch"] [data-tool-output-collapse]')).toHaveAttribute("data-expanded", "true");
+  const completed = page.locator('[data-tool-call-id="completed-touch"]');
+  await expect(completed).toBeHidden();
+  await openActivity(page, completed, { tap: true });
+  await expect(completed.locator("[data-tool-output-collapse]")).toHaveAttribute("data-expanded", "true");
 });
 
 test("discarded thinking is not kept as the finished step", async ({ page }) => {
@@ -241,17 +241,101 @@ test("joins the latest activity summary into the active group", async ({ page })
   await expect(summary).toContainText("1 tool update");
   await expect(page.locator(".focus-activity-summary")).toHaveCount(1);
   await summary.getByRole("button").tap();
-  const details = summary.locator(".focus-activity-details");
-  await expect(details).toContainText("schema.sql");
-  // Measure both in one frame because the summary may be rebuilt after the tap.
-  expect(await group.evaluate((element) => element.querySelector(".focus-activity-details").getBoundingClientRect().bottom <= element.querySelector('[data-tool-call-id="joined-bash"]').getBoundingClientRect().top)).toBe(true);
-  await group.screenshot({ path: test.info().outputPath("joined-active-now.png") });
+  // An open summary leaves the running group for the top of its blocks, where it was tapped.
+  const opened = page.locator(".focus-activity-summary");
+  await expect(group.locator(".focus-activity-summary")).toHaveCount(0);
+  await expect(opened.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+  await expect(opened).toBeInViewport();
+  const read = page.locator('[data-tool-call-id="joined-read"]');
+  await expect(read).toContainText("schema.sql");
+  // Measure them in one frame because the summary may be rebuilt after the tap.
+  expect(await read.evaluate((card) => {
+    const summaryBottom = document.querySelector(".focus-activity-summary").getBoundingClientRect().bottom;
+    const groupTop = document.querySelector(".active-activity").getBoundingClientRect().top;
+    const { top, bottom } = card.getBoundingClientRect();
+    return summaryBottom <= top && bottom <= groupTop;
+  })).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("joined-active-now-open.png") });
+  // Closed again, it rejoins the running group, where its toggle stays in view.
+  await opened.getByRole("button").tap();
+  await expect(group.locator(".focus-activity-summary")).toHaveCount(1);
+  await expect(group.getByRole("button", { name: "1 tool update" })).toBeInViewport();
+  await expect(read).toBeHidden();
+  await group.getByRole("button", { name: "1 tool update" }).tap();
+  await expect(read).toBeVisible();
   await deliver(end("joined-bash", "bash"));
   await expect(group.locator(".active-activity-count")).toHaveText("Done");
   await deliver({ type: "agent_end" });
   await expect(group).toHaveCount(0);
-  await expect(page.locator(".focus-activity-summary")).toContainText("2 tool updates");
-  await expect(page.locator(".focus-activity-details")).toContainText("npm test");
+  await expect(opened).toContainText("2 tool updates");
+  await expect(page.locator('[data-tool-call-id="joined-bash"]')).toContainText("npm test");
+  await opened.getByRole("button").tap();
+  await expect(read).toBeHidden();
+  await expect(page.locator('[data-tool-call-id="joined-bash"]')).toBeHidden();
+});
+
+test("an open summary stays at the top while its blocks scroll past, and closes from there", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const output = Array.from({ length: 40 }, (_, index) => `Output line ${index + 1}`).join("\n");
+  // Long commands wrap in a narrower conversation, which moves the blocks below them.
+  const tools = Array.from({ length: 10 }, (_, index) => call(`pinned-${index}`, "bash", { command: `inspect part ${index} ${"--with-a-long-option ".repeat(8)}` }));
+  const reply = assistant([{ type: "text", text: `All ten parts inspected.\n\n${Array.from({ length: 40 }, (_, index) => `Finding ${index + 1}.`).join("\n\n")}` }]);
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant(tools) }, { type: "message_end", message: assistant(tools) }, ...tools.flatMap((tool) => [start(tool.id, tool.name, tool.arguments), end(tool.id, tool.name, output)]), { type: "message_start", message: reply }, { type: "message_end", message: reply }, { type: "agent_end" });
+  await expect(page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." })).toBeVisible();
+  await expect(activeGroup(page)).toHaveCount(0);
+  const first = page.locator('[data-tool-call-id="pinned-0"]');
+  const last = page.locator('[data-tool-call-id="pinned-9"]');
+  await openActivity(page, first, { tap: true });
+  const toggle = await activityToggle(page, first);
+  const summary = page.locator(`[data-focus-activity-summary="${await first.getAttribute("data-focus-activity-group")}"]`);
+  const scroller = page.locator("#conversation-scroll");
+  const fromTop = (locator) => locator.evaluate((element) => element.getBoundingClientRect().top - document.querySelector("#conversation-scroll").getBoundingClientRect().top);
+  const scrollTo = (card) => scroller.evaluate((element, target) => { element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top; }, card);
+
+  await scrollTo(await page.locator('[data-tool-call-id="pinned-5"]').elementHandle());
+  await expect.poll(async () => Math.abs(await fromTop(summary))).toBeLessThan(1);
+  await expect(summary).toHaveClass(/is-pinned/);
+  await page.screenshot({ path: test.info().outputPath("pinned-summary.png") });
+  // Past the group, it leaves with the last block instead of covering what follows.
+  await scrollTo(await last.elementHandle());
+  await scroller.evaluate((element) => { element.scrollTop += element.clientHeight / 2; });
+  await expect.poll(async () => summary.evaluate((element, card) => element.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom, await last.elementHandle())).toBeLessThanOrEqual(1);
+  await scrollTo(await page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." }).elementHandle());
+  await expect(summary).not.toBeInViewport();
+  // The conversation widening without a window resize, as when the Hermes panel's divider moves, moves that end too.
+  const lastBottomFromTop = () => last.evaluate((card) => card.getBoundingClientRect().bottom - document.querySelector("#conversation-scroll").getBoundingClientRect().top);
+  await scroller.evaluate((element) => { element.style.width = "40%"; });
+  await scroller.evaluate((element, card) => { element.scrollTop += card.getBoundingClientRect().bottom - element.getBoundingClientRect().top - 20; }, await last.elementHandle());
+  await expect.poll(lastBottomFromTop).toBeLessThan(40);
+  await scroller.evaluate((element) => { element.style.width = ""; });
+  await expect.poll(lastBottomFromTop).toBeLessThan(0);
+  await expect.poll(async () => summary.evaluate((element, card) => element.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom, await last.elementHandle())).toBeLessThanOrEqual(1);
+
+  // Closing it from the top keeps it in view, as close to the top as what follows allows.
+  await scrollTo(await page.locator('[data-tool-call-id="pinned-5"]').elementHandle());
+  await expect.poll(async () => Math.abs(await fromTop(summary))).toBeLessThan(1);
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(first).toBeHidden();
+  await expect(summary).toBeInViewport();
+  await expect(summary).not.toHaveClass(/is-pinned/);
+});
+
+test("a find match in a running step stays in view once the step retires into its summary", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const tools = [call("found-step", "bash", { command: "inspect logs" })];
+  const progress = { type: "tool_execution_update", toolCallId: "found-step", toolName: "bash", partialResult: { content: [{ type: "text", text: "needle-in-running-output" }] } };
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant(tools) }, { type: "message_end", message: assistant(tools) }, start("found-step", "bash", tools[0].arguments), progress);
+  await expect(activeGroup(page)).toContainText("needle-in-running-output");
+  await page.keyboard.press("Control+f");
+  await page.getByRole("searchbox", { name: "Find in conversation" }).fill("needle-in-running");
+  await expect(page.locator("[data-current-session-find-count]")).toHaveText("1 / 1");
+  const match = page.locator(".current-session-find-match.is-active");
+  await expect(match).toBeVisible();
+  await deliver(end("found-step", "bash", "needle-in-running-output"), { type: "agent_end" });
+  await expect(activeGroup(page)).toHaveCount(0);
+  await expect(await activityToggle(page, page.locator('[data-tool-call-id="found-step"]'))).toHaveAttribute("aria-expanded", "true");
+  await expect(match).toBeVisible();
 });
 
 test("keeps keyboard focus on the joined summary toggle when it moves", async ({ page }) => {
@@ -305,12 +389,6 @@ test("groups parallel cards, summarizes each completion and restores original or
   await deliver({ type: "message_update", message: assistant([...tools, { type: "text", text: "Both checks are underway.\n\n" }]), assistantMessageEvent: { type: "text_delta", contentIndex: 2 } });
   await expect(page.locator(".message").filter({ hasText: "Both checks are underway." })).toBeVisible();
   await expect(group).not.toContainText("Both checks are underway.");
-  await activityView(page, "Full").tap();
-  await expect(group).toHaveCount(0);
-  expect(await page.locator('#live-output > .message').evaluateAll((cards) => cards.map((card) => card.dataset.toolCallId || "text"))).toEqual(["active-bash", "active-read", "text"]);
-  expect(await bash.evaluate((card) => card === window.originalActivityCard)).toBe(true);
-  await activityView(page, "Brief").tap();
-  await expect(group.locator(".message")).toHaveCount(2);
   const parallelHeight = (await group.boundingBox()).height;
   await deliver(end("active-read", "read"));
   await expect(read).toBeHidden();
@@ -336,7 +414,11 @@ test("groups parallel cards, summarizes each completion and restores original or
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await touch.detach();
-  await expect(page.locator(".focus-activity-details").last()).toBeVisible();
+  await expect(page.locator("[data-focus-activity-toggle]").last()).toHaveAttribute("aria-expanded", "true");
+  await expect(bash).toContainText("Corrected output");
+  // The cards are back in their original places, as the same elements.
+  expect(await page.locator("#live-output > .message").evaluateAll((cards) => cards.map((card) => card.dataset.toolCallId || "text"))).toEqual(["active-bash", "active-read", "text"]);
+  expect(await bash.evaluate((card) => card === window.originalActivityCard)).toBe(true);
 });
 
 for (const transport of ["message", "gatewayPartialMessage"]) {
@@ -386,65 +468,58 @@ test("focused activity does not scroll past the beginning of an oversized answer
   await expect.poll(() => card.evaluate((element) => Math.abs(element.getBoundingClientRect().top - document.querySelector('#conversation-scroll').getBoundingClientRect().top))).toBeLessThan(40);
 });
 
-for (const view of ["Full", "Brief"]) {
-  test(`${view} follows thinking down to its rendered paragraph`, async ({ page }) => {
-    const deliver = await liveEvents(page);
-    await activityView(page, view).tap();
-    const scroller = page.locator("#conversation-scroll");
-    const earlier = Array.from({ length: 40 }, (_, index) => `Earlier paragraph ${index + 1}.`).join("\n\n");
-    await deliver({ type: "agent_start" }, { type: "message_end", message: assistant([{ type: "text", text: earlier }]) }, { type: "agent_end" });
-    await expect(page.locator(".message--assistant").filter({ hasText: "Earlier paragraph 40." })).toBeVisible();
-    const paragraph = Array.from({ length: 8 }, () => "This finished reasoning paragraph wraps over several lines.").join(" ");
-    // No later event follows, so only the paragraph's own render can bring it into view.
-    await deliver({ type: "agent_start" }, { type: "message_start", message: assistant([]) }, { type: "message_update", message: assistant([{ type: "thinking", thinking: `${paragraph}\n\n` }]), assistantMessageEvent: { type: "thinking_delta", contentIndex: 0 } });
-    const thinking = page.locator(".message--thinking").filter({ hasText: "This finished reasoning paragraph" });
-    await expect(thinking).toBeVisible();
-    await expect.poll(() => thinking.evaluate((element) => element.getBoundingClientRect().bottom - document.querySelector("#conversation-scroll").getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
-    await expect.poll(() => scroller.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
-  });
-}
+test("follows thinking down to its rendered paragraph", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const scroller = page.locator("#conversation-scroll");
+  const earlier = Array.from({ length: 40 }, (_, index) => `Earlier paragraph ${index + 1}.`).join("\n\n");
+  await deliver({ type: "agent_start" }, { type: "message_end", message: assistant([{ type: "text", text: earlier }]) }, { type: "agent_end" });
+  await expect(page.locator(".message--assistant").filter({ hasText: "Earlier paragraph 40." })).toBeVisible();
+  const paragraph = Array.from({ length: 8 }, () => "This finished reasoning paragraph wraps over several lines.").join(" ");
+  // No later event follows, so only the paragraph's own render can bring it into view.
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant([]) }, { type: "message_update", message: assistant([{ type: "thinking", thinking: `${paragraph}\n\n` }]), assistantMessageEvent: { type: "thinking_delta", contentIndex: 0 } });
+  const thinking = page.locator(".message--thinking").filter({ hasText: "This finished reasoning paragraph" });
+  await expect(thinking).toBeVisible();
+  await expect.poll(() => thinking.evaluate((element) => element.getBoundingClientRect().bottom - document.querySelector("#conversation-scroll").getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+  await expect.poll(() => scroller.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
+});
 
-for (const view of ["Full", "Brief"]) {
-  const answer = (text) => ({ type: "message_update", message: assistant([{ type: "text", text }]), assistantMessageEvent: { type: "text_delta", contentIndex: 0 } });
-  const finding = (index) => `Finding ${index}: keep the start of this answer visible while it streams.\n\n`;
-  const topOffset = (card) => card.evaluate((element) => Math.abs(element.getBoundingClientRect().top - document.querySelector("#conversation-scroll").getBoundingClientRect().top));
+const answer = (text) => ({ type: "message_update", message: assistant([{ type: "text", text }]), assistantMessageEvent: { type: "text_delta", contentIndex: 0 } });
+const finding = (index) => `Finding ${index}: keep the start of this answer visible while it streams.\n\n`;
+const topOffset = (card) => card.evaluate((element) => Math.abs(element.getBoundingClientRect().top - document.querySelector("#conversation-scroll").getBoundingClientRect().top));
 
-  test(`${view} keeps the start of a long answer in view while it streams`, async ({ page }) => {
-    test.setTimeout(40_000);
-    const deliver = await liveEvents(page);
-    await activityView(page, view).tap();
-    await deliver({ type: "agent_start" }, { type: "message_start", message: assistant([]) });
-    let text = "";
-    // Stream at Pi's pace, so the page scrolls while earlier scrolls are still settling.
-    for (let index = 1; index <= 30; index += 1) {
-      text += finding(index);
-      await deliver(answer(text));
-      await page.waitForTimeout(120);
-    }
-    const card = page.locator(".message--assistant").filter({ hasText: "Finding 1:" });
-    await expect(card).toContainText("Finding 30:");
-    await expect.poll(() => topOffset(card)).toBeLessThan(40);
-  });
+test("keeps the start of a long answer in view while it streams", async ({ page }) => {
+  test.setTimeout(40_000);
+  const deliver = await liveEvents(page);
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant([]) });
+  let text = "";
+  // Stream at Pi's pace, so the page scrolls while earlier scrolls are still settling.
+  for (let index = 1; index <= 30; index += 1) {
+    text += finding(index);
+    await deliver(answer(text));
+    await page.waitForTimeout(120);
+  }
+  const card = page.locator(".message--assistant").filter({ hasText: "Finding 1:" });
+  await expect(card).toContainText("Finding 30:");
+  await expect.poll(() => topOffset(card)).toBeLessThan(40);
+});
 
-  test(`${view} keeps the start of a long answer in view when the page shrinks below it`, async ({ page }) => {
-    const deliver = await liveEvents(page);
-    await activityView(page, view).tap();
-    const scroller = page.locator("#conversation-scroll");
-    await deliver({ type: "agent_start" }, { type: "message_start", message: assistant([]) }, answer(finding(1)));
-    const card = page.locator(".message--assistant").filter({ hasText: "Finding 1:" });
-    await expect(card).toBeVisible();
-    // Stands in for a step below the answer that collapses without the user scrolling.
-    await scroller.evaluate((element) => element.insertAdjacentHTML("beforeend", '<div data-shrinking-step style="height: 400px"></div>'));
-    await deliver(answer(finding(1) + finding(2)));
-    await expect.poll(() => scroller.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
-    await page.waitForTimeout(300);
-    await page.locator("[data-shrinking-step]").evaluate((element) => element.remove());
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await deliver(answer(Array.from({ length: 60 }, (_, index) => finding(index + 1)).join("")));
-    await expect(card).toContainText("Finding 60:");
-    await expect.poll(() => topOffset(card)).toBeLessThan(40);
-  });
-}
+test("keeps the start of a long answer in view when the page shrinks below it", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const scroller = page.locator("#conversation-scroll");
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant([]) }, answer(finding(1)));
+  const card = page.locator(".message--assistant").filter({ hasText: "Finding 1:" });
+  await expect(card).toBeVisible();
+  // Stands in for a step below the answer that collapses without the user scrolling.
+  await scroller.evaluate((element) => element.insertAdjacentHTML("beforeend", '<div data-shrinking-step style="height: 400px"></div>'));
+  await deliver(answer(finding(1) + finding(2)));
+  await expect.poll(() => scroller.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
+  await page.waitForTimeout(300);
+  await page.locator("[data-shrinking-step]").evaluate((element) => element.remove());
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await deliver(answer(Array.from({ length: 60 }, (_, index) => finding(index + 1)).join("")));
+  await expect(card).toContainText("Finding 60:");
+  await expect.poll(() => topOffset(card)).toBeLessThan(40);
+});
 
 test("a streaming code block shows its finished lines without moving them", async ({ page }) => {
   const deliver = await liveEvents(page);
@@ -981,7 +1056,6 @@ test("reload restores only the still-running parallel subagent", async ({ page }
   await expect(page.locator(`article[data-tool-call-id="${scenario.firstCallId}"]`)).toContainText(scenario.firstResult);
   await expect(page.locator(`article[data-tool-call-id="${scenario.secondCallId}"]`)).toContainText(scenario.secondProgress);
   await page.reload();
-  await activityView(page, "Brief").tap();
   const group = activeGroup(page);
   await expect(group.locator(".message")).toHaveCount(1);
   await expect(group).toContainText(scenario.secondProgress);

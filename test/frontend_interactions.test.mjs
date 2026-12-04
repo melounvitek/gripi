@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ConversationController } from "../public/assets/conversation_controller.js";
 import { renderTextWithLinks } from "../public/assets/dom.js";
 import { ProjectSelectController } from "../public/assets/project_select_controller.js";
 import { SessionActionsController } from "../public/assets/session_actions_controller.js";
@@ -390,27 +389,6 @@ test("project selector opens on the first valid touch without sticky-hover behav
     option.textContent = text;
     return option;
   }
-});
-
-test("agent activity segments press only the selected view", () => {
-  const conversation = new ConversationController({}, {});
-  const group = new FakeElement("div");
-  const [brief, full] = ["brief", "full"].map((view) => {
-    const option = new FakeElement("button", ["[data-conversation-view]"]);
-    option.dataset.conversationView = view;
-    group.append(option);
-    return option;
-  });
-  conversation.viewToggle = group;
-
-  conversation.applyFocusedView();
-  assert.equal(brief.getAttribute("aria-pressed"), "false");
-  assert.equal(full.getAttribute("aria-pressed"), "true");
-
-  conversation.focusedView = true;
-  conversation.applyFocusedView();
-  assert.equal(brief.getAttribute("aria-pressed"), "true");
-  assert.equal(full.getAttribute("aria-pressed"), "false");
 });
 
 test("tree model covers search, folding, navigation, labels, and exact filters", () => {

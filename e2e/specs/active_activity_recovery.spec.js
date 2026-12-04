@@ -1,16 +1,11 @@
 import { expect, test as base } from "@playwright/test";
 import { activeRecovery, prompts, replies } from "../support/contract.mjs";
-import { activityView, expectRunFinished, message, sendPrompt, startSession } from "../support/ui.mjs";
+import { expectRunFinished, message, openActivity, sendPrompt, startSession } from "../support/ui.mjs";
 
 const activeGroup = (page) => page.getByRole("region", { name: "Active now", exact: true });
 const toolCard = (page, id) => page.locator(`article[data-tool-call-id="${id}"]`);
 const toolCount = activeRecovery.tools.length;
 
-async function focusActivity(page) {
-  const brief = activityView(page, "Brief");
-  await brief.click();
-  await expect(brief).toHaveAttribute("aria-pressed", "true");
-}
 
 const test = base.extend({
   recoverySession: [async ({ page }, use) => {
@@ -38,13 +33,11 @@ const test = base.extend({
 
 test("reload recovers ordinary tool cards without duplicating completed history", async ({ page }) => {
   await sendPrompt(page, activeRecovery.toolsPrompt);
-  await focusActivity(page);
   await expect(activeGroup(page).locator(".message")).toHaveCount(toolCount);
   await expect(toolCard(page, "recovery-bash")).toContainText("bash recovery still running");
   const editLines = ["Edit 1", "- before", "- second line", "+ after", "+ replacement line"];
   await expect(toolCard(page, "recovery-edit").locator(".message-body .tool-diff-line")).toHaveText(editLines);
   await page.reload();
-  await focusActivity(page);
   const group = activeGroup(page);
   await expect(group).toBeVisible();
   await expect(group.locator(".message")).toHaveCount(toolCount);
@@ -64,7 +57,7 @@ test("reload recovers ordinary tool cards without duplicating completed history"
   await expectRunFinished(page);
   await expect(group).toHaveCount(0);
   for (const call of activeRecovery.tools) await expect(toolCard(page, call.id)).toHaveCount(1);
-  await activityView(page, "Full").click();
+  await openActivity(page, toolCard(page, "recovery-bash"));
   await expect(toolCard(page, "recovery-bash")).toContainText("bash recovery aborted");
   await expect(shortWrite.locator(".message-body")).toContainText("+ Recovery content");
   await expect(longWrite.locator(".message-body")).toContainText("+ Recovery line 1");
@@ -73,7 +66,6 @@ test("reload recovers ordinary tool cards without duplicating completed history"
 
 test("reconnected ordinary tools clear on abort without duplicate cards", async ({ page, context }) => {
   await sendPrompt(page, activeRecovery.toolsPrompt);
-  await focusActivity(page);
   const group = activeGroup(page);
   await expect(group.locator(".message")).toHaveCount(toolCount);
 
@@ -95,7 +87,6 @@ test("reconnected ordinary tools clear on abort without duplicate cards", async 
     await expect(toolCard(page, call.id)).toBeHidden();
   }
   await page.reload();
-  await focusActivity(page);
   await expect(group).toHaveCount(0);
   for (const call of activeRecovery.tools) await expect(toolCard(page, call.id)).toHaveCount(1);
 });
@@ -104,7 +95,6 @@ test("snapshot reconciliation retains expanded running cards and their original 
   await sendPrompt(page, activeRecovery.toolsPrompt);
   await expect(toolCard(page, "recovery-bash")).toContainText("bash recovery still running");
   await page.reload();
-  await focusActivity(page);
   const group = activeGroup(page);
   const write = toolCard(page, "recovery-write-long");
   await write.getByRole("button", { name: "Expand", exact: true }).click();
@@ -123,9 +113,6 @@ test("snapshot reconciliation retains expanded running cards and their original 
   await expect(group.locator(".message")).toHaveCount(toolCount);
   await expect.poll(() => write.evaluate((card) => card === window.retainedActivityCard)).toBe(true);
   await expect(write.locator('[data-tool-output-collapse]')).toHaveAttribute("data-expanded", "true");
-  await activityView(page, "Full").click();
-  await expect(page.locator('#conversation-scroll > article[data-tool-call-id="recovery-write-long"]')).toHaveCount(1);
-  await focusActivity(page);
   // An authoritative snapshot with no active tools must clear retained activity flags,
   // even when a crashed tool left its persisted call unchanged.
   await page.route(/\/session_fragment(?:\?|$)/, async (route) => {
@@ -157,7 +144,6 @@ test("snapshot reconciliation retains expanded running cards and their original 
 });
 
 test("normal tool completion removes Active now and stays collapsed after reload", async ({ page }) => {
-  await focusActivity(page);
   const group = activeGroup(page);
   await sendPrompt(page, prompts.longCommand);
   await expect(group.locator("article[data-tool-call-id]")).toHaveCount(1);
@@ -165,7 +151,6 @@ test("normal tool completion removes Active now and stays collapsed after reload
   await expect(group).toHaveCount(0);
   await expect(page.locator("article[data-tool-call-id]:visible")).toHaveCount(0);
   await page.reload();
-  await focusActivity(page);
   await expect(group).toHaveCount(0);
   await expect(page.locator("article[data-tool-call-id]:visible")).toHaveCount(0);
 });
@@ -180,7 +165,6 @@ for (const transport of ["cumulative", "delta"]) {
       // Exact text: the unfinished thinking after this paragraph must stay hidden.
       await expect(page.locator(current).filter({ hasText: text }).locator(".message-body")).toHaveText(text);
       await page.reload();
-      await focusActivity(page);
       const group = activeGroup(page);
       await expect(group).toBeVisible();
       await expect(group.locator(".message")).toHaveCount(1);
@@ -195,7 +179,6 @@ for (const transport of ["cumulative", "delta"]) {
       await expectRunFinished(page);
       await expect(group).toHaveCount(0);
       await page.reload();
-      await focusActivity(page);
       await expect(group).toHaveCount(0);
       await expect(page.locator(".message--thinking:visible, .message--tool-preparation:visible")).toHaveCount(0);
     });

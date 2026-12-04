@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { prompts, sessions, tool } from "../support/contract.mjs";
-import { activityView, expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
 
 test.use({ hasTouch: true });
 
@@ -31,8 +31,6 @@ test("show the full wrapped tool command live and after reload", async ({ page }
   expect(Math.abs(emptyOutputSpacing)).toBeLessThanOrEqual(1);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expectFullCommand(card, { wrapped: true });
-  await showMessagesOnly(page);
   await expect(page.getByRole("region", { name: "Active now" })).toContainText(tool.longCommand);
   await expectFullCommand(card, { wrapped: true });
   delivery.phase = "output";
@@ -40,19 +38,18 @@ test("show the full wrapped tool command live and after reload", async ({ page }
   delivery.phase = "complete";
   await expectRunFinished(page);
   const activity = await activityFor(page, card);
-  await expectCollapsedActivity(activity);
+  await expectCollapsedActivity(activity, card);
   await activity.locator("[data-focus-activity-toggle]").tap();
-  await expectExpandedActivity(activity);
+  await expectExpandedActivity(activity, card);
+  await activity.locator("[data-focus-activity-toggle]").tap();
+  await expectCollapsedActivity(activity, card);
 
   await page.reload();
-  await activityView(page, "Full").click();
   const restoredCard = message(page, "assistant", "pi --no-session").last();
-  await expectFullCommand(restoredCard, { wrapped: true });
-  await showMessagesOnly(page);
   const restoredActivity = await activityFor(page, restoredCard);
-  await expectCollapsedActivity(restoredActivity);
+  await expectCollapsedActivity(restoredActivity, restoredCard);
   await restoredActivity.locator("[data-focus-activity-toggle]").tap();
-  await expectExpandedActivity(restoredActivity);
+  await expectExpandedActivity(restoredActivity, restoredCard);
 });
 
 // Keep real gateway events ordered, but control their delivery to the live renderer.
@@ -76,31 +73,24 @@ async function controlToolEvents(page) {
   return delivery;
 }
 
-async function showMessagesOnly(page) {
-  await activityView(page, "Brief").click();
-}
-
 async function activityFor(page, card) {
   await expect(card).toHaveAttribute("data-focus-activity-group", /.+/);
   const groupId = await card.getAttribute("data-focus-activity-group");
   return page.locator(`[data-focus-activity-summary="${groupId}"]`);
 }
 
-async function expectCollapsedActivity(activity) {
+async function expectCollapsedActivity(activity, card) {
   await expect(activity.locator("[data-focus-activity-toggle]")).toHaveAttribute("aria-expanded", "false");
-  await expect(activity.locator(".focus-activity-details")).toBeHidden();
+  await expect(card).toBeHidden();
 }
 
-async function expectExpandedActivity(activity) {
+// An open summary shows its tool blocks as they are, below it.
+async function expectExpandedActivity(activity, card) {
   await expect(activity.locator("[data-focus-activity-toggle]")).toHaveAttribute("aria-expanded", "true");
-  await expect(activity.locator(".focus-activity-details")).toBeVisible();
-  await expect(activity.locator(".focus-activity-item-text")).toContainText(tool.longCommand);
-
-  const metrics = await activity.locator(".focus-activity-details").evaluate((details) => ({
-    clientWidth: details.clientWidth,
-    scrollWidth: details.scrollWidth
-  }));
-  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+  await expect(activity).toBeInViewport();
+  await expectFullCommand(card, { wrapped: true });
+  await expect(card).toContainText(tool.result);
+  expect(await activity.evaluate((summary, cardElement) => summary.getBoundingClientRect().bottom <= cardElement.getBoundingClientRect().top, await card.elementHandle())).toBe(true);
 }
 
 async function expectFullCommand(card, { wrapped = false } = {}) {

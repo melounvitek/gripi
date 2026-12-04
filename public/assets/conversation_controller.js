@@ -1,8 +1,6 @@
 import { enhanceMarkdownCodeBlocks, enhanceMessageLinks, revealGrowth } from "./dom.js";
 
-const FOCUSED_ACTIVITY_ITEM_LIMIT = 10;
 const USER_SCROLL_WINDOW_MS = 250;
-const CONVERSATION_VIEW_KEY = "gripi:conversation-view";
 
 export function appendQuote(draft, text) {
   const separator = !draft || draft.endsWith("\n\n") ? "" : draft.endsWith("\n") ? "\n" : "\n\n";
@@ -23,6 +21,9 @@ export class ConversationController {
     this.historyAbortController = null;
     this.historyIntersectionObserver = null;
     this.historyRequestGeneration = 0;
+    this.resizeObserver = null;
+    // The first blocks of the summaries that the user closed, which find leaves closed until it moves to a match there.
+    this.closedActivities = new WeakSet();
     this.olderWindowPromise = null;
     this.historyWindowAfterCursor = null;
     this.olderHistoryPromise = null;
@@ -43,9 +44,6 @@ export class ConversationController {
     this.messageJumpSuppressionTimer = null;
     this.messageJumpSuppressionScrollEndListener = null;
     this.messageJumpSuppressionGeneration = 0;
-    // A quick session has no Brief/Full toggle and always shows Brief.
-    this.focusedView = this.document.body?.classList.contains("scratch-page") || false;
-    try { this.focusedView ||= this.window.localStorage?.getItem(CONVERSATION_VIEW_KEY) === "brief"; } catch (_error) {}
     this.focusedActivityRefreshFrame = null;
     this.focusedActivityTouchActive = false;
     this.activeActivityPositions = new Map();
@@ -75,21 +73,6 @@ export class ConversationController {
     this.bottomJumpControls = this.document.querySelector(".jump-controls--bottom");
     this.jumpToFirstButton = this.document.querySelector(".jump-to-first");
     this.jumpToLatestButton = this.document.querySelector(".jump-to-latest");
-    this.conversationPanel = this.document.querySelector(".conversation-panel");
-    this.viewToggle = this.document.querySelector("[data-conversation-view-toggle]");
-    this.applyFocusedView();
-    this.listen(this.viewToggle, "click", (event) => {
-      const option = event.target.closest?.("[data-conversation-view]");
-      if (!option) return;
-      const focusedView = option.dataset.conversationView === "brief";
-      if (focusedView === this.focusedView) return;
-      this.focusedView = focusedView;
-      try {
-        if (focusedView) this.window.localStorage.setItem(CONVERSATION_VIEW_KEY, "brief");
-        else this.window.localStorage.removeItem(CONVERSATION_VIEW_KEY);
-      } catch (_error) {}
-      this.applyFocusedView(true);
-    });
     this.lastScrollTop = this.element?.scrollTop || 0;
     this.scrollDirection = null;
     this.followOversizedMessageBottom = false;
@@ -97,10 +80,17 @@ export class ConversationController {
 
     this.syncScrollbarGutter();
     this.listen(this.window, "resize", () => this.syncScrollbarGutter());
+    // Such as when the Hermes panel's divider moves, which reflows the conversation without resizing the window.
+    if (this.window.ResizeObserver) {
+      this.resizeObserver = new this.window.ResizeObserver(() => this.pinOpenSummaries());
+      this.resizeObserver.observe(this.element);
+    }
 
     this.listen(this.element, "click", (event) => {
       const toggle = event.target.closest?.("[data-focus-activity-toggle]");
       if (toggle) this.toggleFocusedActivity(toggle);
+      // A click can resize an open group's blocks, such as Expand on a tool's output, which moves where its pin ends.
+      else requestAnimationFrame(() => this.pinOpenSummaries());
     });
     this.listen(this.element, "pointerdown", (event) => {
       if (event.pointerType === "touch" && event.target.closest?.("[data-focus-activity-toggle], .active-activity")) this.focusedActivityTouchActive = true;
@@ -214,6 +204,8 @@ export class ConversationController {
     this.historyAbortController = null;
     this.historyIntersectionObserver?.disconnect();
     this.historyIntersectionObserver = null;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.olderWindowPromise = null;
     this.historyWindowAfterCursor = null;
     this.olderHistoryPromise = null;
@@ -237,8 +229,6 @@ export class ConversationController {
     this.bindingEpoch += 1;
     this.element = null;
     this.liveOutput = null;
-    this.conversationPanel = null;
-    this.viewToggle = null;
     this.autoScrollEnabled = true;
     this.forceBottomAutoScroll = false;
   }
@@ -389,45 +379,13 @@ export class ConversationController {
     textarea.dispatchEvent(new this.window.Event("input", { bubbles: true }));
   }
 
-  applyFocusedView(preserveScroll = false) {
-    const scrollRect = preserveScroll ? this.element?.getBoundingClientRect?.() : null;
-    const anchor = scrollRect && [...this.element.querySelectorAll(".message")]
-      .filter((message) => this.focusedViewMessage(message))
-      .find((message) => message.getBoundingClientRect().bottom > scrollRect.top);
-    const scrollSnapshot = scrollRect ? {
-      top: this.element.scrollTop,
-      nearBottom: this.nearBottom(),
-      anchor,
-      anchorOffset: anchor ? anchor.getBoundingClientRect().top - scrollRect.top : null
-    } : null;
-
-    this.conversationPanel?.classList.toggle("is-conversation-focused", this.focusedView);
-    this.viewToggle?.querySelectorAll("[data-conversation-view]").forEach((option) => {
-      option.setAttribute("aria-pressed", String(option.dataset.conversationView === (this.focusedView ? "brief" : "full")));
-    });
-    this.focusedActivitySignature = null;
-    this.refreshFocusedActivity();
-
-    if (!scrollSnapshot) return;
-    if (scrollSnapshot.nearBottom) {
-      this.element.scrollTop = this.element.scrollHeight;
-    } else if (scrollSnapshot.anchor) {
-      this.element.scrollTop += scrollSnapshot.anchor.getBoundingClientRect().top - scrollRect.top - scrollSnapshot.anchorOffset;
-    } else {
-      this.element.scrollTop = Math.min(scrollSnapshot.top, Math.max(0, this.element.scrollHeight - this.element.clientHeight));
-    }
-    this.autoScrollEnabled = scrollSnapshot.nearBottom;
-    this.forceBottomAutoScroll = false;
-    this.followOversizedMessageBottom = scrollSnapshot.nearBottom;
-    this.lastScrollTop = this.element.scrollTop;
-    this.updateJumpControls();
-  }
-
   focusedViewMessage(message) {
     // Shell commands the user ran with ! or !! are theirs, not Pi's activity.
     if (message.classList.contains("message--compaction") || message.classList.contains("message--bash-execution")) return true;
-    if (["message--thinking", "message--tool-preparation", "message--tool", "message--tool-call", "message--tool-transcript", "message--error", "message--tool-error"].some((name) => message.classList.contains(name))) return false;
-    return !["system", "status", "tool", "toolResult", "error"].includes(message.dataset.role);
+    // Errors of the run, such as a refused prompt, stay in view, as in Pi CLI; history marks them as tool errors too.
+    if (message.dataset.role === "error") return true;
+    if (["message--thinking", "message--tool-preparation", "message--tool", "message--tool-call", "message--tool-transcript", "message--tool-error"].some((name) => message.classList.contains(name))) return false;
+    return !["system", "status", "tool", "toolResult"].includes(message.dataset.role);
   }
 
   focusedActivityGroups(messages) {
@@ -480,31 +438,6 @@ export class ConversationController {
     return { text: parts.join(" · "), errorCount, pending: has("message--tool-pending"), unknown: has("message--tool-unknown") };
   }
 
-  focusedActivityItems(messages) {
-    const items = [];
-    const toolCallIndexes = new Map();
-    messages.forEach((message) => {
-      const toolCall = message.classList.contains("message--tool-call");
-      const error = message.classList.contains("message--error") || message.classList.contains("message--tool-error");
-      if (!toolCall && !error) return;
-
-      const source = message.querySelector(".compact-summary") || message.querySelector(".message-body");
-      const text = source?.textContent?.replace(/\s+/g, " ").trim();
-      if (!text && !error) return;
-      const toolCallId = message.dataset.toolCallId;
-      const existingIndex = toolCallId ? toolCallIndexes.get(toolCallId) : undefined;
-      if (existingIndex !== undefined) {
-        if (toolCall && text) items[existingIndex].text = text;
-        if (error) items[existingIndex].type = "error";
-        return;
-      }
-
-      if (toolCallId) toolCallIndexes.set(toolCallId, items.length);
-      items.push({ type: error ? "error" : "tool", text: text || "Error" });
-    });
-    return items;
-  }
-
   setActivityRunning(running) {
     if (this.activityRunning === running) return;
     this.activityRunning = running;
@@ -537,8 +470,8 @@ export class ConversationController {
   }
 
   refreshActiveActivity(messages) {
-    const active = new Set(this.focusedView ? messages.filter((message) => message.hasAttribute("data-activity-active")) : []);
-    const keepGroup = this.focusedView && this.activityRunning;
+    const active = new Set(messages.filter((message) => message.hasAttribute("data-activity-active")));
+    const keepGroup = this.activityRunning;
     // Steps finished since the last refresh, including quick ones never seen running.
     const completed = messages.filter((message) => message.hasAttribute("data-activity-completed"));
     const finished = completed.findLast((message) => !this.completedMessages.has(message));
@@ -587,7 +520,7 @@ export class ConversationController {
     const group = this.activeActivityGroup;
     displayed.forEach((message) => {
       if (group.contains(message)) return;
-      // Keep the original slot so full view and history retain chronological order.
+      // Keep the original slot, so the step goes back there and history keeps its order.
       const position = this.document.createElement("span");
       position.hidden = true;
       position.dataset.activeActivityPosition = "";
@@ -615,9 +548,6 @@ export class ConversationController {
     const messages = this.activityMessages();
     const signature = `${this.activityRunning}|${this.historyStatus()?.hidden !== false}|${messages.map((message) => {
       if (!this.focusedActivityMessageIds.has(message)) this.focusedActivityMessageIds.set(message, ++this.focusedActivityMessageSequence);
-      const toolCall = message.classList.contains("message--tool-call");
-      const error = message.classList.contains("message--error") || message.classList.contains("message--tool-error");
-      const itemText = toolCall || error ? (message.querySelector(".compact-summary") || message.querySelector(".message-body"))?.textContent || "" : "";
       return [
         this.focusedActivityMessageIds.get(message),
         this.focusedViewMessage(message),
@@ -625,10 +555,9 @@ export class ConversationController {
         message.hasAttribute("data-activity-completed"),
         message.classList.contains("message--thinking"),
         ["message--tool", "message--tool-call", "message--tool-transcript"].some((name) => message.classList.contains(name)),
-        error,
+        message.classList.contains("message--error") || message.classList.contains("message--tool-error"),
         message.classList.contains("message--tool-pending"),
-        message.classList.contains("message--tool-unknown"),
-        itemText
+        message.classList.contains("message--tool-unknown")
       ].join(":");
     }).join("|")}`;
     if (signature === this.focusedActivitySignature) return;
@@ -644,32 +573,35 @@ export class ConversationController {
         messages.filter((message) => message.dataset.focusActivityGroup === summary.dataset.focusActivitySummary).forEach((message) => expandedMessages.add(message));
       }
     });
-    messages.forEach((message) => { delete message.dataset.focusActivityGroup; });
+    messages.forEach((message) => {
+      delete message.dataset.focusActivityGroup;
+      delete message.dataset.focusActivityExpanded;
+    });
     let replacementFocus = null;
     this.refreshActiveActivity(messages);
     // Remove old summaries only now so the active group's height is measured with its joined summary.
     summaries.forEach((summary) => summary.remove());
     const groups = this.focusedActivityGroups(messages);
     const lastGroup = groups.at(-1);
-    // The latest summary joins the active group unless a visible message follows it.
-    const joinedGroup = this.activeActivityGroup && lastGroup && !messages.slice(messages.indexOf(lastGroup.at(-1)) + 1).some((message) => this.focusedViewMessage(message)) ? lastGroup : null;
+    // The latest summary joins the active group unless a visible message follows it, or it is open above its messages.
+    const joinedGroup = this.activeActivityGroup && lastGroup && !lastGroup.some((message) => expandedMessages.has(message)) && !messages.slice(messages.indexOf(lastGroup.at(-1)) + 1).some((message) => this.focusedViewMessage(message)) ? lastGroup : null;
     groups.forEach((group, index) => {
       const groupId = `${this.bindingEpoch}-${index}`;
       const expanded = group.some((message) => expandedMessages.has(message));
-      group.forEach((message) => { message.dataset.focusActivityGroup = groupId; });
+      group.forEach((message) => {
+        message.dataset.focusActivityGroup = groupId;
+        if (expanded) message.dataset.focusActivityExpanded = "";
+      });
       const summaryData = this.focusedActivitySummary(group);
-      const items = this.focusedActivityItems(group);
       const summary = this.document.createElement("section");
       summary.className = `focus-activity-summary${summaryData.errorCount > 0 ? " has-errors" : ""}${summaryData.pending ? " has-pending" : ""}${summaryData.unknown ? " has-unknown" : ""}${expanded ? " is-expanded" : ""}`;
       summary.dataset.focusActivitySummary = groupId;
 
-      const header = this.document.createElement(items.length > 0 ? "button" : "div");
+      const header = this.document.createElement("button");
+      header.type = "button";
       header.className = "focus-activity-header";
-      if (items.length > 0) {
-        header.type = "button";
-        header.dataset.focusActivityToggle = "true";
-        header.setAttribute("aria-expanded", String(expanded));
-      }
+      header.dataset.focusActivityToggle = "true";
+      header.setAttribute("aria-expanded", String(expanded));
       if (summaryData.text) {
         const text = this.document.createElement("span");
         text.className = "focus-activity-summary-text";
@@ -683,43 +615,29 @@ export class ConversationController {
         header.append(error);
       }
       summary.append(header);
-
-      if (items.length > 0) {
-        const details = this.document.createElement("div");
-        details.className = "focus-activity-details";
-        details.hidden = !expanded;
-        const hiddenItemCount = Math.max(0, items.length - FOCUSED_ACTIVITY_ITEM_LIMIT);
-        if (hiddenItemCount > 0) {
-          const notice = this.document.createElement("p");
-          notice.className = "focus-activity-hidden-count";
-          notice.textContent = `… (${hiddenItemCount} previous ${hiddenItemCount === 1 ? "item" : "items"} hidden)`;
-          details.append(notice);
-        }
-        const list = this.document.createElement("ul");
-        list.className = "focus-activity-list";
-        items.slice(-FOCUSED_ACTIVITY_ITEM_LIMIT).forEach((item) => {
-          const row = this.document.createElement("li");
-          row.className = `focus-activity-item focus-activity-item--${item.type}`;
-          const marker = this.document.createElement("span");
-          marker.className = "focus-activity-item-marker";
-          marker.textContent = item.type === "error" ? "!" : "›";
-          marker.setAttribute("aria-hidden", "true");
-          const text = this.document.createElement("span");
-          text.className = "focus-activity-item-text";
-          text.textContent = item.text;
-          row.append(marker, text);
-          list.append(row);
-        });
-        details.append(list);
-        summary.append(details);
-      }
       if (group === joinedGroup) this.activeActivityGroup.querySelector(".active-activity-header").after(summary);
       else group[0].before(summary);
       if (focusAnchor && group.includes(focusAnchor)) replacementFocus = header;
     });
-    if (activeToggle && !replacementFocus) replacementFocus = this.viewToggle?.querySelector('[aria-pressed="true"]');
     replacementFocus?.focus({ preventScroll: true });
-    if (this.focusedView && shouldScroll) this.scheduleAutoScroll();
+    this.pinOpenSummaries();
+    if (shouldScroll) this.scheduleAutoScroll();
+  }
+
+  // An open summary stays at the top of the view while its blocks scroll past, so it can close them from there, and
+  // leaves with the last of them. Sticky positioning keeps it there; its offset ends that at the group's end.
+  pinOpenSummaries() {
+    if (!this.element) return;
+    const viewTop = this.element.getBoundingClientRect().top;
+    // Sticky offsets count from below the scroller's top padding, which the summary covers.
+    const padding = parseFloat(this.window.getComputedStyle(this.element).paddingTop) || 0;
+    this.element.querySelectorAll(".focus-activity-summary.is-expanded").forEach((summary) => {
+      const last = [...this.element.querySelectorAll(`[data-focus-activity-group="${summary.dataset.focusActivitySummary}"]`)].findLast((message) => message.getClientRects().length);
+      if (!last) return;
+      summary.style.top = `${Math.min(0, last.getBoundingClientRect().bottom - viewTop - summary.offsetHeight) - padding}px`;
+      const { top, bottom } = summary.getBoundingClientRect();
+      summary.classList.toggle("is-pinned", top < viewTop + 1 && bottom > viewTop);
+    });
   }
 
   scheduleFocusedActivityRefresh() {
@@ -734,11 +652,20 @@ export class ConversationController {
 
   toggleFocusedActivity(toggle) {
     const summary = toggle.closest("[data-focus-activity-summary]");
+    const firstMessage = this.element.querySelector(`[data-focus-activity-group="${summary.dataset.focusActivitySummary}"]`);
+    // The toggle, as a summary in the running group has no box of its own.
+    const top = toggle.getBoundingClientRect().top;
     const expanded = toggle.getAttribute("aria-expanded") !== "true";
     toggle.setAttribute("aria-expanded", String(expanded));
-    summary.classList.toggle("is-expanded", expanded);
-    const details = summary.querySelector(".focus-activity-details");
-    if (details) details.hidden = !expanded;
+    if (expanded) this.closedActivities.delete(firstMessage);
+    else if (firstMessage) this.closedActivities.add(firstMessage);
+    this.focusedActivitySignature = null;
+    this.refreshFocusedActivity();
+    // The toggle stays where it was tapped, rather than the view following the latest output, also when an open
+    // summary leaves the running group for the top of its messages, or a closed one joins it.
+    this.stopAutoFollow();
+    const moved = firstMessage && this.element.querySelector(`[data-focus-activity-summary="${firstMessage.dataset.focusActivityGroup}"] [data-focus-activity-toggle]`);
+    if (moved) this.withProgrammaticScroll(() => { this.element.scrollTop += moved.getBoundingClientRect().top - top; });
     this.updateJumpControls();
   }
 
@@ -833,6 +760,7 @@ export class ConversationController {
       this.updateJumpControlsReveal();
     }
     this.lastScrollTop = currentScrollTop;
+    this.pinOpenSummaries();
     this.updateJumpControls();
     if (this.nearTop()) this.loadOlderWindow().catch(() => {});
   }

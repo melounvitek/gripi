@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFile, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { prompts, replies, sessions } from "../support/contract.mjs";
-import { expectRunFinished, message, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, message, openActivity, sendPrompt } from "../support/ui.mjs";
 
 const externalTitle = "Active outside Gripi · notifications and unread indicators paused";
 const test = base.extend({
@@ -221,7 +221,7 @@ for (const touch of [false, true]) {
       // Stay at the tail so a discarded prefix cannot silently reload via the history sentinel.
       await conversation.evaluate((element) => { element.scrollTop = element.scrollHeight; });
       const tool = page.locator(`article[data-tool-call-id="${callID}"]`);
-      await expect(tool).toBeVisible();
+      await expect(tool).toBeAttached();
       await expect(tool).not.toHaveAttribute("data-tool-result-persisted", "true");
 
       await appendFile(copiedSession.file, JSON.stringify({
@@ -297,6 +297,7 @@ for (const touch of [false, true]) {
           message: { role: "toolResult", toolCallId: callID, toolName: "example", content: [{ type: "text", text: Array.from({ length: 80 }, (_, index) => `Output line ${index}`).join("\n") }], isError: false } },
       ].map(JSON.stringify).join("\n") + "\n");
       await page.goto(copiedSession.url);
+      await openActivity(page, page.locator(`article.message--tool-call[data-tool-call-id="${callID}"]`), { tap: touch });
       const expand = page.getByRole("button", { name: "Expand", exact: true });
       if (touch) await expand.tap();
       else await expand.click();

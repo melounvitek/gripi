@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { prompts, sessions, tool } from "../support/contract.mjs";
-import { activityView, expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
+import { activityToggle, expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
 
 test("shows one tool result after reloading an active command", async ({ page }) => {
   await page.goto("/");
@@ -14,75 +14,59 @@ test("shows one tool result after reloading an active command", async ({ page })
   await expectRunFinished(page);
 });
 
-test("switches agent activity with accessible Brief and Full segments", async ({ page }) => {
+test("opens Pi's activity from its summary by keyboard, and for a find match among it", async ({ page }) => {
   await page.goto("/");
   await selectSession(page, sessions.toolSummary);
   const toolCalls = message(page, "assistant", `$ ${tool.longCommand}`);
   const previousCount = await toolCalls.count();
-  await sendPrompt(page, prompts.longCommand);
+  for (const _run of [1, 2]) {
+    await sendPrompt(page, prompts.longCommand);
+    await expectRunFinished(page);
+  }
+  await expect(toolCalls).toHaveCount(previousCount + 2);
+  const [first, second] = [toolCalls.nth(previousCount), toolCalls.nth(previousCount + 1)];
+  await expect(second).toBeHidden();
 
-  const toolCall = toolCalls.nth(previousCount);
-  await expect(toolCall).toBeVisible();
-
-  const brief = activityView(page, "Brief");
-  const full = activityView(page, "Full");
-  await expect(brief).toHaveAttribute("aria-pressed", "false");
-  await expect(full).toHaveAttribute("aria-pressed", "true");
-  await brief.click();
-
-  await expect(page.locator(".conversation-panel")).toHaveClass(/is-conversation-focused/);
-  await expect(brief).toHaveAttribute("aria-pressed", "true");
-  await expect(full).toHaveAttribute("aria-pressed", "false");
-  await expect(toolCall).toBeHidden();
-
-  // The selected segment stays selected instead of toggling back.
-  await brief.click();
-  await expect(brief).toHaveAttribute("aria-pressed", "true");
-  await expect(toolCall).toBeHidden();
-
-  await full.click();
-  await expect(page.locator(".conversation-panel")).not.toHaveClass(/is-conversation-focused/);
-  await expect(full).toHaveAttribute("aria-pressed", "true");
-  await expect(toolCall).toBeVisible();
-  await expectRunFinished(page);
+  const toggle = await activityToggle(page, second);
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(second).toBeVisible();
+  await expect(second).toContainText(tool.result);
+  // The summary is rebuilt, but keeps the focus.
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(second).toBeHidden();
 
   await page.reload();
-  await expect(full).toHaveAttribute("aria-pressed", "true");
-  await expect(toolCall).toBeVisible();
-  await brief.focus();
-  await page.keyboard.press("Space");
-  await expect(brief).toHaveAttribute("aria-pressed", "true");
-  await expect(toolCall).toBeHidden();
-  await page.keyboard.press("Tab");
-  await expect(full).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(full).toHaveAttribute("aria-pressed", "true");
-  await expect(toolCall).toBeVisible();
-
+  await expect(first).toBeHidden();
   await page.keyboard.press("Control+f");
   const find = page.getByRole("searchbox", { name: "Find in conversation" });
   await find.fill("deterministic-tool-result");
-  const count = page.locator("[data-current-session-find-count]");
-  await expect(count).toHaveText("1 / 1");
+  await expect(page.locator("[data-current-session-find-count]")).toHaveText("1 / 2");
+  const found = await activityToggle(page, first);
+  await expect(found).toHaveAttribute("aria-expanded", "true");
+  await expect(first).toBeVisible();
+  await expect(page.locator(".current-session-find-match.is-active")).toBeInViewport();
 
-  await brief.click();
-  await expect(count).toHaveText("0 / 0");
-  await full.click();
-  await expect(count).toHaveText("1 / 1");
-});
-
-test("remembers the Brief view after a reload", async ({ page }) => {
-  await page.goto("/");
-  await selectSession(page, sessions.toolSummary);
-  const brief = activityView(page, "Brief");
-  await brief.click();
-  await expect(brief).toHaveAttribute("aria-pressed", "true");
-
-  await page.reload();
-
-  await expect(brief).toHaveAttribute("aria-pressed", "true");
-  await expect(activityView(page, "Full")).toHaveAttribute("aria-pressed", "false");
-  await expect(page.locator(".conversation-panel")).toHaveClass(/is-conversation-focused/);
+  // Closed while finding, it stays closed, also when another summary opens or closes, until find moves to its match again.
+  await found.focus();
+  await page.keyboard.press("Enter");
+  await expect(found).toHaveAttribute("aria-expanded", "false");
+  const other = await activityToggle(page, second);
+  for (const expanded of ["true", "false"]) {
+    await other.focus();
+    await page.keyboard.press("Enter");
+    await expect(other).toHaveAttribute("aria-expanded", expanded);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(found).toHaveAttribute("aria-expanded", "false");
+  }
+  await find.press("Enter");
+  await expect(page.locator("[data-current-session-find-count]")).toHaveText("2 / 2");
+  await expect(found).toHaveAttribute("aria-expanded", "false");
+  await find.press("Enter");
+  await expect(page.locator("[data-current-session-find-count]")).toHaveText("1 / 2");
+  await expect(found).toHaveAttribute("aria-expanded", "true");
 });
 
 test("opens a long conversation at the latest message before the app script loads", async ({ page }) => {

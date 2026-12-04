@@ -45,7 +45,7 @@
     html, body { height: 100%; overscroll-behavior: none; }
     *, *::before, *::after { box-sizing: border-box; }
     ::selection { background: #ff5a1f3d; }
-    .visually-hidden, .message:not([data-role="custom"]) .role, .session-row .session-project-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    .visually-hidden, .message:not([data-role="custom"]) .role, .session-row .session-project-label, .session-header-project-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     body { margin: 0; font-family: var(--sans); color: var(--text); background-color: var(--bg); overflow: hidden; }
     .app-shell { display: grid; grid-template-columns: 22rem minmax(0, 1fr); height: 100vh; min-height: 0; }
     body.session-only .app-shell { grid-template-columns: minmax(0, 1fr); }
@@ -54,32 +54,15 @@
     .session-sidebar-content { scrollbar-width: thin; scrollbar-color: #ff5a1f33 transparent; }
     .conversation-panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: transparent; }
     /* Title and actions share the conversation column's text edges; --conversation-gutter is the scroller's scrollbar gutter. */
-    .session-header { --header-text-start: calc(1.5rem + max(0px, (100% - 3rem - var(--conversation-gutter, 0px) - 60rem) / 2) + var(--text-inset)); position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; row-gap: 0.15rem; padding: 0.85rem calc(var(--header-text-start) + var(--conversation-gutter, 0px)) 0.6rem var(--header-text-start); border-bottom: 1px solid var(--border); background: var(--bg); }
-    .session-header-title { display: contents; }
-    .session-header-project, .session-relation-tree { grid-column: 2 / -1; }
+    .session-header { --header-text-start: calc(1.5rem + max(0px, (100% - 3rem - var(--conversation-gutter, 0px) - 60rem) / 2) + var(--text-inset)); position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; row-gap: 0.15rem; padding: 0.6rem calc(var(--header-text-start) + var(--conversation-gutter, 0px)) 0.6rem var(--header-text-start); border-bottom: 1px solid var(--border); background: var(--bg); }
+    /* One line: the sidebar's letters for the project, which name it on hover, then the session's name. */
+    .session-header-title { grid-column: 2; grid-row: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.55rem; }
     .session-header .mobile-sessions-button { grid-column: 1; grid-row: 1; }
     .session-header .desktop-sessions-open-button { position: absolute; grid-row: 1 / 2; top: 0; bottom: 0; left: 0.75rem; margin-block: auto; }
     .session-header h1 { grid-column: 2; grid-row: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 1rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-    .session-header-project { container-type: inline-size; min-width: 0; display: flex; align-items: center; gap: 0.4rem; color: var(--project-identity-fg, var(--muted)); font-family: var(--mono); font-size: 0.76rem; font-weight: 500; }
-    .session-header-project-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .session-header-project-separator { flex: 0 0 auto; color: var(--muted-soft); }
-    .session-header-view-toggle { flex: 0 0 auto; display: inline-flex; align-items: center; margin-left: 0.2rem; }
-    .session-header-view-option { position: relative; display: inline-flex; align-items: center; min-height: 2.1rem; padding: 0; border: 0; background: transparent; color: var(--muted); font-family: var(--sans); font-size: 0.7rem; font-weight: 500; letter-spacing: normal; text-transform: none; }
-    .session-header-view-option + .session-header-view-option { margin-left: -1px; }
-    .session-header-view-option:hover { background: transparent; color: var(--text); }
-    .session-header-view-option:focus-visible { outline: none; }
-    .session-header-view-option-face { display: inline-flex; align-items: center; gap: 0.3rem; height: 1.5rem; padding: 0 0.45rem; border-radius: 0.25rem; white-space: nowrap; }
-    .session-header-view-option-face svg { width: 0.85rem; height: 0.85rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-    .session-header-view-option:hover .session-header-view-option-face { background: #ffffff08; }
-    .session-header-view-option[aria-pressed="true"] { z-index: 1; color: var(--text); }
-    .session-header-view-option[aria-pressed="true"] .session-header-view-option-face { background: var(--panel-softer); }
-    .session-header-view-option:focus-visible .session-header-view-option-face { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-    @container (max-width: 19.5rem) {
-      .session-header-project-separator { display: none; }
-      .session-header-view-option-face { padding: 0 0.6rem; }
-      .session-header-view-option-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-    }
-    .session-header-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 0.45rem; margin-left: 0.75rem; }
+    .session-header-project { flex: none; font-family: var(--mono); font-size: 0.85rem; cursor: default; }
+    /* As tall as the stop button, so the header keeps its height when Pi starts. */
+    .session-header-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 0.45rem; min-height: 2.1rem; margin-left: 0.75rem; }
     .session-header-actions form { margin: 0; }
     .session-header-action { padding: 0.42rem 0.65rem; font-size: 0.7rem; }
     :is(.session-header-window-action, [data-hermes-pop-out]) .ui-icon { width: 0.95rem; height: 0.95rem; }
@@ -135,14 +118,14 @@
     .scratch-window-controls { position: absolute; grid-row: 1 / 2; top: 0; right: 0; bottom: 0; display: flex; align-items: center; }
     .scratch-window-controls button, .scratch-window-controls button:hover { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
     .scratch-window-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-    /* The stop button says stop, as a square alone reads as a window's maximize button. */
-    .scratch-window-controls button.scratch-window-stop { width: auto; gap: 0.4rem; padding: 0 0.75rem; color: var(--danger); font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+    /* The stop buttons, here and in a session's header, say stop, as a square alone reads as a window's maximize button. */
+    .scratch-window-controls button.scratch-window-stop, .session-abort-button { width: auto; gap: 0.4rem; padding: 0 0.75rem; color: var(--danger); font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
     .scratch-window-controls .scratch-window-stop:disabled { background: transparent; }
-    .scratch-window-controls .scratch-window-stop svg { width: 9px; height: 9px; fill: var(--danger); stroke: none; }
+    :is(.scratch-window-controls .scratch-window-stop, .session-abort-button) svg { width: 9px; height: 9px; fill: var(--danger); stroke: none; }
     .scratch-window-controls .scratch-window-stop.is-visible:not(:disabled)::before { inset: 0.5rem 0.25rem; border-radius: 0.3rem; }
     @media (hover: hover) and (pointer: fine) {
       .scratch-window-controls button:hover { background: #ffffff0f; color: var(--text); }
-      .scratch-window-controls .scratch-window-stop:not(:disabled):hover { background: var(--danger-soft); color: var(--danger); }
+      :is(.scratch-window-controls .scratch-window-stop, .session-abort-button):not(:disabled):hover { background: var(--danger-soft); color: var(--danger); }
     }
     .scratch-page-header h1 .scratch-glyph { color: var(--accent); }
     .scratch-note { color: var(--muted); font: 400 0.75rem var(--mono); }
@@ -207,21 +190,22 @@
     /* A joined summary shares the header row: summary toggle, count. */
     .active-activity { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.5rem; align-content: start; align-items: center; margin-bottom: 1.1rem; }
     .active-activity > * { grid-column: 1 / -1; }
-    .active-activity-header, .conversation-panel.is-conversation-focused .active-activity .focus-activity-summary { display: contents; }
+    .active-activity-header, .active-activity .focus-activity-summary { display: contents; }
     .active-activity-header { color: var(--muted); font-family: var(--mono); font-size: 0.74rem; font-weight: 500; }
     .active-activity-count { grid-area: 1 / 2; padding-right: var(--text-inset); color: var(--muted); font-weight: 400; }
     .active-activity-header > span, .active-activity .focus-activity-header { margin-bottom: 0.65rem; }
     .active-activity-waiting { margin: 0; padding: 0.65rem var(--text-inset); color: var(--muted); font-size: 0.8rem; }
-    .conversation-panel.is-conversation-focused .conversation-scroll .active-activity > .message { display: grid; }
+    .conversation-scroll .active-activity > .message { display: grid; }
     .active-activity > .message:last-child { margin-bottom: 0; }
     .active-activity .focus-activity-header { grid-area: 1 / 1; justify-self: start; width: auto; padding: 0.15rem 0.35rem; border-radius: 0.25rem; font-size: 0.75rem; }
     .active-activity button.focus-activity-header::after { margin-left: 0; }
-    .active-activity .focus-activity-details { grid-column: 1 / -1; margin-bottom: 0.65rem; border-radius: 0.2rem; background: var(--tool-ok); }
-    .focus-activity-summary { display: none; }
-    .conversation-panel.is-conversation-focused .focus-activity-summary { width: 100%; display: block; min-height: 0; margin-bottom: 1.1rem; overflow: hidden; border-radius: 0.2rem; background: var(--tool-ok); color: var(--tool-copy); font-family: var(--mono); font-size: 0.74rem; }
-    .conversation-panel.is-conversation-focused .focus-activity-summary.has-pending { background: var(--tool-pending); }
-    .conversation-panel.is-conversation-focused .focus-activity-summary.has-unknown { background: var(--info-bg); }
-    .conversation-panel.is-conversation-focused .focus-activity-summary.has-errors { background: var(--danger-soft); }
+    .focus-activity-summary { width: 100%; display: block; min-height: 0; margin-bottom: 1.1rem; overflow: hidden; border-radius: 0.2rem; background: var(--tool-ok); color: var(--tool-copy); font-family: var(--mono); font-size: 0.74rem; }
+    .focus-activity-summary.has-pending { background: var(--tool-pending); }
+    .focus-activity-summary.has-unknown { background: var(--info-bg); }
+    .focus-activity-summary.has-errors { background: var(--danger-soft); }
+    /* pinOpenSummaries sets its offset. */
+    .focus-activity-summary.is-expanded { position: sticky; z-index: 2; }
+    .focus-activity-summary.is-pinned { box-shadow: 0 0.6rem 0.8rem -0.2rem #000c; }
     .focus-activity-header { width: 100%; display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: 0; padding: 0.65rem var(--text-inset); border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; font-weight: 500; letter-spacing: normal; text-align: left; text-transform: none; }
     button.focus-activity-header { cursor: pointer; }
     button.focus-activity-header:hover { background: #ffffff08; color: var(--text); }
@@ -231,27 +215,21 @@
     .focus-activity-error-count { flex: 0 0 auto; color: var(--danger); }
     .focus-activity-summary-text + .focus-activity-error-count { margin-left: -0.5rem; }
     .focus-activity-summary-text + .focus-activity-error-count::before { content: " · "; content: " · " / ""; color: var(--tool-copy); white-space: pre; }
-    .focus-activity-details { min-width: 0; padding: 0.65rem var(--text-inset); border-top: 1px solid #ffffff0d; }
-    .focus-activity-list { min-width: 0; display: grid; gap: 0.08rem; margin: 0; padding: 0; list-style: none; }
-    .focus-activity-hidden-count { margin: 0; padding: 0.15rem 0; color: var(--muted); font-family: var(--mono); font-size: 0.7rem; line-height: 1.35; }
-    .focus-activity-item { min-width: 0; display: flex; align-items: baseline; gap: 0.42rem; padding: 0.15rem 0; color: var(--text); font-family: var(--mono); font-size: 0.7rem; line-height: 1.35; }
-    .focus-activity-item-marker { flex: 0 0 auto; color: var(--accent); font-weight: 700; }
-    .focus-activity-item-text { min-width: 0; overflow-wrap: anywhere; }
-    .focus-activity-item--error, .focus-activity-item--error .focus-activity-item-marker { color: var(--danger); }
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--thinking,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-preparation,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-call,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-transcript,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--error,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-error,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message[data-role="status"]:not(.message--compaction),
-    .conversation-panel.is-conversation-focused .conversation-scroll .message[data-role="system"] { display: none; }
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--bash-execution { display: grid; }
-    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images) { display: grid; }
-    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message) > .message-header,
-    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message) > .message-details > :not(.message-details-summary) { display: none; }
-    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message) > .message-details > .message-details-summary { margin-bottom: 0; }
+    /* Brief hides Pi's activity behind summaries; an open summary shows its group's blocks as they are. :where() keeps
+       the running group's blocks shown. */
+    .conversation-scroll .message--thinking:where(:not([data-focus-activity-expanded])),
+    .conversation-scroll .message--tool-preparation:where(:not([data-focus-activity-expanded])),
+    .conversation-scroll .message--tool:where(:not([data-focus-activity-expanded])),
+    .conversation-scroll .message--tool-call:where(:not([data-focus-activity-expanded])),
+    .conversation-scroll .message--tool-transcript:where(:not([data-focus-activity-expanded])),
+    .conversation-scroll .message--tool-error:where(:not([data-focus-activity-expanded], [data-role="error"])),
+    .conversation-scroll .message[data-role="status"]:not(.message--compaction):where(:not([data-focus-activity-expanded])),
+    .conversation-scroll .message[data-role="system"]:where(:not([data-focus-activity-expanded])) { display: none; }
+    .conversation-scroll .message--bash-execution { display: grid; }
+    .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images) { display: grid; }
+    .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message, [data-focus-activity-expanded]) > .message-header,
+    .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message, [data-focus-activity-expanded]) > .message-details > :not(.message-details-summary) { display: none; }
+    .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message, [data-focus-activity-expanded]) > .message-details > .message-details-summary { margin-bottom: 0; }
     .conversation-scroll:focus-visible { outline: none; }
     .current-session-find { position: sticky; top: 0.4rem; z-index: 5; width: min(38rem, 100%); display: grid; grid-template-columns: minmax(0, 1fr) auto repeat(3, 2rem); align-items: center; gap: 0.4rem; margin: 0 0 0.75rem auto; padding: 0.55rem; border: 1px solid var(--border-strong); border-radius: 0.4rem; background: #1e1e24fa; box-shadow: var(--shadow-soft); }
     .current-session-find input[type="search"] { min-width: 0; padding: 0.5rem 0.65rem; }
@@ -630,10 +608,8 @@
     .session-project { display: flex; align-items: center; gap: 0.45rem; max-width: 100%; margin-top: 0.32rem; color: var(--project-identity-fg, var(--muted)); font-family: var(--mono); font-size: 0.66rem; font-weight: 500; line-height: 1.25; }
     /* Two letters stand for a project; colours repeat once there are more projects than colours. */
     .project-monogram { flex: none; width: 2ch; color: var(--project-identity-fg, var(--muted)); font-weight: 600; }
-    /* The header names the project, so it shows the letters only where the narrowest phones hide the name. */
-    @media (min-width: 341px) { .session-header-project .project-monogram { display: none; } }
     .session-project-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .session-relation-tree { max-width: min(42rem, 100%); margin-top: 0.45rem; padding: 0.55rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--panel); color: var(--muted); font-family: var(--mono); font-size: 0.74rem; line-height: 1.4; }
+    .session-relation-tree { margin-bottom: 1.1rem; padding: 0.55rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--panel); color: var(--muted); font-family: var(--mono); font-size: 0.74rem; line-height: 1.4; }
     .session-relation-tree-heading { cursor: pointer; color: var(--gold); font-size: 0.64rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
     .session-relation-tree[open] .session-relation-tree-heading { margin-bottom: 0.35rem; }
     .session-relation-tree-root, .session-relation-tree-children { margin: 0; padding: 0; list-style: none; }
@@ -926,7 +902,10 @@
     button.danger { background: var(--danger); color: #18181e; }
     button.danger:hover { background: #e07a7a; }
     button.danger:disabled:hover { background: var(--danger); }
-    .session-abort-button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; padding: 0; border-radius: 0.3rem; font-size: 1rem; line-height: 1; }
+    /* Like the quick session's stop button, above. */
+    .session-abort-button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; height: 2.1rem; border: 0; background: transparent; }
+    .session-abort-button:hover, .session-abort-button:disabled:hover { background: transparent; }
+    .session-abort-button.is-visible:not(:disabled)::before { inset: 0; }
     .copy-button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 0.68rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
     .copy-button:hover { color: var(--text); background: transparent; transform: none; }
     .jump-controls { position: sticky; z-index: 3; display: flex; justify-content: center; gap: 0.35rem; min-height: 2rem; margin: 0.25rem auto; visibility: hidden; opacity: 0; pointer-events: none; }
@@ -1181,7 +1160,6 @@
     @media (pointer: coarse) {
       /* Opening a new window misbehaves in an installed Safari web app, so touch devices do without it. */
       .session-header-window-action, .session-actions-menu [data-session-action="window"], .sidebar-open-pinned-button, [data-hermes-pop-out] { display: none; }
-      .session-header-view-option { min-height: 2.75rem; }
       .send-control { min-width: 2.75rem; }
       /* The larger button overflows its controls, so content does not move. */
       .jump-controls { height: 2rem; align-items: center; }
@@ -1222,11 +1200,9 @@
       .session-header-window-action { display: none; }
       .session-header-action { padding: 0.42rem 0.5rem; font-size: 0.66rem; }
       .session-header h1 { font-size: 1rem; }
-      .session-header-project { font-size: 0.7rem; }
-      .session-header-view-option { min-height: 2.75rem; }
       .project-select-listbox { inset: auto 0.75rem calc(0.75rem + env(safe-area-inset-bottom)) !important; max-height: min(60dvh, 28rem) !important; width: auto !important; padding: 0.5rem; border-radius: 0.4rem; font-size: 0.95rem; }
       .project-select-option { min-height: 2.75rem; }
-      .session-abort-button { width: 2.4rem; height: 2.4rem; }
+      .session-abort-button { height: 2.4rem; }
       :root { --text-inset: 0.75rem; }
       .conversation-scroll { padding: 0.75rem; }
       .active-activity .focus-activity-header { justify-self: stretch; padding-inline: var(--text-inset); }
@@ -1276,8 +1252,6 @@
     @media (max-width: 340px) {
       .image-viewer-toolbar { max-width: calc(100% - 0.5rem); gap: 0.2rem; padding: 0.2rem; }
       .image-viewer-zoom-value { min-width: 2.5rem; }
-      .session-header-project-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-      .session-header-project-separator { display: none; }
     }
 
     @media (max-width: 760px), (pointer: coarse) {

@@ -51,7 +51,6 @@ test("a finished turn with an interrupted tool call summarises it as pending", a
   await deliver({ type: "agent_start" }, { type: "message_start", message: assistant(tools) }, { type: "message_end", message: assistant(tools) });
   await deliver(start("interrupted-ok", "bash", tools[0].arguments), end("interrupted-ok", "bash"), result("interrupted-ok", "bash"), { type: "agent_end" });
   await expect(page.locator('[data-tool-call-id="interrupted"]')).toHaveClass(/message--tool-pending/);
-  await page.getByRole("group", { name: "Agent activity", exact: true }).getByRole("button", { name: "Brief", exact: true }).click();
   await expect(page.locator(".focus-activity-summary").last()).toHaveClass(/has-pending/);
 });
 
@@ -66,7 +65,6 @@ test("a run that settles without a tool's result leaves its outcome unknown, as 
   await expect(lost).toHaveClass(/message--tool-unknown/);
   await expect(lost).not.toHaveClass(/message--tool-pending/);
   await expect(page.locator("article.message--error").last()).toContainText("The outcome of the running step is unknown.");
-  await page.getByRole("group", { name: "Agent activity", exact: true }).getByRole("button", { name: "Brief", exact: true }).click();
   await expect(page.locator(".focus-activity-summary").last()).toHaveClass(/has-unknown/);
 
   // The next run's call is pending, and the lost one stays unknown, as history shows them during that run.

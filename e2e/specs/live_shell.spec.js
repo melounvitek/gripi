@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { nativeBash, prompts, replies, sessions } from "../support/contract.mjs";
-import { activityView, expectRunFinished, liveMessage, selectSession, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, liveMessage, selectSession, sendPrompt } from "../support/ui.mjs";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -34,7 +34,6 @@ test("a shell command's output shows as it arrives, also after a reload and in B
   const lines = card.locator(".tool-output-line");
   await expect(lines.first()).toHaveText(first);
   await expect(statusItems(card)).toHaveText(["running"]);
-  await activityView(page, "Brief").click();
   await expect(lines.first()).toBeVisible();
 
   // The page restores the output so far, and the rest keeps coming.

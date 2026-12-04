@@ -1,26 +1,20 @@
 import { expect, test } from "@playwright/test";
 import { mobileSubagents, nativeBash, prompts, replies, sessions, tool } from "../support/contract.mjs";
-import { activityView, expectRunFinished, message, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, message, openActivity, sendPrompt } from "../support/ui.mjs";
 import {
   activateClearQueue, attachClearQueueDraft, expectClearedQueue, expectClearQueueDraft,
   expectClearQueueRunning, expectPendingQueue, prepareClearQueue, stopClearQueueRun
 } from "../support/clear_queue.mjs";
 
-test("read images stay visible with activity off and open on the first mobile tap", async ({ page }) => {
+test("read images stay visible with their activity collapsed and open on the first mobile tap", async ({ page }) => {
   await page.goto(`/?session_search=${encodeURIComponent(sessions.imageRead)}`);
   await page.locator('label[aria-label="Open sessions"]').tap();
   await page.getByRole("link", { name: new RegExp(sessions.imageRead) }).tap();
-  const brief = activityView(page, "Brief");
-  await brief.tap();
   await sendPrompt(page, prompts.imageRead);
   await expectRunFinished(page);
 
   for (const reload of [false, true]) {
-    if (reload) {
-      await page.reload();
-      await brief.tap();
-    }
-    await expect(brief).toHaveAttribute("aria-pressed", "true");
+    if (reload) await page.reload();
     await expect(page.getByRole("region", { name: "Active now", exact: true })).toHaveCount(0);
     const image = page.getByRole("button", { name: "View attached image full size" }).last();
     await expect(image).toBeVisible();
@@ -439,7 +433,7 @@ test("hide the new-window header link on wide touch screens", async ({ page }) =
   // Tablets and phones in landscape are wide enough for the link, but installed Safari web apps misbehave there too.
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/");
-  await expect(page.getByRole("group", { name: "Agent activity", exact: true })).toBeVisible();
+  await expect(page.locator(".session-header-name")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open session in new window" })).toBeHidden();
 });
 
@@ -471,47 +465,11 @@ test("keep parallel subagent order and timestamps stable on mobile", async ({ pa
     label: entry.querySelector(".message-meta")?.textContent || ""
   })))).toEqual(activeState);
 
-  await page.getByRole("button", { name: "Abort running Pi" }).tap();
+  const stop = page.getByRole("button", { name: "Abort running Pi" });
+  await expect(stop).toHaveText("stop");
+  await stop.tap();
   await expectRunFinished(page);
   await expect(cards).toHaveCount(2);
-});
-
-test("show agent activity segments that activate on the first tap", async ({ page }) => {
-  await page.goto("/?show_all_sessions=1");
-
-  await page.locator('label[aria-label="Open sessions"]').tap();
-  await page.getByRole("link", { name: new RegExp(sessions.toolSummary) }).tap();
-  await expect(page.getByRole("heading", { level: 1, name: sessions.toolSummary })).toBeVisible();
-  const toolCalls = message(page, "assistant", `$ ${tool.longCommand}`);
-  const previousCount = await toolCalls.count();
-  await sendPrompt(page, prompts.longCommand);
-
-  const toolCall = toolCalls.nth(previousCount);
-  await expect(toolCall).toBeVisible();
-
-  const brief = activityView(page, "Brief");
-  const full = activityView(page, "Full");
-  await expect(full).toHaveAttribute("aria-pressed", "true");
-  for (const segment of [brief, full]) {
-    const tapTarget = await segment.boundingBox();
-    expect(tapTarget).not.toBeNull();
-    expect(tapTarget.width).toBeGreaterThanOrEqual(44);
-    expect(tapTarget.height).toBeGreaterThanOrEqual(44);
-    expect(tapTarget.x).toBeGreaterThanOrEqual(0);
-    expect(tapTarget.x + tapTarget.width).toBeLessThanOrEqual(page.viewportSize().width);
-  }
-
-  await brief.tap();
-
-  await expect(brief).toHaveAttribute("aria-pressed", "true");
-  await expect(toolCall).toBeHidden();
-  await expect(message(page, "user", prompts.longCommand).last()).toBeVisible();
-
-  await full.tap();
-
-  await expect(full).toHaveAttribute("aria-pressed", "true");
-  await expect(toolCall).toBeVisible();
-  await expectRunFinished(page);
 });
 
 test("keep native Tab order for coarse pointers", async ({ page }) => {
@@ -646,7 +604,9 @@ test("keep wrapped tool output short until the first Expand tap", async ({ page 
   await expect(page.getByRole("heading", { level: 1, name: sessions.wrappedToolOutput })).toBeVisible();
 
   await sendPrompt(page, prompts.wrappedToolOutput);
+  await expectRunFinished(page);
   const card = page.locator(".message--tool-call").filter({ hasText: `$ ${tool.wrappedCommand}` }).last();
+  await openActivity(page, card, { tap: true });
   await expectWrappedOutputCollapsed(card);
 
   // The quiet text toggle keeps a 44px touch target, and its edge still expands on the first tap.
@@ -667,10 +627,10 @@ test("keep wrapped tool output short until the first Expand tap", async ({ page 
   const region = card.getByRole("region", { name: "Expanded tool output" });
   await expect(region).toContainText("oldest-wrapped-output");
   await expect(region).toContainText("latest-wrapped-output");
-  await expectRunFinished(page);
 
   await page.reload();
-  await expectWrappedOutputCollapsed(page.locator(".message--tool-call").filter({ hasText: `$ ${tool.wrappedCommand}` }).last());
+  await openActivity(page, card, { tap: true });
+  await expectWrappedOutputCollapsed(card);
 });
 
 test("cancel a native bash command on the first mobile tap", async ({ page }) => {

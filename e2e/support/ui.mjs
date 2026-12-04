@@ -58,12 +58,22 @@ export async function continueScenario(page, title) {
   await expect(dialog).toBeHidden();
 }
 
-export function liveMessage(page, role, text) {
-  return page.locator(`#live-output article.message--live[data-role="${role}"]`).filter({ hasText: text });
+// The toggle of the summary of Pi's activity that holds the card.
+export async function activityToggle(page, card) {
+  await expect(card).toHaveAttribute("data-focus-activity-group", /.+/);
+  return page.locator(`[data-focus-activity-summary="${await card.getAttribute("data-focus-activity-group")}"] [data-focus-activity-toggle]`);
 }
 
-export function activityView(page, view) {
-  return page.getByRole("group", { name: "Agent activity", exact: true }).getByRole("button", { name: view, exact: true });
+// Opens that summary, which shows the card.
+export async function openActivity(page, card, { tap = false } = {}) {
+  const toggle = await activityToggle(page, card);
+  if (await toggle.getAttribute("aria-expanded") === "false") await (tap ? toggle.tap() : toggle.click());
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(card).toBeVisible();
+}
+
+export function liveMessage(page, role, text) {
+  return page.locator(`#live-output article.message--live[data-role="${role}"]`).filter({ hasText: text });
 }
 
 function escapeRegExp(value) {
