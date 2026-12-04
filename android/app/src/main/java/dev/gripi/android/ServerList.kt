@@ -43,6 +43,12 @@ data class ServerList(val servers: List<Server> = emptyList(), val activeId: Str
 
     fun activate(id: String) = withActive(id)
 
+    // Whether another server is on the URL's host, with which it would share cookies without profiles of their own.
+    fun sharesHost(url: String, exceptId: String?): Boolean {
+        val host = normalizeUrl(url)?.let { URI(it).host } ?: return false
+        return servers.any { it.id != exceptId && URI(it.url).host == host }
+    }
+
     fun route(url: String, fromId: String): Route {
         val target = origin(url) ?: return Route.ToBrowser
         if (target == byId(fromId)?.url?.let(::origin)) return Route.InPlace

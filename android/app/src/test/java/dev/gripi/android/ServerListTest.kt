@@ -61,6 +61,15 @@ class ServerListTest {
     }
 
     @Test
+    fun `servers on another port of a host share the host`() {
+        assertEquals(true, list.sharesHost("https://GRIPI-office.tail8fd8b2.ts.net:9000/", null))
+        assertEquals(true, list.sharesHost("https://gripi-office.tail8fd8b2.ts.net:8443/", "office"))
+        assertEquals(false, ServerList(listOf(office, home)).sharesHost("https://gripi-office.tail8fd8b2.ts.net:8443/", "office"))
+        assertEquals(false, list.sharesHost("https://gripi-home.tail8fd8b2.ts.net/", null))
+        assertEquals(false, list.sharesHost("not a url", null))
+    }
+
+    @Test
     fun `servers move one place at a time within the list`() {
         assertEquals(listOf("mac", "office", "home"), list.move("mac", -1).servers.map { it.id })
         assertEquals(listOf("office", "home", "mac"), list.move("mac", 1).servers.map { it.id })

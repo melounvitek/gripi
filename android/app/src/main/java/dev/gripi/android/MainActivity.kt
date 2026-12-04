@@ -572,8 +572,14 @@ class MainActivity : Activity() {
         val save = button("Save", ButtonKind.PRIMARY) {
             val id = UUID.randomUUID().toString()
             val newList = if (server == null) list.add(url.text.toString(), name.text.toString(), id) else list.edit(server.id, url.text.toString(), name.text.toString(), id)
-            if (newList == null) {
-                error.text = "Enter an http or https URL."
+            val problem = when {
+                newList == null -> "Enter an http or https URL."
+                // Without profiles, two servers on one host would share their cookies, and with them their logins.
+                !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) && list.sharesHost(url.text.toString(), server?.id) -> "Update Android System WebView to keep two servers on one host apart."
+                else -> null
+            }
+            if (newList == null || problem != null) {
+                error.text = problem
                 error.visibility = View.VISIBLE
                 return@button
             }
