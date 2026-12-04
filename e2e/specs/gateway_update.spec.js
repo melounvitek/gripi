@@ -86,7 +86,8 @@ test("leaves the page usable while waiting for active sessions and after a faile
 
   gateway.status = { state: "dependency_failed", message: "The new version did not build." };
   await expect(overlay).toBeHidden();
-  await expect(page.getByRole("button", { name: "Retry update" })).toBeVisible();
+  await expect(page.getByText("The new version did not build.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "retry", exact: true })).toBeVisible();
 });
 
 test("joins an update started elsewhere and reloads once the restarted gateway serves the page", async ({ page }) => {
@@ -175,6 +176,17 @@ test("says that a desktop app from before it reported its commit is out of date"
   expect(asked).toEqual([]);
 });
 
+test("keeps the desktop app update in reach while the gateway cannot update", async ({ page }) => {
+  await mockGateway(page, { state: "blocked", reason: "ahead", message: "The checkout has 2 local commits" });
+  await desktopApp(page);
+  await mockDesktopAppUpdate(page, true);
+  await page.goto("/");
+
+  await expect(page.locator("[data-gateway-update]")).toContainText("The checkout has 2 local commits");
+  await page.getByRole("button", { name: /Desktop app update available/ }).click();
+  await expect(page.getByRole("dialog", { name: "Updates" }).getByRole("button", { name: "Copy command" })).toBeVisible();
+});
+
 test("keeps quiet about an up-to-date desktop app", async ({ page }) => {
   await mockGateway(page, { state: "up_to_date" });
   await desktopApp(page);
@@ -205,11 +217,10 @@ test.describe("with touch", () => {
     const control = page.locator("[data-gateway-update]");
     const dialog = page.getByRole("dialog", { name: "Update failed" });
 
-    await expect(control).toContainText("Update to abc12345 failed.");
-    await expect(control).toContainText("Nothing was changed.");
+    await expect(control).toContainText("Gateway update failed");
     await expect(control).not.toContainText("rpc.Start");
 
-    await control.getByRole("button", { name: "Show details" }).tap();
+    await control.getByRole("button", { name: "details" }).tap();
     await expect(dialog).toContainText("The new version did not build.");
     await expect(dialog).toContainText("Nothing was changed. Gripi is still running old11111.");
     await expect(dialog).toContainText("Build · exit 2");
@@ -223,19 +234,18 @@ test.describe("with touch", () => {
     await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Update to abc12345 failed\nThe new version did not build.\nBuild · exit 2\n${failedStep.failure.output}`);
 
-    page.once("dialog", (confirmation) => confirmation.accept());
     await dialog.getByRole("button", { name: "Retry update" }).tap();
     await expect(dialog).toBeHidden();
     await expect(page.getByText("Waiting for 1 active Pi session to finish…")).toBeVisible();
-    await expect(control.getByRole("button", { name: "Show details" })).toBeHidden();
+    await expect(control.getByRole("button", { name: "details" })).toBeHidden();
   });
 });
 
-test("keeps the Retry button inside the sidebar under an error with a long unbroken path", async ({ page }) => {
+test("keeps the retry action inside the sidebar under an error with a long unbroken path", async ({ page }) => {
   await mockGateway(page, { state: "error", targetSha: "abc12345", message: `Could not fetch origin master: /srv/${"checkout".repeat(30)}` });
   await page.goto("/");
 
-  const retry = page.getByRole("button", { name: "Retry update" });
+  const retry = page.getByRole("button", { name: "retry", exact: true });
   await expect(retry).toBeVisible();
   const [sidebar, button] = [await page.locator(".session-sidebar").boundingBox(), await retry.boundingBox()];
   expect(button.x + button.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);

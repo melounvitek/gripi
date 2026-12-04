@@ -58,16 +58,12 @@ export class GatewayUpdateController {
     if (blocking && !this.overlay.open) this.overlay.showModal();
     if (!blocking && this.overlay.open) this.overlay.close();
     const control = this.document.querySelector("[data-gateway-update]");
-    const button = control?.querySelector("[data-gateway-update-button]");
-    const message = control?.querySelector("[data-gateway-update-message]");
-    if (!control || !button || !message) return;
+    if (!control) return;
 
     const progressing = PROGRESS_STATES.includes(payload.state);
     const failed = ["error", "dependency_failed", "rollback_failed"].includes(payload.state);
     // A retry keeps the old payload's failure until the gateway answers.
     const failure = failed ? payload.failure : null;
-    control.querySelector("[data-gateway-update-note]").hidden = !failure;
-    control.querySelector("[data-gateway-update-details]").hidden = !failure;
     const details = this.document.querySelector('[data-modal="gateway-update-failure-modal"]');
     if (failure) {
       details.querySelector("[data-gateway-update-failure-summary]").textContent = payload.message;
@@ -81,13 +77,13 @@ export class GatewayUpdateController {
     const blocked = payload.state === "blocked";
     control.hidden = !(progressing || failed || blocked);
     control.classList.toggle("is-error", failed || blocked);
-    button.hidden = !retryable;
-    if (retryable) {
-      button.textContent = "Retry update";
-      message.textContent = failure ? `Update to ${payload.targetSha} failed.` : payload.message;
-    } else {
-      message.textContent = payload.message || progressMessage;
-    }
+    const icon = control.querySelector("[data-gateway-update-icon]");
+    icon.classList.toggle("is-progress", progressing);
+    icon.textContent = progressing ? "" : "✕";
+    control.querySelector("[data-gateway-update-message]").textContent = failure ? "Gateway update failed" : payload.message || progressMessage;
+    control.querySelector("[data-gateway-update-details]").hidden = !failure;
+    // The failure's details have their own Retry.
+    control.querySelector("[data-gateway-update-button]").hidden = !retryable || !!failure;
   }
 
   // One line sums up what can be updated; its dialog has a row for each.

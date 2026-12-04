@@ -518,8 +518,8 @@
     .sidebar-search-empty { margin: 0.85rem 0.5rem; }
     .blocked-windows { margin: 0 0.5rem 0.6rem; line-height: 1.55; }
     .blocked-windows span { color: var(--gold); }
-    .blocked-windows button, .sidebar-gateway-update-details { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: 0; text-decoration: underline var(--border-strong); text-transform: none; text-underline-offset: 2px; }
-    .blocked-windows button:hover, .sidebar-gateway-update-details:hover { background: none; color: var(--text); }
+    .blocked-windows button { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: 0; text-decoration: underline var(--border-strong); text-transform: none; text-underline-offset: 2px; }
+    .blocked-windows button:hover { background: none; color: var(--text); }
     .sessions-day { margin: 0.85rem 0.5rem 0.2rem; }
     .sessions-list > .sessions-day:first-child { margin-top: 0.25rem; }
     .cwd-header { display: flex; align-items: center; gap: 0.4rem; margin: 1.25rem 0 0.5rem; }
@@ -629,20 +629,16 @@
     .sidebar-resource-usage { display: grid; gap: 0.2rem; min-width: 0; padding-left: 0.5rem; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; font-variant-numeric: tabular-nums; }
     .sidebar-resource-usage[hidden] { display: none; }
     .sidebar-resource-usage-breakdown { color: var(--muted); }
-    .sidebar-gateway-update { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; margin-top: 1.25rem; }
-    .sidebar-gateway-update[hidden], .sidebar-gateway-update-button[hidden] { display: none; }
-    .sidebar-gateway-update-button { width: 100%; padding: 0.6rem 0.65rem; border-radius: 0.3rem; background: var(--accent); color: var(--button-text); font-size: 0.72rem; }
-    .sidebar-gateway-update-message, .sidebar-gateway-update-note, .sidebar-gateway-update-details { padding-inline: 0.5rem; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; line-height: 1.35; overflow-wrap: anywhere; }
-    .sidebar-gateway-update.is-error .sidebar-gateway-update-message { color: var(--danger); }
-    .sidebar-gateway-update-note { margin-top: -0.3rem; }
-    .sidebar-gateway-update-details { justify-self: start; color: var(--copy); }
-    .sidebar-update { display: flex; align-items: baseline; gap: 0.5rem; width: 100%; margin-top: 0.75rem; padding: 0.45rem 0.5rem; border: 0; border-radius: 0.3rem; background: transparent; color: var(--copy); font-family: var(--mono); font-size: 0.72rem; font-weight: 400; letter-spacing: 0; line-height: 1.35; text-align: left; text-transform: none; }
-    .sidebar-update[hidden] { display: none; }
-    .sidebar-update:hover { background: transparent; }
-    @media (hover: hover) and (pointer: fine) { .sidebar-update:hover { background: #ffffff08; color: var(--text); } }
+    .sidebar-update { display: flex; align-items: baseline; gap: 0.5rem; width: 100%; margin: 0.75rem 0 0; padding: 0.45rem 0.5rem; border: 0; border-radius: 0.3rem; background: transparent; color: var(--copy); font-family: var(--mono); font-size: 0.72rem; font-weight: 400; letter-spacing: 0; line-height: 1.35; text-align: left; text-transform: none; }
+    .sidebar-update[hidden], .sidebar-update-action[hidden] { display: none; }
+    .sidebar-update:not([hidden]) + .sidebar-update { margin-top: 0; }
+    .sidebar-update:hover, .sidebar-update-action:hover { background: transparent; }
+    @media (hover: hover) and (pointer: fine) { button.sidebar-update:hover { background: #ffffff08; color: var(--text); } }
     .sidebar-update-icon { flex: none; color: var(--accent); font-weight: 700; }
+    .sidebar-update-icon.is-progress { align-self: flex-start; width: 0.7rem; margin-top: 0.15rem; height: 0.7rem; border: 2px solid var(--accent-tint-14); border-top-color: var(--accent); border-radius: 999px; animation: session-switch-spin 800ms linear infinite; }
     .sidebar-update-message { min-width: 0; overflow-wrap: anywhere; }
-    .sidebar-update-action { margin-left: auto; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .sidebar-update.is-error :is(.sidebar-update-icon, .sidebar-update-message) { color: var(--danger); }
+    .sidebar-update-action { flex: none; margin-left: auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; letter-spacing: 0; text-decoration: underline; text-transform: none; text-underline-offset: 2px; }
     .session-project { display: flex; align-items: center; gap: 0.45rem; max-width: 100%; margin-top: 0.32rem; color: var(--project-identity-fg, var(--muted)); font-family: var(--mono); font-size: 0.66rem; font-weight: 500; line-height: 1.25; }
     /* Two letters stand for a project; colours repeat once there are more projects than colours. */
     .project-monogram { flex: none; width: 2ch; color: var(--project-identity-fg, var(--muted)); font-weight: 600; }
@@ -1378,10 +1374,6 @@
           <div class="sessions-list" id="sessions-list"></div>
           <p class="sidebar-search-empty" id="sidebar-empty" hidden>No sessions match.</p>
         </section>
-      </div>
-      <div class="sidebar-gateway-update" data-gateway-update hidden>
-        <button type="button" class="sidebar-gateway-update-button" data-demo-disabled>Update Gripi</button>
-        <span class="sidebar-gateway-update-message">A Gripi update is available.</span>
       </div>
       <div class="sidebar-footer"><button type="button" class="demo-about-button" data-modal-open="demo-intro-modal">About this demo</button><div class="sidebar-tools"><button type="button" class="sidebar-tool" title="Demo notifications off — click to enable" aria-label="Demo notifications off — click to enable" data-notification-toggle><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-1.5 2h15L18 16Z"/><path d="M9.5 20a2.7 2.7 0 0 0 5 0"/><g class="sidebar-tool-slash"><path d="M4.5 3.5 20 20.5"/><path d="M4 4 19.5 21"/></g></svg></button><button type="button" class="sidebar-tool" title="Environment variables" aria-label="Environment variables" data-modal-open="environment-modal"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="7.5" cy="16.5" r="3.6"/><path d="M10.2 13.8 20 4"/><path d="m16.2 7.8 2.6 2.6"/><path d="m13.4 10.6 2 2"/></svg></button></div></div>
     </aside>
