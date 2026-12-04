@@ -145,12 +145,13 @@ export class CurrentSessionFindController {
     else body.replaceChildren(...expanded.originalBodyNodes.map((node) => node.cloneNode(true)));
   }
 
-  // A match among a closed summary's hidden blocks opens the summary, except the one the user closed, until find moves.
+  // A match among a closed summary's hidden blocks opens the summary, except one the user closed, until find moves.
   revealActivity(match, moved) {
     const group = match?.root.closest("[data-focus-activity-group]")?.dataset.focusActivityGroup;
-    if (!moved && group === this.conversation.closedActivity?.dataset.focusActivityGroup) return;
     const toggle = group && this.conversation.element.querySelector(`[data-focus-activity-summary="${group}"] [data-focus-activity-toggle][aria-expanded="false"]`);
-    if (toggle && match.root.getClientRects().length === 0) this.conversation.toggleFocusedActivity(toggle);
+    if (!toggle || match.root.getClientRects().length) return;
+    if (!moved && this.conversation.closedActivities.has(this.conversation.element.querySelector(`[data-focus-activity-group="${group}"]`))) return;
+    this.conversation.toggleFocusedActivity(toggle);
   }
 
   revealToolOutput(match) {

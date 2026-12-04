@@ -49,16 +49,18 @@ test("opens Pi's activity from its summary by keyboard, and for a find match amo
   await expect(first).toBeVisible();
   await expect(page.locator(".current-session-find-match.is-active")).toBeInViewport();
 
-  // Closed while finding, it stays closed, also when another summary opens, until find moves to its match again.
+  // Closed while finding, it stays closed, also when another summary opens or closes, until find moves to its match again.
   await found.focus();
   await page.keyboard.press("Enter");
   await expect(found).toHaveAttribute("aria-expanded", "false");
   const other = await activityToggle(page, second);
-  await other.focus();
-  await page.keyboard.press("Enter");
-  await expect(other).toHaveAttribute("aria-expanded", "true");
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await expect(found).toHaveAttribute("aria-expanded", "false");
+  for (const expanded of ["true", "false"]) {
+    await other.focus();
+    await page.keyboard.press("Enter");
+    await expect(other).toHaveAttribute("aria-expanded", expanded);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(found).toHaveAttribute("aria-expanded", "false");
+  }
   await find.press("Enter");
   await expect(page.locator("[data-current-session-find-count]")).toHaveText("2 / 2");
   await expect(found).toHaveAttribute("aria-expanded", "false");
