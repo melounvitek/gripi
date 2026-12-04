@@ -5,7 +5,11 @@ import android.app.Activity
 import android.content.Intent
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -73,8 +77,8 @@ class BridgeTest : AppHarness() {
     private fun subscription(name: String) = """{"endpoint":"https://ntfy.test/$name","keys":{"p256dh":"p256dh-$name","auth":"auth-$name"}}"""
 
     // The office's page, whose notifications the app turned on with the first subscription.
-    private fun turnedOn() {
-        launch(office())
+    private fun turnedOn() = office().also { office ->
+        launch(office)
         eventually { assertEquals("""[{"id":1,"subscription":null}]""", received()) }
         ask("""{ id: 2, type: "push-enable", vapidKey: "KEY" }""")
         eventually { assertEquals(listOf("register office KEY"), distributor.calls) }
@@ -148,6 +152,38 @@ class BridgeTest : AppHarness() {
         }
         assertEquals("""[{"id":1,"subscription":null},{"id":2,"error":"no-distributor"},{"id":3,"error":"no-distributor"}]""", received())
         assertEquals(emptyList<String>(), distributor.calls)
+    }
+
+    private fun openServers() {
+        onView(withContentDescription("More")).perform(click())
+        onView(withText("Servers")).inRoot(isPlatformPopup()).perform(click())
+    }
+
+    @Test
+    fun removingAServerTurnsItsNotificationsOffOnItAndOnThePhone() {
+        val office = turnedOn()
+        openServers()
+
+        onScreen(withText("office")).perform(click())
+        onView(withText("Remove…")).perform(click())
+        onView(withText("Remove")).inRoot(isDialog()).perform(click())
+
+        eventually { assertEquals(listOf("""DELETE /web-push/subscription {"endpoint":"https://ntfy.test/first"}"""), office.sent) }
+        eventually { assertEquals(listOf("register office KEY", "unregister office"), distributor.calls) }
+    }
+
+    @Test
+    fun movingAServerToAnotherOriginTurnsItsNotificationsOffLikeRemovingIt() {
+        val office = turnedOn()
+        val moved = stub("moved")
+        openServers()
+
+        onScreen(withText("office")).perform(click())
+        onView(withId(R.id.server_url)).perform(replaceText(moved.url))
+        onView(withText("Save")).perform(click())
+
+        eventually { assertEquals(listOf("""DELETE /web-push/subscription {"endpoint":"https://ntfy.test/first"}"""), office.sent) }
+        eventually { assertEquals(listOf("register office KEY", "unregister office"), distributor.calls) }
     }
 
     companion object {

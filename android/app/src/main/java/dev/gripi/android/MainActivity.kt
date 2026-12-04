@@ -417,13 +417,27 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun removeWebView(id: String) {
-        val webView = webViews.remove(id) ?: return
+    // Of a server that was removed or moved to another origin, whose notifications go off first: on the server, through its
+    // page while it's there, with a request that outlives the page, then on the phone.
+    private fun removeWebView(server: Server) {
+        val webView = webViews.remove(server.id) ?: return
         pages.removeView(webView)
-        webView.destroy()
-        sidebars.remove(id)
-        offline.remove(id)
-        loading.remove(id)
+        sidebars.remove(server.id)
+        offline.remove(server.id)
+        loading.remove(server.id)
+        val forget = {
+            push.remove(server.id)
+            webView.destroy()
+        }
+        val endpoint = push.subscription(server.id)?.endpoint ?: return forget()
+        webView.evaluateJavascript(
+            """location.origin === ${JSONObject.quote(origin(server.url))} && fetch("/web-push/subscription", {
+              method: "DELETE",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ endpoint: ${JSONObject.quote(endpoint)} }),
+              keepalive: true
+            })"""
+        ) { forget() }
     }
 
     // Before any WebView loads a profile, since WebView keeps one that it loaded in use until the app's process ends. One
@@ -438,7 +452,7 @@ class MainActivity : Activity() {
         val old = list
         list = newList
         store.save(list)
-        for (server in old.servers) if (list.byId(server.id) == null) removeWebView(server.id)
+        for (server in old.servers) if (list.byId(server.id) == null) removeWebView(server)
         for (server in list.servers) {
             val before = old.byId(server.id)
             if (before == null) addWebView(server) else if (before.url != server.url) webViews[server.id]?.loadUrl(startUrl(server))

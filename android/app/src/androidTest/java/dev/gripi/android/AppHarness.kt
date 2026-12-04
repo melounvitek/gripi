@@ -38,6 +38,8 @@ import java.util.concurrent.TimeUnit
 class StubServer(val name: String, port: Int = 0) {
     private val server = MockWebServer()
     val paths = CopyOnWriteArrayList<String>()
+    // The requests with a body, with it.
+    val sent = CopyOnWriteArrayList<String>()
 
     // The attributes of the page's sidebar, which the tabs read, and anything else the test wants on the page, or a page of
     // its own for a path.
@@ -51,6 +53,7 @@ class StubServer(val name: String, port: Int = 0) {
                 val path = request.path!!
                 if (path == "/favicon.ico") return MockResponse().setResponseCode(404)
                 paths += path
+                if (request.bodySize > 0) sent += "${request.method} $path ${request.body.readUtf8()}"
                 if (path == "/download") return MockResponse().setHeader("Content-Disposition", "attachment; filename=a.bin").setBody("a")
                 pages[path]?.let { return MockResponse().setHeader("Content-Type", "text/html").setBody(it) }
                 return MockResponse().setHeader("Content-Type", "text/html").setBody(
