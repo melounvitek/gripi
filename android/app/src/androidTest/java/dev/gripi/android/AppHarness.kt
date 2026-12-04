@@ -1,0 +1,113 @@
+package dev.gripi.android
+
+import android.view.View
+import android.webkit.WebView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.ViewInteraction
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.ProfileStore
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.hamcrest.Matchers.anyOf
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.startsWith
+import org.json.JSONObject
+import org.junit.After
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+
+// A server of the test's own, inside the test's process, with a page that shows the path asked for.
+class StubServer(val name: String) {
+    private val server = MockWebServer()
+    val paths = CopyOnWriteArrayList<String>()
+
+    // The attributes of the page's sidebar, which the tabs read, and anything else the test wants on the page.
+    @Volatile var sidebar = ""
+    @Volatile var extra = ""
+
+    init {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path!!
+                paths += path
+                if (path == "/favicon.ico") return MockResponse().setResponseCode(404)
+                return MockResponse().setHeader("Content-Type", "text/html").setBody(
+                    """<!doctype html><title>$path</title><p>$path</p><aside class="session-sidebar" $sidebar></aside>$extra"""
+                )
+            }
+        }
+        server.start()
+    }
+
+    val url: String get() = server.url("/").toString()
+
+    fun shutdown() = server.shutdown()
+}
+
+abstract class AppHarness {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val stubs = mutableListOf<StubServer>()
+    lateinit var scenario: ActivityScenario<MainActivity>
+
+    fun stub(name: String) = StubServer(name).also { stubs += it }
+
+    // Starts the app with a server for each stub, named like it, with the first one in front unless told otherwise.
+    fun launch(vararg servers: StubServer, active: String = servers.first().name): ActivityScenario<MainActivity> {
+        ServerStore(context).list = ServerList(servers.map { Server(it.name, it.name, it.url) }, active)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        return scenario
+    }
+
+    @After
+    fun cleanUp() {
+        if (::scenario.isInitialized) scenario.close()
+        stubs.forEach { it.shutdown() }
+        ServerStore(context).list = ServerList()
+        instrumentation.runOnMainSync {
+            val profiles = ProfileStore.getInstance()
+            profiles.allProfileNames.filter { it.startsWith("gripi-") }.forEach { runCatching { profiles.deleteProfile(it) } }
+        }
+    }
+
+    fun tab(name: String): ViewInteraction = onView(withContentDescription(anyOf(equalTo(name), startsWith("$name · "))))
+
+    fun <T> onActivity(block: (MainActivity) -> T): T {
+        var result: T? = null
+        scenario.onActivity { result = block(it) }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+
+    fun webView(id: String): WebView = onActivity { it.webView(id) }
+
+    fun isShown(id: String) = onActivity { it.webView(id).visibility == View.VISIBLE }
+
+    // The page's answer to the script, as JSON.
+    fun js(id: String, script: String): String {
+        val result = ArrayBlockingQueue<String>(1)
+        scenario.onActivity { activity -> activity.webView(id).evaluateJavascript(script) { result.put(it) } }
+        return result.poll(10, TimeUnit.SECONDS) ?: error("No answer to $script")
+    }
+
+    fun path(id: String): String = JSONObject("{\"path\": ${js(id, "location.pathname + location.search")}}").getString("path")
+
+    private fun MainActivity.webView(id: String): WebView = window.decorView.findViewWithTag(id)
+
+    fun eventually(timeoutMillis: Long = 10_000, assertion: () -> Unit) {
+        val end = System.currentTimeMillis() + timeoutMillis
+        while (true) {
+            try {
+                return assertion()
+            } catch (error: AssertionError) {
+                if (System.currentTimeMillis() > end) throw error
+                Thread.sleep(100)
+            }
+        }
+    }
+}
