@@ -8,6 +8,7 @@ const webviews = new Map();
 const offlineGateways = new Map();
 const loadingGateways = new Map();
 const gatewayActivity = new Map();
+let isAddingGateway = false;
 let isRemovingGateway = false;
 let draggedGatewayId = null;
 
@@ -20,6 +21,9 @@ window.addEventListener("unhandledrejection", (event) => {
 });
 
 window.gripiDesktop.onAddGatewayRequested(() => {
+  // A new form would let the server that is being added be added again.
+  if (isAddingGateway) return;
+
   renameDraft = null;
   setupDraft = { name: "", url: "http://localhost:4567/" };
   render();
@@ -424,12 +428,18 @@ function showFatalError(message) {
 function setupPanel(draft) {
   return gatewayFormPanel({
     title: "Add Server",
-    description: "Add a trusted Pi server URL to open it in its own isolated tab.",
+    description: "Add a trusted Pi server URL to open it in its own isolated tab, named after the server.",
     gateway: draft,
     saveLabel: "Add and Open",
     cancelLabel: config.gateways.length > 0 ? "Cancel" : null,
-    onSave: async ({ name, url }) => {
-      config = await window.gripiDesktop.addGateway({ name, url });
+    showName: false,
+    onSave: async ({ url }) => {
+      isAddingGateway = true;
+      try {
+        config = await window.gripiDesktop.addGateway({ url });
+      } finally {
+        isAddingGateway = false;
+      }
       setupDraft = null;
       render();
     },
@@ -485,7 +495,7 @@ function offlinePanel(gateway, reason) {
   });
 }
 
-function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel, details, showUrl = true, onSave, onCancel }) {
+function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel, details, showName = true, showUrl = true, onSave, onCancel }) {
   const panel = document.createElement("section");
   panel.className = "panel";
 
@@ -510,6 +520,8 @@ function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel,
   card.querySelector("h1").textContent = title;
   card.querySelector(".description").textContent = description;
   card.elements.name.value = gateway.name || "";
+  card.elements.name.disabled = !showName;
+  card.elements.name.closest("label").hidden = !showName;
   card.elements.url.value = gateway.url || "http://localhost:4567/";
   card.elements.url.disabled = !showUrl;
   card.elements.url.closest("label").hidden = !showUrl;
@@ -534,6 +546,9 @@ function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel,
   card.addEventListener("submit", async (event) => {
     event.preventDefault();
     card.querySelector(".error").textContent = "";
+    // Adding a server waits for its name: a second click would add it twice, and Cancel wouldn't stop it.
+    const buttons = [...actions.children];
+    for (const button of buttons) button.disabled = true;
 
     try {
       await onSave({
@@ -542,6 +557,8 @@ function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel,
       });
     } catch (error) {
       card.querySelector(".error").textContent = error.message || "Could not save this server.";
+    } finally {
+      for (const button of buttons) button.disabled = false;
     }
   });
 

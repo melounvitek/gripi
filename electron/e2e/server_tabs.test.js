@@ -11,9 +11,16 @@ let server;
 let serverUrl;
 // The attributes of a page's sidebar, by its path.
 const sidebars = {};
+// The web app manifest of the test's server, or a promise of it.
+let manifest = {};
 
 test.before(async () => {
   server = http.createServer((request, response) => {
+    if (request.url === "/manifest.webmanifest") {
+      response.setHeader("Content-Type", "application/manifest+json");
+      Promise.resolve(manifest).then((body) => response.end(JSON.stringify(body)));
+      return;
+    }
     response.setHeader("Content-Type", "text/html");
     // The page keeps the keys that reach it, other than modifiers.
     response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p><aside class="session-sidebar" ${sidebars[request.url] || ""}></aside><script>
@@ -143,6 +150,35 @@ test("a tab shows Pi's spinner while a session on its server works, and its name
   await expect(tab("office")).toHaveAttribute("title", "office · unread · ctrl+shift+1");
 });
 
+test("a server added by its URL alone is named after its instance name, or its address when the server doesn't tell it", async (t) => {
+  let tellName;
+  manifest = new Promise((resolve) => (tellName = resolve));
+  t.after(() => (manifest = {}));
+  const { window, tab, savedNames, fileMenu } = await launchDesktop(t, ["office", "jb-mac"]);
+  const addServer = async (url) => {
+    await fileMenu("Add Server…");
+    await expect(window.locator("input[name=name]")).toBeHidden();
+    await window.locator("input[name=url]").fill(url);
+    await window.getByRole("button", { name: "Add and Open" }).click();
+  };
+
+  await addServer(`${serverUrl}/devbox`);
+  // While it waits for the name, the form can be neither sent again, opened anew nor cancelled.
+  await fileMenu("Add Server…");
+  await expect(window.getByRole("button", { name: "Add and Open" })).toBeDisabled();
+  await expect(window.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  tellName({ name: "Gripi (devbox)", gripi_instance_name: "devbox" });
+  await expect(window.locator(".tab")).toHaveText(["office", "jb-mac", "devbox"]);
+  await expect(tab("devbox")).toHaveClass(/active/);
+
+  // A server older than the name in its manifest.
+  manifest = { name: "Gripi (old)" };
+  await addServer(`${serverUrl}/old`);
+  const address = new URL(serverUrl).host;
+  await expect(window.locator(".tab")).toHaveText(["office", "jb-mac", "devbox", address]);
+  assert.deepEqual(savedNames(), ["office", "jb-mac", "devbox", address]);
+});
+
 test("right-clicking a tab offers to rename, reload, copy, open in a browser or remove its server", async (t) => {
   const { app, window, tab, savedNames, fileMenu } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
   // A native menu has no page to click in, so the test takes the menu that pops up and clicks its items itself.
@@ -172,7 +208,7 @@ test("right-clicking a tab offers to rename, reload, copy, open in a browser or 
 
   // A server reloads behind an open form, which keeps what was typed.
   await fileMenu("Add Server…");
-  await window.locator("input[name=name]").fill("work");
+  await window.locator("input[name=url]").fill(`${serverUrl}/work`);
   await window.evaluate(() => {
     const webview = document.querySelector('webview[src$="/jb-devbox"]');
     window.devboxReloaded = false;
@@ -181,7 +217,7 @@ test("right-clicking a tab offers to rename, reload, copy, open in a browser or 
   await choose("jb-devbox", "Reload");
   // After the app's own handling of the load, whose listener came first.
   await expect.poll(() => window.evaluate(() => window.devboxReloaded)).toBe(true);
-  await expect(window.locator("input[name=name]")).toHaveValue("work");
+  await expect(window.locator("input[name=url]")).toHaveValue(`${serverUrl}/work`);
   await window.getByRole("button", { name: "Cancel" }).click();
 
   await choose("jb-mac", "Rename…");
