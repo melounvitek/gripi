@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { prompts, replies, sessions } from "../support/contract.mjs";
-import { expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
+import { prompts, replies, sessions, tool } from "../support/contract.mjs";
+import { activityView, expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
 
 // Each test starts with a new scratch session, which ends an incognito one.
 test.beforeEach(async ({ page }) => {
@@ -162,6 +162,26 @@ test("a scratch session's first message counts when the page restores it from th
   await expect(frame.getByRole("button", { name: "go incognito" })).toBeHidden();
   await expect(frame.getByRole("button", { name: "continue in project…" })).toBeVisible();
   await page.unroute(/\/events(?:\?|$)/);
+});
+
+test("a scratch session always shows Brief activity, while other sessions keep Full", async ({ page }) => {
+  await expect(activityView(page, "Full")).toHaveAttribute("aria-pressed", "true");
+  await openScratch(page);
+  await sendPrompt(scratch(page), `Scratch question ${Date.now()}`);
+  await expect(message(scratch(page), "assistant", replies.standard)).toBeVisible();
+  await expectRunFinished(scratch(page));
+  await expect(message(scratch(page), "assistant", tool.command)).toHaveCount(1);
+  await expect(message(scratch(page), "assistant", tool.command)).toBeHidden();
+
+  // So does its history after a reload.
+  await page.reload();
+  await openScratch(page);
+  await expect(message(scratch(page), "assistant", replies.standard)).toBeVisible();
+  await expect(message(scratch(page), "assistant", tool.command)).toHaveCount(1);
+  await expect(message(scratch(page), "assistant", tool.command)).toBeHidden();
+  await page.keyboard.press("Control+Shift+N");
+  await expect(overlay(page)).toBeHidden();
+  await expect(activityView(page, "Full")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("an incognito scratch session is never listed or stored, and a new scratch session ends it", async ({ page }) => {

@@ -43,8 +43,9 @@ export class ConversationController {
     this.messageJumpSuppressionTimer = null;
     this.messageJumpSuppressionScrollEndListener = null;
     this.messageJumpSuppressionGeneration = 0;
-    this.focusedView = false;
-    try { this.focusedView = this.window.localStorage?.getItem(CONVERSATION_VIEW_KEY) === "brief"; } catch (_error) {}
+    // A quick session has no Brief/Full toggle and always shows Brief.
+    this.focusedView = this.document.body?.classList.contains("scratch-page") || false;
+    try { this.focusedView ||= this.window.localStorage?.getItem(CONVERSATION_VIEW_KEY) === "brief"; } catch (_error) {}
     this.focusedActivityRefreshFrame = null;
     this.focusedActivityTouchActive = false;
     this.activeActivityPositions = new Map();
