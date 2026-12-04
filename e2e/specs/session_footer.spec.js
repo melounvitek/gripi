@@ -40,7 +40,7 @@ async function expectColumnAlignment(page, isMobile) {
       column: box("#live-output"), rule: box(".composer-input-row"), inset,
       textarea: textarea.getBoundingClientRect().left + parseFloat(getComputedStyle(textarea).paddingLeft),
       footerLeft: textLeft('[data-status-key="ctx"] .session-status-label'), footerRight: box(".model-settings-chip").right,
-      title: textLeft(".session-header-name"), actionsRight: box(".session-header-actions").right
+      title: textLeft(".session-header .project-monogram"), actionsRight: box(".session-header-actions").right
     };
   });
   expect(Math.abs(edges.rule.left - edges.column.left)).toBeLessThanOrEqual(1);
@@ -64,6 +64,18 @@ test.beforeEach(async ({ page, isMobile }) => {
   if (isMobile) await page.locator('label[aria-label="Open sessions"]').tap();
   await activate(page.getByRole("link", { name: new RegExp(title) }), isMobile);
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+});
+
+test("the header shows the project's letters before the session name, on one line", async ({ page }) => {
+  const project = page.locator(".session-header-project");
+  const name = await project.locator(".session-header-project-label").textContent();
+  // The letters are the sidebar's; hovering them names the project, as does a screen reader.
+  await expect(project).toHaveAttribute("title", name);
+  await expect(project.locator(".project-monogram")).toHaveText(/^\S{1,2}$/);
+  const [letters, title] = await Promise.all([project.locator(".project-monogram").boundingBox(), page.locator(".session-header-name").boundingBox()]);
+  expect(letters.x + letters.width).toBeLessThanOrEqual(title.x);
+  expect(letters.y).toBeGreaterThanOrEqual(title.y - 1);
+  expect(letters.y + letters.height).toBeLessThanOrEqual(title.y + title.height + 1);
 });
 
 test("plugin statuses do not change the footer live or after reload", async ({ page }) => {
