@@ -68,7 +68,7 @@ The gateway accepts request bodies up to 64 MiB; this limit is fixed. Set the sa
 
 ## Instance name
 
-`GRIPI_INSTANCE_NAME` tells gateways apart. It names the app that a browser installs from the gateway, such as on a phone’s home screen, so the apps of several gateways get different names; the setting below names it `Gripi (office)`. The sidebar shows the name alone in place of the gateway’s address, which shows on hover.
+`GRIPI_INSTANCE_NAME` tells gateways apart. It names the app that a browser installs from the gateway, such as on a phone’s home screen, so the apps of several gateways get different names; the setting below names it `Gripi (office)`. The sidebar shows the name alone in place of the gateway’s address, which shows on hover. A gateway that you add in the [desktop app](../README.md#desktop-app) gets a tab with the name alone too.
 
 ```sh
 GRIPI_INSTANCE_NAME=office

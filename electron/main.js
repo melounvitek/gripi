@@ -11,6 +11,7 @@ const {
   writeGatewayConfig
 } = require("./gateway_config");
 const { gatewayUrl } = require("./gateway_url");
+const { fetchInstanceName } = require("./instance_name");
 const { configureSessionExportDownload } = require("./downloads");
 const { allowsGatewayNavigation } = require("./navigation");
 const { installGatewayPermissionHandlers } = require("./permissions");
@@ -132,8 +133,10 @@ function registerGatewayConfigIpc() {
   });
 
   // Only the File menu turns PC access on, after its warning, so these keep what the menu set.
-  ipcMain.handle("gateway-config:add-gateway", (_event, gateway) => {
-    applyConfig(writeGatewayConfig(gatewayConfigPath(), addGateway(config, { ...gateway, pcAccessOrigin: undefined })));
+  ipcMain.handle("gateway-config:add-gateway", async (_event, gateway) => {
+    // A server added by its URL alone takes its instance name, or its address when it doesn't tell it.
+    const name = await fetchInstanceName(gateway?.url);
+    applyConfig(writeGatewayConfig(gatewayConfigPath(), addGateway(config, { ...gateway, name, pcAccessOrigin: undefined })));
     return config;
   });
 

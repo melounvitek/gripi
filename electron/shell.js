@@ -424,12 +424,13 @@ function showFatalError(message) {
 function setupPanel(draft) {
   return gatewayFormPanel({
     title: "Add Server",
-    description: "Add a trusted Pi server URL to open it in its own isolated tab.",
+    description: "Add a trusted Pi server URL to open it in its own isolated tab, named after the server.",
     gateway: draft,
     saveLabel: "Add and Open",
     cancelLabel: config.gateways.length > 0 ? "Cancel" : null,
-    onSave: async ({ name, url }) => {
-      config = await window.gripiDesktop.addGateway({ name, url });
+    showName: false,
+    onSave: async ({ url }) => {
+      config = await window.gripiDesktop.addGateway({ url });
       setupDraft = null;
       render();
     },
@@ -485,7 +486,7 @@ function offlinePanel(gateway, reason) {
   });
 }
 
-function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel, details, showUrl = true, onSave, onCancel }) {
+function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel, details, showName = true, showUrl = true, onSave, onCancel }) {
   const panel = document.createElement("section");
   panel.className = "panel";
 
@@ -510,6 +511,8 @@ function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel,
   card.querySelector("h1").textContent = title;
   card.querySelector(".description").textContent = description;
   card.elements.name.value = gateway.name || "";
+  card.elements.name.disabled = !showName;
+  card.elements.name.closest("label").hidden = !showName;
   card.elements.url.value = gateway.url || "http://localhost:4567/";
   card.elements.url.disabled = !showUrl;
   card.elements.url.closest("label").hidden = !showUrl;
@@ -534,6 +537,8 @@ function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel,
   card.addEventListener("submit", async (event) => {
     event.preventDefault();
     card.querySelector(".error").textContent = "";
+    // Adding a server waits for its name, while a second click would add it again.
+    saveButton.disabled = true;
 
     try {
       await onSave({
@@ -542,6 +547,8 @@ function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel,
       });
     } catch (error) {
       card.querySelector(".error").textContent = error.message || "Could not save this server.";
+    } finally {
+      saveButton.disabled = false;
     }
   });
 
