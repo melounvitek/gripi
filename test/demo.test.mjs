@@ -161,7 +161,7 @@ test("demo preserves first-touch controls and accessible static UI contracts", (
   for (const expected of [
     'role="dialog" aria-modal="true" aria-labelledby="demo-intro-title"',
     'data-modal-open="demo-intro-modal"',
-    '<span class="session-header-project" style="--project-identity-fg:#ff9b73" title="gripi"><span class="project-monogram" aria-hidden="true">gr</span><span class="session-header-project-label">gripi</span></span><h1 class="session-header-name" title="Welcome to Gripi">Welcome to Gripi</h1>',
+    '<span class="session-header-project" style="--project-identity-fg:#ff9b73" title="gripi"><span class="project-monogram" aria-hidden="true">gr</span><span class="session-header-project-label">gripi</span></span><span class="session-header-name" title="Welcome to Gripi">Welcome to Gripi</span>',
     'class="desktop-sessions-button desktop-sessions-close-button"',
     'class="desktop-sessions-button desktop-sessions-open-button"',
     'data-sidebar-visibility-toggle',

@@ -645,6 +645,8 @@
     applyIdentity(element.headerProject, session);
     element.headerProject.querySelector(".project-monogram").textContent = session.project.slice(0, 2).toLowerCase();
     element.headerProject.querySelector(".session-header-project-label").textContent = session.project;
+    // The app renders the header anew for each session, which leaves it collapsed.
+    element.headerProject.parentElement.setAttribute("aria-expanded", "false");
     const relatedSession = sessions.find(({ id }) => id === (session.id === defaultSessionId ? "new-to-pi" : defaultSessionId));
     element.treeTarget.dataset.demoTreeTarget = relatedSession.id;
     element.treeTargetTitle.textContent = relatedSession.name;
@@ -869,6 +871,8 @@
   function moveFind(direction) { if (!findMatches.length) return; findIndex = (findIndex + direction + findMatches.length) % findMatches.length; updateFind(); }
 
   document.addEventListener("click", (event) => {
+    const titleToggle = event.target.closest(".session-header-title-toggle");
+    titleToggle?.setAttribute("aria-expanded", String(titleToggle.getAttribute("aria-expanded") !== "true"));
     const sidebarVisibilityToggle = event.target.closest("[data-sidebar-visibility-toggle]");
     if (sidebarVisibilityToggle) {
       event.preventDefault();

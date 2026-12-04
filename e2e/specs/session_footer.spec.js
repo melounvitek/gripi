@@ -78,6 +78,47 @@ test("the header shows the project's letters before the session name, on one lin
   expect(letters.y + letters.height).toBeLessThanOrEqual(title.y + title.height + 1);
 });
 
+test("tapping the header title shows the project's name and the whole session name", async ({ page, isMobile, browserName }) => {
+  const toggle = page.locator(".session-header-title-toggle");
+  const label = toggle.locator(".session-header-project-label");
+  const name = toggle.locator(".session-header-name");
+  // A session without a name takes its first prompt's, which can be long.
+  await name.evaluate((element) => { element.textContent = "Fix the thermostat schedule after the daylight saving change ".repeat(40); });
+  const truncated = () => name.evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect(await truncated()).toBe(true);
+
+  // Phones can't hover for the names, so the first tap shows them.
+  await activate(name, isMobile);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle.locator(".project-monogram")).toBeHidden();
+  // The label is otherwise only for screen readers, one pixel wide.
+  expect((await label.boundingBox()).width).toBeGreaterThan(20);
+  expect(await truncated()).toBe(false);
+  const [labelBox, nameBox, headerBox] = await Promise.all([label, name, page.locator(".session-header")].map((part) => part.boundingBox()));
+  expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(nameBox.y + 1);
+  // The rest of a long name scrolls, leaving room for the conversation.
+  expect(headerBox.height).toBeLessThan(page.viewportSize().height / 2);
+
+  await activate(label, isMobile);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle.locator(".project-monogram")).toBeVisible();
+  expect(await truncated()).toBe(true);
+
+  if (isMobile && browserName === "chromium") {
+    // A swipe scrolls the rest of the name, without closing the title.
+    await activate(name, isMobile);
+    const touch = await page.context().newCDPSession(page);
+    const x = nameBox.x + nameBox.width / 2;
+    const y = headerBox.y + headerBox.height - 20;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 5; step += 1) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 30 }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.detach();
+    await expect.poll(() => name.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
+});
+
 test("plugin statuses do not change the footer live or after reload", async ({ page }) => {
   await expectFixedFooter(page);
   const model = page.locator('[data-status-key="model"] .session-status-value');

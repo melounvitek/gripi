@@ -45,7 +45,7 @@
     html, body { height: 100%; overscroll-behavior: none; }
     *, *::before, *::after { box-sizing: border-box; }
     ::selection { background: #ff5a1f3d; }
-    .visually-hidden, .message:not([data-role="custom"]) .role, .session-row .session-project-label, .session-header-project-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    .visually-hidden, .message:not([data-role="custom"]) .role, .session-row .session-project-label, .session-header-title-toggle[aria-expanded="false"] .session-header-project-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     body { margin: 0; font-family: var(--sans); color: var(--text); background-color: var(--bg); overflow: hidden; }
     .app-shell { display: grid; grid-template-columns: 22rem minmax(0, 1fr); height: 100vh; min-height: 0; }
     body.session-only .app-shell { grid-template-columns: minmax(0, 1fr); }
@@ -55,12 +55,19 @@
     .conversation-panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: transparent; }
     /* Title and actions share the conversation column's text edges; --conversation-gutter is the scroller's scrollbar gutter. */
     .session-header { --header-text-start: calc(1.5rem + max(0px, (100% - 3rem - var(--conversation-gutter, 0px) - 60rem) / 2) + var(--text-inset)); position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; row-gap: 0.15rem; padding: 0.6rem calc(var(--header-text-start) + var(--conversation-gutter, 0px)) 0.6rem var(--header-text-start); border-bottom: 1px solid var(--border); background: var(--bg); }
-    /* One line: the sidebar's letters for the project, which name it on hover, then the session's name. */
-    .session-header-title { grid-column: 2; grid-row: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.55rem; }
+    /* One line: the sidebar's letters for the project, which name it on hover, then the session's name. Without hover, a tap shows the project's name above the whole session name. */
+    .session-header-title-toggle, .session-header-title-toggle:hover { display: flex; align-items: baseline; gap: 0.55rem; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; text-transform: inherit; }
+    /* The heading's overflow would hide an outline around it. */
+    .session-header-title-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+    .session-header-title-toggle[aria-expanded="true"] { flex-direction: column; align-items: flex-start; gap: 0.1rem; white-space: normal; overflow-wrap: anywhere; }
+    .session-header-title-toggle[aria-expanded="true"] .project-monogram { display: none; }
+    .session-header-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    /* A session without a name takes its first prompt's, which can be long. */
+    .session-header-title-toggle[aria-expanded="true"] .session-header-name { max-height: 30dvh; overflow-y: auto; }
     .session-header .mobile-sessions-button { grid-column: 1; grid-row: 1; }
     .session-header .desktop-sessions-open-button { position: absolute; grid-row: 1 / 2; top: 0; bottom: 0; left: 0.75rem; margin-block: auto; }
     .session-header h1 { grid-column: 2; grid-row: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 1rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-    .session-header-project { flex: none; font-family: var(--mono); font-size: 0.85rem; cursor: default; }
+    .session-header-project { flex: none; color: var(--project-identity-fg, var(--muted)); font-family: var(--mono); font-size: 0.85rem; }
     /* As tall as the stop button, so the header keeps its height when Pi starts. */
     .session-header-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 0.45rem; min-height: 2.1rem; margin-left: 0.75rem; }
     .session-header-actions form { margin: 0; }

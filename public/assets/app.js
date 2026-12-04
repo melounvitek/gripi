@@ -963,8 +963,8 @@ function notifyFinalAssistantReply(message) {
   const key = finalAssistantReplyKey(sessionPath, message);
   if (notifiedFinalReplyKeys.has(key)) return;
   notifiedFinalReplyKeys.add(key);
-  // The Hermes panel names Hermes rather than the conversation.
-  const name = document.querySelector(".session-header h1")?.textContent.trim() || "current session";
+  // A session's heading also holds its project's name. The Hermes panel's names Hermes rather than the conversation.
+  const name = (document.querySelector(".session-header-name") || document.querySelector(".session-header h1"))?.textContent.trim() || "current session";
   const body = notificationReplyPreview(liveMessageParser.finalAssistantReplyText(message));
   // A Hermes reply opens the current conversation, which a new one may have replaced by then.
   const url = hermesPanelController.panelPage ? "/hermes" : window.location.href;
@@ -3683,6 +3683,11 @@ document.addEventListener("gripi:sidebar-filtered", (event) => {
 
 document.addEventListener("gripi:sidebar-selected-title", (event) => {
   updateSessionHeaderName(event.detail.title);
+});
+
+document.addEventListener("click", (event) => {
+  const toggle = event.target.closest(".session-header-title-toggle");
+  toggle?.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
 });
 
 document.addEventListener("click", (event) => {
