@@ -50,6 +50,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ProfileStore
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -143,6 +144,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        webViews.keys.forEach(push::left)
         pages.removeAllViews()
         webViews.values.forEach { it.destroy() }
         super.onDestroy()
@@ -206,11 +208,12 @@ class MainActivity : Activity() {
         val webView = WebView(this)
         // Before anything else, as WebView requires. Two servers on one host would share their cookies otherwise.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(webView, profileName(server.id))
-        // Before the page loads, which asks at once. Only the server's own page, in the main frame, has the bridge.
+        // Before the page loads, which asks at once. Only the server's own page, in the main frame, has the bridge, and only
+        // the page on screen may have the app ask for Android's permission or show its help.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "gripiAndroid", setOf(origin(server.url)!!)) { _, message, _, isMainFrame, reply ->
-                val data = message.data
-                if (isMainFrame && data != null) push.receive(server.id, ReplyPage(reply), data, ::prepareNotifications)
+                if (!isMainFrame || message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+                push.receive(server.id, ReplyPage(reply), message.data!!) { done -> if (inFront(server.id)) prepareNotifications(done) else done("failed") }
             }
         }
         webView.tag = server.id
@@ -228,6 +231,7 @@ class MainActivity : Activity() {
                 request.isForMainFrame && follow(request.url.toString(), server.id)
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                push.left(server.id)
                 loading += server.id
                 renderPanel()
             }
@@ -250,6 +254,7 @@ class MainActivity : Activity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 val current = list.byId(server.id)
                 if (current != null && webViews[current.id] === view) {
+                    push.left(current.id)
                     pages.removeView(view)
                     view.destroy()
                     addWebView(current)
@@ -417,27 +422,26 @@ class MainActivity : Activity() {
         }
     }
 
-    // Of a server that was removed or moved to another origin, whose notifications go off first: on the server, through its
-    // page while it's there, with a request that outlives the page, then on the phone.
+    // Of a server that was removed or moved to another origin, whose notifications go off: on the server, through its page
+    // while it's there, with a request that outlives the page, and on the phone.
     private fun removeWebView(server: Server) {
         val webView = webViews.remove(server.id) ?: return
         pages.removeView(webView)
         sidebars.remove(server.id)
         offline.remove(server.id)
         loading.remove(server.id)
-        val forget = {
-            push.remove(server.id)
-            webView.destroy()
-        }
-        val endpoint = push.subscription(server.id)?.endpoint ?: return forget()
+        val endpoint = push.subscription(server.id)?.endpoint
+        push.remove(server.id)
+        if (endpoint == null) return webView.destroy()
         webView.evaluateJavascript(
-            """location.origin === ${JSONObject.quote(origin(server.url))} && fetch("/web-push/subscription", {
+            """fetch(${JSONObject.quote("${origin(server.url)}/web-push/subscription")}, {
               method: "DELETE",
+              mode: "same-origin",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ endpoint: ${JSONObject.quote(endpoint)} }),
               keepalive: true
             })"""
-        ) { forget() }
+        ) { webView.destroy() }
     }
 
     // Before any WebView loads a profile, since WebView keeps one that it loaded in use until the app's process ends. One

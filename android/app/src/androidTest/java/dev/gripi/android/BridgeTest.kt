@@ -101,6 +101,22 @@ class BridgeTest : AppHarness() {
         eventually { assertEquals("""[{"id":1,"subscription":null}]""", received()) }
         assertEquals("\"object\"", js("office", "typeof frames[0].gripiAndroid"))
         assertEquals("\"[]\"", js("office", "JSON.stringify(frames[0].received)"))
+
+        // Nor does a message other than a string get anywhere.
+        js("office", "gripiAndroid.postMessage(new ArrayBuffer(8))")
+        ask("""{ id: 2, type: "push-subscription" }""")
+        eventually { assertEquals("""[{"id":1,"subscription":null},{"id":2,"subscription":null}]""", received()) }
+    }
+
+    @Test
+    fun onlyThePageOnScreenTurnsNotificationsOn() {
+        launch(office(), stub("jb-mac").apply { extra = PAGE })
+        eventually { assertEquals("""[{"id":1,"subscription":null}]""", received("jb-mac")) }
+
+        ask("""{ id: 2, type: "push-enable", vapidKey: "KEY" }""", "jb-mac")
+
+        eventually { assertEquals("""[{"id":1,"subscription":null},{"id":2,"error":"failed"}]""", received("jb-mac")) }
+        assertEquals(emptyList<String>(), distributor.calls)
     }
 
     @Test
@@ -112,6 +128,12 @@ class BridgeTest : AppHarness() {
         eventually { assertEquals("""[{"id":1,"subscription":${subscription("first")}}]""", received()) }
         // Registering again on every start.
         assertEquals(listOf("register office KEY", "register office KEY"), distributor.calls)
+        // The page loaded again hears of a new endpoint, having only asked once.
+        endpoint("next")
+        eventually {
+            val event = """{"type":"push-subscription-changed","subscription":${subscription("next")},"previous":{"endpoint":"https://ntfy.test/first"}}"""
+            assertEquals("""[{"id":1,"subscription":${subscription("first")}},$event]""", received())
+        }
     }
 
     @Test
