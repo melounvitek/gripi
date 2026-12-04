@@ -34,6 +34,21 @@ class RecoveryTest : AppHarness() {
     }
 
     @Test
+    fun aServerThatWasNotReachableShowsItsPageOnceItLoadsAnyWay() {
+        val gone = stub("office").apply { shutdown() }
+        val mac = stub("jb-mac").apply { extra = """<a id="office" href="${gone.url}?session=a.jsonl">office</a>""" }
+        launch(gone, mac)
+        eventually { onView(withText("office is not reachable")).check(matches(isDisplayed())) }
+        tab("jb-mac").perform(click())
+
+        stub("office", gone.port)
+        js("jb-mac", "document.getElementById('office').click()")
+
+        eventually { assertEquals("/?session=a.jsonl", path("office")) }
+        eventually { onView(withText("office is not reachable")).check(doesNotExist()) }
+    }
+
+    @Test
     fun savingTheFormOfAServerThatIsNotReachableTriesItAgain() {
         val gone = stub("office").apply { shutdown() }
         launch(gone)

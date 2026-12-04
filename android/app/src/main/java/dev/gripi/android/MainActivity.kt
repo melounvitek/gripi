@@ -9,6 +9,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
@@ -61,9 +62,9 @@ class MainActivity : Activity() {
     private val webViews = mutableMapOf<String, WebView>()
     private val tabs = mutableMapOf<String, TextView>()
     private val sidebars = mutableMapOf<String, Sidebar>()
-    // Why a server's page didn't load, and the servers that are trying again.
+    // Why a server's page didn't load, and the servers whose page is loading.
     private val offline = mutableMapOf<String, String>()
-    private val retrying = mutableSetOf<String>()
+    private val loading = mutableSetOf<String>()
     private var panel: View? = null
     // A page's wait for the file picker, or for Android's permission to use the microphone.
     private var pickedFiles: ValueCallback<Array<Uri>>? = null
@@ -182,19 +183,21 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 request.isForMainFrame && follow(request.url.toString(), server.id)
 
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                loading += server.id
+                if (server.id in offline && server.id == list.activeId) renderPanel()
+            }
+
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
                 offline[server.id] = error.description.toString()
-                retrying -= server.id
+                loading -= server.id
                 if (server.id == list.activeId) renderPanel()
             }
 
-            // Also after an error, which comes first.
+            // Also after an error, which comes between the two. A server is reachable again once a page loads by any way.
             override fun onPageFinished(view: WebView, url: String) {
-                if (retrying.remove(server.id)) {
-                    offline -= server.id
-                    if (server.id == list.activeId) renderPanel()
-                }
+                if (loading.remove(server.id) && offline.remove(server.id) != null && server.id == list.activeId) renderPanel()
                 readSidebar(server.id)
             }
 
@@ -264,10 +267,12 @@ class MainActivity : Activity() {
         // Under the not-reachable panel.
         pages.addView(webView, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         webViews[server.id] = webView
-        // Only the server in front is looked at, so the others' open sessions stay unread.
-        val url = if (server.id == list.activeId) server.url else Uri.parse(server.url).buildUpon().appendQueryParameter("mark_read", "0").toString()
-        webView.loadUrl(url)
+        webView.loadUrl(startUrl(server))
     }
+
+    // Only the server in front is looked at, so the others' open sessions stay unread.
+    private fun startUrl(server: Server) =
+        if (server.id == list.activeId) server.url else Uri.parse(server.url).buildUpon().appendQueryParameter("mark_read", "0").toString()
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != PICK_FILES) return
@@ -315,6 +320,7 @@ class MainActivity : Activity() {
         webView.destroy()
         sidebars.remove(id)
         offline.remove(id)
+        loading.remove(id)
         // WebView keeps a profile that it loaded in use until the app's process ends.
         store.profilesToDelete += profileName(id)
     }
@@ -335,7 +341,7 @@ class MainActivity : Activity() {
         for (server in old.servers) if (list.byId(server.id) == null) removeWebView(server.id)
         for (server in list.servers) {
             val before = old.byId(server.id)
-            if (before == null) addWebView(server) else if (before.url != server.url || server.id in offline) reload(server.id, server.url)
+            if (before == null) addWebView(server) else if (before.url != server.url) webViews[server.id]?.loadUrl(startUrl(server))
         }
         rebuildTabs()
         renderServerRows()
@@ -361,14 +367,6 @@ class MainActivity : Activity() {
         tabs[list.activeId]?.let { tab -> tab.post { tabScroller.scrollTo(tab.left - (tabScroller.width - tab.width) / 2, 0) } }
     }
 
-    // Loads the page again, or another URL of the server. A server that is not reachable stays so until its page loads.
-    private fun reload(id: String, url: String? = null) {
-        val webView = webViews[id] ?: return
-        if (id in offline) retrying += id
-        if (url == null) webView.reload() else webView.loadUrl(url)
-        renderPanel()
-    }
-
     // Says that the server in front is not reachable, like the desktop app's offline panel. Pages call it only when that
     // changes, since drawing it again under a finger loses the tap.
     private fun renderPanel() {
@@ -377,7 +375,7 @@ class MainActivity : Activity() {
         val server = list.active ?: return
         val reason = offline[server.id] ?: return
         val buttons = LinearLayout(this).apply {
-            addView(button(if (server.id in retrying) "Retrying…" else "Retry", ButtonKind.PRIMARY) { reload(server.id) })
+            addView(button(if (server.id in loading) "Retrying…" else "Retry", ButtonKind.PRIMARY) { webViews[server.id]?.reload() })
             addView(button("Edit", ButtonKind.PLAIN) { showForm(server) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
         }
         panel = LinearLayout(this).apply {
@@ -468,7 +466,7 @@ class MainActivity : Activity() {
 
     private fun showMenu(anchor: View) = PopupMenu(this, anchor).apply {
         menu.add("Reload").setOnMenuItemClickListener {
-            list.activeId?.let(::reload)
+            webViews[list.activeId]?.reload()
             true
         }
         menu.add("Servers").setOnMenuItemClickListener {
