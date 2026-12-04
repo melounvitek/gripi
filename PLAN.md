@@ -10,7 +10,7 @@ iPhone is out of scope. PC access (`gripi pc`) stays desktop-only.
 - [x] Plan reviewed with sol (session `android-plan-consult-1`)
 - [x] Open decisions answered (below)
 - [ ] Round 1: tabs and servers
-- [ ] Round 2: notifications
+- [x] Round 2: notifications
 - [ ] Round 3: release and docs
 - [ ] Cleanup done, this file deleted
 
@@ -155,13 +155,26 @@ Found in round 1:
 
 ### Round 2: notifications
 
-- [ ] Bridge, for the exact origin and main frame
-- [ ] `web_push.js`, the bell and `notification_test.js` with the bridge (Playwright with a fake `window.gripiAndroid`, as specs fake `gripiElectron` in `e2e/specs/notifications.spec.js`; frontend unit tests)
-- [ ] Turning on: permission, distributor, no-distributor help, one instance per server with the VAPID key
-- [ ] Saved state, registering on start, new endpoint `PUT` and old `DELETE`, dropped registrations
-- [ ] Showing pushes: types, Markdown preview port with the JavaScript test cases, key, subtext
-- [ ] Tapping opens server and session
-- [ ] Turning off, removing a server, and changing its origin clean up
+- [x] Bridge, for the exact origin and main frame
+- [x] `web_push.js`, the bell and `notification_test.js` with the bridge (Playwright with a fake `window.gripiAndroid`, as specs fake `gripiElectron` in `e2e/specs/notifications.spec.js`; frontend unit tests)
+- [x] Turning on: permission, distributor, no-distributor help, one instance per server with the VAPID key
+- [x] Saved state, registering on start, new endpoint `PUT` and old `DELETE`, dropped registrations
+- [x] Showing pushes: types, Markdown preview port with the JavaScript test cases, key, subtext
+- [x] Tapping opens server and session
+- [x] Turning off, removing a server, and changing its origin clean up
+
+Deviations in round 2:
+
+- The first time, the app chooses the distributor through its link activity (`unifiedpush://link`), also when there's only one. Android keeps broadcasts from an app that nobody opened since it was installed, so ntfy installed from the app's help never got the registration otherwise. ntfy's link activity has no screen.
+- An event's `previous` is the endpoint that the app last gave the server's pages, not only this page (the contract above says so now). Registering on start can drop a registration or get a new endpoint before the page loads, which then deletes the endpoint that the earlier page stored. The page needed no change.
+- Android's permission prompt and the app's blocked help have no instrumented tests: revoking a runtime permission ends the app's process, and the tests with it. They were checked by hand in the emulator.
+- A removed server's `DELETE` is sent with `keepalive`, so its WebView goes at once rather than waiting for the answer.
+
+Found in round 2:
+
+- The gateway notifies of a completed reply a minute after it (`completionNotificationGracePeriod`), so a reply's notification takes a minute, as in a browser.
+- Android groups an app's notifications once there are several. Tapping the group's summary opens the app where it was and clears the group, which is Android's doing.
+- Started with `-dns-server 100.100.100.100`, the emulator resolves no public names (Tailscale's resolver has no upstream on gripi-office), so ntfy can't reach ntfy.sh. Start it with `-dns-server 192.168.1.1` to test notifications through ntfy. A shell that predates joining the `kvm` group starts it with `sg kvm -c "emulator …"`.
 
 ### Round 3: release and docs
 
