@@ -68,7 +68,7 @@ abstract class AppHarness {
 
     // Starts the app with a server for each stub, named like it, with the first one in front unless told otherwise.
     fun launch(vararg servers: StubServer, active: String? = servers.firstOrNull()?.name): ActivityScenario<MainActivity> {
-        ServerStore(context).list = ServerList(servers.map { Server(it.name, it.name, it.url) }, active)
+        ServerStore(context).save(ServerList(servers.map { Server(it.name, it.name, it.url) }, active))
         scenario = ActivityScenario.launch(MainActivity::class.java)
         return scenario
     }
@@ -100,7 +100,7 @@ abstract class AppHarness {
         if (::scenario.isInitialized) scenario.close()
         stubs.forEach { it.shutdown() }
         ServerStore(context).apply {
-            list = ServerList()
+            save(ServerList())
             profilesToDelete = emptySet()
         }
     }

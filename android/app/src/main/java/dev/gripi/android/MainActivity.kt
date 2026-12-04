@@ -328,13 +328,10 @@ class MainActivity : Activity() {
         sidebars.remove(id)
         offline.remove(id)
         loading.remove(id)
-        // WebView keeps a profile that it loaded in use until the app's process ends.
-        store.profilesToDelete += profileName(id)
     }
 
-    private fun profileName(id: String) = "gripi-$id"
-
-    // Before any WebView loads a profile, which can't be deleted then. One that fails stays for the next start.
+    // Before any WebView loads a profile, since WebView keeps one that it loaded in use until the app's process ends. One
+    // that fails stays for the next start.
     private fun deleteProfiles() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         store.profilesToDelete = store.profilesToDelete.filterNot { runCatching { ProfileStore.getInstance().deleteProfile(it) }.isSuccess }.toSet()
@@ -344,7 +341,7 @@ class MainActivity : Activity() {
     private fun update(newList: ServerList) {
         val old = list
         list = newList
-        store.list = list
+        store.save(list)
         for (server in old.servers) if (list.byId(server.id) == null) removeWebView(server.id)
         for (server in list.servers) {
             val before = old.byId(server.id)
@@ -362,7 +359,7 @@ class MainActivity : Activity() {
 
     private fun select(id: String?) {
         list = list.activate(id ?: return)
-        store.list = list
+        store.save(list)
         for ((serverId, webView) in webViews) webView.visibility = if (serverId == list.activeId) View.VISIBLE else View.GONE
         // The keyboard was for the page that was in front.
         window.insetsController?.hide(WindowInsets.Type.ime())
