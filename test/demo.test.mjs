@@ -32,7 +32,7 @@ test("demo exposes the guide catalogue and safe portable helpers", () => {
   assert.equal(demo.formatDemoTimestamp(new Date(2025, 6, 17, 16, 36), now), "Jul 17 2025 16:36");
 });
 
-test("every demo session includes activity that distinguishes the transcript views", () => {
+test("every demo session includes activity that a Brief summary opens", () => {
   for (const session of demo.sessionCatalog) {
     assert.equal(session.hasActivity, true, `${session.name} has no thinking or tool activity`);
   }
@@ -161,10 +161,7 @@ test("demo preserves first-touch controls and accessible static UI contracts", (
   for (const expected of [
     'role="dialog" aria-modal="true" aria-labelledby="demo-intro-title"',
     'data-modal-open="demo-intro-modal"',
-    'data-conversation-view-toggle',
-    'role="group" aria-label="Agent activity"',
-    'data-conversation-view="brief" aria-pressed="false"',
-    'data-conversation-view="full" aria-pressed="true"',
+    '<span class="session-header-project" style="--project-identity-fg:#ff9b73" title="gripi"><span class="project-monogram" aria-hidden="true">gr</span><span class="session-header-project-label">gripi</span></span><h1 class="session-header-name" title="Welcome to Gripi">Welcome to Gripi</h1>',
     'class="desktop-sessions-button desktop-sessions-close-button"',
     'class="desktop-sessions-button desktop-sessions-open-button"',
     'data-sidebar-visibility-toggle',

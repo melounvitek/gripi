@@ -1,7 +1,6 @@
 (function (global) {
   "use strict";
 
-  const FOCUSED_ACTIVITY_ITEM_LIMIT = 10;
   const TOUCH_TAP_TOLERANCE = 10;
   const initialSessions = [
     {
@@ -150,7 +149,7 @@
   }
 
   function sessionHasActivity(messages) {
-    return messages.some(({ role }) => ["thinking", "tool", "error"].includes(role));
+    return messages.some(({ role }) => ["thinking", "tool"].includes(role));
   }
 
   function ensureSessionActivity(messages) {
@@ -290,7 +289,6 @@
   let programmaticScroll = false;
   let programmaticScrollTimer = null;
   let autoScrollEnabled = true;
-  let focusedView = false;
   let activityRunning = false;
   const spinnerFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
   let spinnerFrame = 0;
@@ -315,7 +313,6 @@
     project: document.getElementById("project-filter"), projectTrigger: document.getElementById("project-select-trigger"), projectList: document.getElementById("project-select-listbox"),
     searchForm: document.getElementById("sidebar-session-search"), search: document.querySelector('#sidebar-session-search input[type="search"]'), clearFilters: document.querySelector("[data-sidebar-filters-clear]"), filterCount: document.querySelector("[data-sidebar-filter-count]"), searchToggle: document.querySelector("[data-sidebar-search-toggle]"),
     headerName: document.querySelector(".session-header-name"), headerProject: document.querySelector(".session-header-project"), form: document.getElementById("prompt-form"), prompt: document.querySelector(".prompt-form textarea"),
-    panel: document.querySelector(".conversation-panel"), viewToggle: document.querySelector("[data-conversation-view-toggle]"),
     state: document.querySelector(".composer-state"), stop: document.getElementById("stop-button"), commands: document.getElementById("command-list"), attachmentTray: document.querySelector(".attachment-tray"),
     treeTarget: document.querySelector("[data-demo-tree-target]"), treeTargetTitle: document.querySelector("[data-demo-tree-target-title]"), treeCurrentTitle: document.querySelector("[data-demo-tree-current-title]"),
     sidebarVisibilityToggles: document.querySelectorAll("[data-sidebar-visibility-toggle]")
@@ -359,8 +356,10 @@
   }
   function focusedConversationMessage(message) {
     if (message.classList.contains("message--compaction")) return true;
-    if (["message--thinking", "message--tool", "message--tool-call", "message--tool-transcript", "message--error", "message--tool-error"].some((name) => message.classList.contains(name))) return false;
-    return !["system", "status", "tool", "toolResult", "error"].includes(message.dataset.role);
+    // Errors of the run stay in view, as in Pi CLI.
+    if (message.dataset.role === "error") return true;
+    if (["message--thinking", "message--tool", "message--tool-call", "message--tool-transcript", "message--tool-error"].some((name) => message.classList.contains(name))) return false;
+    return !["system", "status", "tool", "toolResult"].includes(message.dataset.role);
   }
   function focusedActivitySummary(messages) {
     const reasoningCount = messages.filter((message) => message.classList.contains("message--thinking")).length;
@@ -372,23 +371,6 @@
     if (toolCount > 0) parts.push(`${toolCount} tool ${toolCount === 1 ? "update" : "updates"}`);
     if (otherCount > 0) parts.push(`${otherCount} other ${otherCount === 1 ? "update" : "updates"}`);
     return { text: parts.join(" · "), errorCount };
-  }
-  function focusedActivityItems(messages) {
-    const items = []; const toolCallIndexes = new Map();
-    messages.forEach((message) => {
-      const toolCall = message.classList.contains("message--tool-call");
-      const error = message.classList.contains("message--error") || message.classList.contains("message--tool-error");
-      if (!toolCall && !error) return;
-      const source = message.querySelector(".compact-summary") || message.querySelector(".message-body");
-      const text = source?.textContent?.replace(/\s+/g, " ").trim();
-      if (!text && !error) return;
-      const toolCallId = message.dataset.toolCallId;
-      const existingIndex = toolCallId ? toolCallIndexes.get(toolCallId) : undefined;
-      if (existingIndex !== undefined) { if (toolCall && text) items[existingIndex].text = text; if (error) items[existingIndex].type = "error"; return; }
-      if (toolCallId) toolCallIndexes.set(toolCallId, items.length);
-      items.push({ type: error ? "error" : "tool", text: text || "Error" });
-    });
-    return items;
   }
   function refreshFocusedActivity() {
     if (focusedActivityTouchActive) {
@@ -411,7 +393,7 @@
       if (summary.querySelector("[data-focus-activity-toggle]")?.getAttribute("aria-expanded") === "true") messages.filter((message) => message.dataset.focusActivityGroup === summary.dataset.focusActivitySummary).forEach((message) => expandedMessages.add(message));
       summary.remove();
     });
-    messages.forEach((message) => { delete message.dataset.focusActivityGroup; });
+    messages.forEach((message) => { delete message.dataset.focusActivityGroup; delete message.dataset.focusActivityExpanded; });
     let replacementFocus = null;
     let groups = []; let group = [];
     messages.forEach((message) => {
@@ -423,39 +405,51 @@
     groups.forEach((messages, index) => {
       const groupId = `demo-${index}`;
       const expanded = messages.some((message) => expandedMessages.has(message));
-      messages.forEach((message) => { message.dataset.focusActivityGroup = groupId; });
+      messages.forEach((message) => {
+        message.dataset.focusActivityGroup = groupId;
+        if (expanded) message.dataset.focusActivityExpanded = "";
+      });
       const summaryData = focusedActivitySummary(messages);
-      const items = focusedActivityItems(messages);
       const running = activityRunning && index === groups.length - 1 && messages.at(-1) === latestMessage;
       const summary = document.createElement("section");
       summary.className = `focus-activity-summary${summaryData.errorCount ? " has-errors" : ""}${expanded ? " is-expanded" : ""}${running ? " is-running" : ""}`;
       summary.dataset.focusActivitySummary = groupId;
-      const header = document.createElement(items.length ? "button" : "div"); header.className = "focus-activity-header";
-      if (items.length) { header.type = "button"; header.dataset.focusActivityToggle = "true"; header.setAttribute("aria-expanded", String(expanded)); }
+      const header = document.createElement("button"); header.type = "button"; header.className = "focus-activity-header";
+      header.dataset.focusActivityToggle = "true"; header.setAttribute("aria-expanded", String(expanded));
       if (summaryData.text) { const text = document.createElement("span"); text.className = "focus-activity-summary-text"; text.textContent = summaryData.text; header.append(text); }
       if (summaryData.errorCount) { const error = document.createElement("span"); error.className = "focus-activity-error-count"; error.textContent = `${summaryData.errorCount} ${summaryData.errorCount === 1 ? "error" : "errors"}`; header.append(error); }
       summary.append(header);
-      if (items.length) {
-        const details = document.createElement("div"); details.className = "focus-activity-details"; details.hidden = !expanded;
-        const hiddenItemCount = Math.max(0, items.length - FOCUSED_ACTIVITY_ITEM_LIMIT);
-        if (hiddenItemCount > 0) {
-          const notice = document.createElement("p"); notice.className = "focus-activity-hidden-count"; notice.textContent = `… (${hiddenItemCount} previous ${hiddenItemCount === 1 ? "item" : "items"} hidden)`;
-          details.append(notice);
-        }
-        const list = document.createElement("ul"); list.className = "focus-activity-list";
-        items.slice(-FOCUSED_ACTIVITY_ITEM_LIMIT).forEach((item) => {
-          const row = document.createElement("li"); row.className = `focus-activity-item focus-activity-item--${item.type}`;
-          const marker = document.createElement("span"); marker.className = "focus-activity-item-marker"; marker.textContent = item.type === "error" ? "!" : "›"; marker.setAttribute("aria-hidden", "true");
-          const text = document.createElement("span"); text.className = "focus-activity-item-text"; text.textContent = item.text;
-          row.append(marker, text); list.append(row);
-        });
-        details.append(list); summary.append(details);
-      }
       messages[0].before(summary);
       if (focusAnchor && messages.includes(focusAnchor)) replacementFocus = header;
     });
-    if (activeToggle && !replacementFocus) replacementFocus = element.viewToggle.querySelector('[aria-pressed="true"]');
     replacementFocus?.focus({ preventScroll: true });
+    pinOpenSummaries();
+  }
+  // Like pinOpenSummaries in public/assets/conversation_controller.js: an open summary stays at the top of the view while
+  // its blocks scroll past, and leaves with the last of them.
+  function pinOpenSummaries() {
+    const viewTop = element.scroll.getBoundingClientRect().top;
+    // Sticky offsets count from below the scroller's top padding, which the summary covers.
+    const padding = parseFloat(getComputedStyle(element.scroll).paddingTop) || 0;
+    element.scroll.querySelectorAll(".focus-activity-summary.is-expanded").forEach((summary) => {
+      const last = [...element.scroll.querySelectorAll(`[data-focus-activity-group="${summary.dataset.focusActivitySummary}"]`)].at(-1);
+      summary.style.top = `${Math.min(0, last.getBoundingClientRect().bottom - viewTop - summary.offsetHeight) - padding}px`;
+      const { top, bottom } = summary.getBoundingClientRect();
+      summary.classList.toggle("is-pinned", top < viewTop + 1 && bottom > viewTop);
+    });
+  }
+  function toggleFocusedActivity(toggle) {
+    const summary = toggle.closest("[data-focus-activity-summary]");
+    const top = summary.getBoundingClientRect().top;
+    toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+    focusedActivitySignature = null;
+    refreshFocusedActivity();
+    // The summary stays where it was tapped, rather than the view following the latest output, also when it closes
+    // while pinned far below its natural place.
+    autoScrollEnabled = false;
+    programmaticScroll = true;
+    element.scroll.scrollTop += element.scroll.querySelector(`[data-focus-activity-summary="${summary.dataset.focusActivitySummary}"]`).getBoundingClientRect().top - top;
+    finishProgrammaticScrollSoon();
   }
   // Same format as messageTimeLabel in public/assets/formatting.js.
   function timeLabel(date = new Date(), now = new Date()) {
@@ -646,7 +640,8 @@
 
   function renderHeader() {
     const session = currentSession();
-    element.headerName.textContent = session.name;
+    element.headerName.textContent = element.headerName.title = session.name;
+    element.headerProject.title = session.project;
     applyIdentity(element.headerProject, session);
     element.headerProject.querySelector(".project-monogram").textContent = session.project.slice(0, 2).toLowerCase();
     element.headerProject.querySelector(".session-header-project-label").textContent = session.project;
@@ -841,8 +836,6 @@
     if (query) {
       const selector = conversationOnly ? ".message-body" : ".message";
       element.scroll.querySelectorAll(selector).forEach((root) => {
-        const message = root.closest(".message");
-        if (focusedView && !focusedConversationMessage(message)) return;
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         const nodes = [];
         while (walker.nextNode()) if (!walker.currentNode.parentElement.closest("button, summary")) nodes.push(walker.currentNode);
@@ -866,7 +859,12 @@
     findIndex = findMatches.length ? Math.min(Math.max(findIndex, 0), findMatches.length - 1) : -1;
     findMatches.forEach((match, index) => match.classList.toggle("is-active", index === findIndex));
     document.querySelector("[data-current-session-find-count]").textContent = findMatches.length ? `${findIndex + 1} / ${findMatches.length}` : "0 / 0";
-    if (findMatches[findIndex]) programmaticScrollIntoView(findMatches[findIndex]);
+    const activeMatch = findMatches[findIndex];
+    // A match among a closed summary's hidden blocks opens the summary.
+    const group = activeMatch?.closest("[data-focus-activity-group]")?.dataset.focusActivityGroup;
+    const toggle = group && element.scroll.querySelector(`[data-focus-activity-summary="${group}"] [data-focus-activity-toggle][aria-expanded="false"]`);
+    if (toggle && !activeMatch.getClientRects().length) toggleFocusedActivity(toggle);
+    if (activeMatch) programmaticScrollIntoView(activeMatch);
   }
   function moveFind(direction) { if (!findMatches.length) return; findIndex = (findIndex + direction + findMatches.length) % findMatches.length; updateFind(); }
 
@@ -885,13 +883,7 @@
     const open = event.target.closest("[data-modal-open]"); if (open) { openModal(open.dataset.modalOpen); return; }
     const close = event.target.closest("[data-modal-close]"); if (close) { closeModal(close.closest("[data-modal]")); return; }
     const command = event.target.closest("[data-command-name]"); if (command) { handleSlash(command.dataset.commandName); element.prompt.value = ""; persistDraft(); element.commands.classList.remove("is-visible"); return; }
-    const activityToggle = event.target.closest("[data-focus-activity-toggle]"); if (activityToggle) {
-      const summary = activityToggle.closest("[data-focus-activity-summary]");
-      const expanded = activityToggle.getAttribute("aria-expanded") !== "true";
-      activityToggle.setAttribute("aria-expanded", String(expanded)); summary.classList.toggle("is-expanded", expanded);
-      const details = summary.querySelector(".focus-activity-details"); if (details) details.hidden = !expanded;
-      return;
-    }
+    const activityToggle = event.target.closest("[data-focus-activity-toggle]"); if (activityToggle) { toggleFocusedActivity(activityToggle); return; }
     const copy = event.target.closest("[data-copy-target]"); if (copy) {
       const text = copy.closest(".message").querySelector(".message-body")?.textContent || "";
       const fallback = () => { const textarea = document.createElement("textarea"); textarea.value = text; textarea.className = "visually-hidden"; document.body.append(textarea); textarea.select(); const copied = document.execCommand("copy"); textarea.remove(); return copied; };
@@ -912,6 +904,7 @@
   }));
 
   element.scroll.addEventListener("scroll", () => {
+    pinOpenSummaries();
     const current = element.scroll.scrollTop;
     if (programmaticScroll) { lastScrollTop = current; finishProgrammaticScrollSoon(); return; }
     const maximum = Math.max(0, element.scroll.scrollHeight - element.scroll.clientHeight);
@@ -922,7 +915,7 @@
   // The header and composer sit outside the scroller, so they need its scrollbar gutter to line up with the column.
   const syncScrollbarGutter = () => document.documentElement.style.setProperty("--conversation-gutter", `${element.scroll.offsetWidth - element.scroll.clientWidth}px`);
   syncScrollbarGutter();
-  window.addEventListener("resize", syncScrollbarGutter);
+  window.addEventListener("resize", () => { syncScrollbarGutter(); pinOpenSummaries(); });
 
   element.searchToggle.addEventListener("click", (event) => { const open = !element.searchForm.classList.contains("is-open") || element.searchToggle.classList.contains("is-active"); element.searchForm.classList.toggle("is-open", open); event.currentTarget.setAttribute("aria-expanded", String(open)); if (open) element.search.focus(); });
   element.search.addEventListener("input", renderSidebar);
@@ -974,27 +967,6 @@
   });
   element.projectList.addEventListener("click", (event) => { const option = event.target.closest("[data-project-value]"); if (option) selectProject(option.dataset.projectValue); });
   document.querySelector("[data-notification-toggle]").addEventListener("click", (event) => { const enabled = event.currentTarget.classList.toggle("is-enabled"); const title = enabled ? "Demo notifications on — click to disable" : "Demo notifications off — click to enable"; event.currentTarget.title = title; event.currentTarget.setAttribute("aria-label", title); });
-  element.viewToggle.addEventListener("click", (event) => {
-    const option = event.target.closest("[data-conversation-view]");
-    const nextFocusedView = option?.dataset.conversationView === "brief";
-    if (!option || nextFocusedView === focusedView) return;
-    const scrollRect = element.scroll.getBoundingClientRect();
-    const anchor = [...element.scroll.querySelectorAll(".message")]
-      .filter((message) => focusedConversationMessage(message))
-      .find((message) => message.getBoundingClientRect().bottom > scrollRect.top);
-    const scrollTop = element.scroll.scrollTop;
-    const nearBottom = element.scroll.scrollHeight - scrollTop - element.scroll.clientHeight < 120;
-    const anchorOffset = anchor ? anchor.getBoundingClientRect().top - scrollRect.top : null;
-    focusedView = nextFocusedView;
-    element.panel.classList.toggle("is-conversation-focused", focusedView);
-    element.viewToggle.querySelectorAll("[data-conversation-view]").forEach((view) => view.setAttribute("aria-pressed", String(view.dataset.conversationView === (focusedView ? "brief" : "full"))));
-    if (nearBottom) element.scroll.scrollTop = element.scroll.scrollHeight;
-    else if (anchor) element.scroll.scrollTop += anchor.getBoundingClientRect().top - scrollRect.top - anchorOffset;
-    else element.scroll.scrollTop = Math.min(scrollTop, Math.max(0, element.scroll.scrollHeight - element.scroll.clientHeight));
-    autoScrollEnabled = nearBottom;
-    lastScrollTop = element.scroll.scrollTop;
-    refreshOpenFind();
-  });
   element.form.addEventListener("submit", (event) => { event.preventDefault(); submitPrompt(); });
   element.prompt.addEventListener("input", () => { const slash = element.prompt.value.startsWith("/"); element.commands.classList.toggle("is-visible", slash); if (slash) element.commands.open = true; persistDraft(); });
   element.prompt.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submitPrompt(); } });
@@ -1043,7 +1015,6 @@
     const words = paletteInput.value.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = (text) => words.every((word) => text.toLowerCase().includes(word));
     const session = currentSession();
-    const otherView = element.viewToggle.querySelector('[aria-pressed="false"]');
     const sidebarHidden = document.body.classList.contains("desktop-sidebar-hidden");
     const notificationToggle = document.querySelector("[data-notification-toggle]");
     paletteList.replaceChildren(); paletteRuns = new Map();
@@ -1063,8 +1034,7 @@
         ["Fork from a message", "/fork", "", () => handleSlash("fork")],
         ["Compact context", "/compact", "", () => handleSlash("compact")],
         [session.pinned ? "Unpin" : "Pin", "", "", () => { session.pinned = !session.pinned; persist(); renderSidebar(); }],
-        ["Find in session", "", "ctrl+f", showFind],
-        [`${otherView.dataset.conversationView === "brief" ? "Brief" : "Full"} activity`, "", "", () => otherView.click()]
+        ["Find in session", "", "ctrl+f", showFind]
       ]],
       ["Gripi", [
         ["New session…", "", "ctrl+n", () => handleSlash("new")],
