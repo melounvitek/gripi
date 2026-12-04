@@ -76,7 +76,10 @@ export class ConversationController {
     if (!this.element) return;
 
     this.syncScrollbarGutter();
-    this.listen(this.window, "resize", () => this.syncScrollbarGutter());
+    this.listen(this.window, "resize", () => {
+      this.syncScrollbarGutter();
+      this.pinOpenSummaries();
+    });
 
     this.listen(this.element, "click", (event) => {
       const toggle = event.target.closest?.("[data-focus-activity-toggle]");
@@ -608,7 +611,24 @@ export class ConversationController {
       if (focusAnchor && group.includes(focusAnchor)) replacementFocus = header;
     });
     replacementFocus?.focus({ preventScroll: true });
+    this.pinOpenSummaries();
     if (shouldScroll) this.scheduleAutoScroll();
+  }
+
+  // An open summary stays at the top of the view while its blocks scroll past, so it can close them from there, and
+  // leaves with the last of them. Sticky positioning keeps it there; its offset ends that at the group's end.
+  pinOpenSummaries() {
+    if (!this.element) return;
+    const viewTop = this.element.getBoundingClientRect().top;
+    // Sticky offsets count from below the scroller's top padding, which the summary covers.
+    const padding = parseFloat(this.window.getComputedStyle(this.element).paddingTop) || 0;
+    this.element.querySelectorAll(".focus-activity-summary.is-expanded").forEach((summary) => {
+      const last = [...this.element.querySelectorAll(`[data-focus-activity-group="${summary.dataset.focusActivitySummary}"]`)].findLast((message) => message.getClientRects().length);
+      if (!last) return;
+      summary.style.top = `${Math.min(0, last.getBoundingClientRect().bottom - viewTop - summary.offsetHeight) - padding}px`;
+      const { top, bottom } = summary.getBoundingClientRect();
+      summary.classList.toggle("is-pinned", top < viewTop + 1 && bottom > viewTop);
+    });
   }
 
   scheduleFocusedActivityRefresh() {
@@ -727,6 +747,7 @@ export class ConversationController {
       this.updateJumpControlsReveal();
     }
     this.lastScrollTop = currentScrollTop;
+    this.pinOpenSummaries();
     this.updateJumpControls();
     if (this.nearTop()) this.loadOlderWindow().catch(() => {});
   }

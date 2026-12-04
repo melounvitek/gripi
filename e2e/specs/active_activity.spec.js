@@ -267,6 +267,41 @@ test("joins the latest activity summary into the active group", async ({ page })
   await expect(page.locator('[data-tool-call-id="joined-bash"]')).toBeHidden();
 });
 
+test("an open summary stays at the top while its blocks scroll past, and closes from there", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const output = Array.from({ length: 40 }, (_, index) => `Output line ${index + 1}`).join("\n");
+  const tools = Array.from({ length: 10 }, (_, index) => call(`pinned-${index}`, "bash", { command: `inspect part ${index}` }));
+  const reply = assistant([{ type: "text", text: "All ten parts inspected." }]);
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant(tools) }, { type: "message_end", message: assistant(tools) }, ...tools.flatMap((tool) => [start(tool.id, tool.name, tool.arguments), end(tool.id, tool.name, output)]), { type: "message_start", message: reply }, { type: "message_end", message: reply }, { type: "agent_end" });
+  await expect(page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." })).toBeVisible();
+  await expect(activeGroup(page)).toHaveCount(0);
+  const first = page.locator('[data-tool-call-id="pinned-0"]');
+  const last = page.locator('[data-tool-call-id="pinned-9"]');
+  await openActivity(page, first, { tap: true });
+  const toggle = await activityToggle(page, first);
+  const summary = page.locator(`[data-focus-activity-summary="${await first.getAttribute("data-focus-activity-group")}"]`);
+  const scroller = page.locator("#conversation-scroll");
+  const fromTop = (locator) => locator.evaluate((element) => element.getBoundingClientRect().top - document.querySelector("#conversation-scroll").getBoundingClientRect().top);
+  const scrollTo = (card) => scroller.evaluate((element, target) => { element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top; }, card);
+
+  await scrollTo(await page.locator('[data-tool-call-id="pinned-5"]').elementHandle());
+  await expect.poll(async () => Math.abs(await fromTop(summary))).toBeLessThan(1);
+  await expect(summary).toHaveClass(/is-pinned/);
+  await page.screenshot({ path: test.info().outputPath("pinned-summary.png") });
+  // Past the group, it leaves with the last block instead of covering what follows.
+  await scrollTo(await page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." }).elementHandle());
+  await expect.poll(async () => summary.evaluate((element, card) => element.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom, await last.elementHandle())).toBeLessThanOrEqual(1);
+
+  // Closing it from the top keeps it in view, as close to the top as what follows allows.
+  await scrollTo(await page.locator('[data-tool-call-id="pinned-5"]').elementHandle());
+  await expect.poll(async () => Math.abs(await fromTop(summary))).toBeLessThan(1);
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(first).toBeHidden();
+  await expect(summary).toBeInViewport();
+  await expect(summary).not.toHaveClass(/is-pinned/);
+});
+
 test("keeps keyboard focus on the joined summary toggle when it moves", async ({ page }) => {
   const deliver = await liveEvents(page);
   const group = activeGroup(page);
