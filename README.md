@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-**Gripi is a desktop and web interface for [Pi](https://pi.dev/), served by a self-hosted gateway.** Run the gateway on a development machine or home server with Pi CLI installed, then use Pi from the desktop app or a web browser, on the same machine or over an encrypted private network.
+**Gripi is a desktop and web interface for [Pi](https://pi.dev/), served by a self-hosted gateway.** Run the gateway on a development machine or home server with Pi CLI installed, then use Pi from the desktop app, the Android app or a web browser, on the same machine or over an encrypted private network.
 
 **Pi stays Pi.** Gripi does not patch Pi, install extensions, rewrite sessions, or change Pi-owned configuration, and works with the Pi setup you already have. It only gives each Pi a small extension, so the browser can show the session tree, and a short [`gripi` skill](docs/configuration.md#built-in-skill), so the model knows about the [`gripi` command](#command-line). You can turn the skill off.
 
@@ -96,7 +96,17 @@ The app connects to <http://localhost:4567> by default. Use **File → Add Serve
 
 ### Phone
 
-There is no mobile app. On iPhone, open the gateway in Safari, tap **Share**, choose **Add to Home Screen**, turn on **Open as Web App**, and tap **Add** ([Apple’s guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)). On Android, open it in Chrome, choose **Add to Home screen** from the menu, and tap **Install**. Each gateway’s app is named after its [instance name](docs/configuration.md#instance-name). On iOS/iPadOS 16.4 or newer, the Home Screen app can receive [Web Push notifications](docs/configuration.md#web-push-notifications) for finished replies, even while it is closed. Notifications require HTTPS, such as [Tailscale Serve](docs/examples.md#https-through-tailscale-serve).
+The Android app, for Android 11 or newer, keeps several gateways open at once, each in a tab of its own, and gets their [notifications](docs/configuration.md#web-push-notifications) through [ntfy](https://ntfy.sh/), also while it is closed.
+
+1. On the phone, download [`gripi.apk`](https://github.com/melounvitek/gripi/releases/latest/download/gripi.apk) and open it. Android asks once to allow installing apps from your browser.
+2. For notifications, install ntfy from [Google Play](https://play.google.com/store/apps/details?id=io.heckel.ntfy) or [F-Droid](https://f-droid.org/packages/io.heckel.ntfy/). It needs no account or setup.
+3. Open Gripi and add a gateway with its URL. **⋮ → Servers** adds more, and reorders, renames and removes them.
+4. If a gateway asks, approve the app there once, as a new device ([access approval](docs/configuration.md#access-approval)).
+5. Turn notifications on with each gateway’s bell. In the app, the bell needs an up-to-date gateway.
+
+If you used a gateway’s home-screen app before, turn its notifications off there with its bell, so that they don’t arrive twice.
+
+There is no iPhone app. On iPhone, open the gateway in Safari, tap **Share**, choose **Add to Home Screen**, turn on **Open as Web App**, and tap **Add** ([Apple’s guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)). Each gateway’s app is named after its [instance name](docs/configuration.md#instance-name). On iOS/iPadOS 16.4 or newer, the Home Screen app can receive [Web Push notifications](docs/configuration.md#web-push-notifications) for finished replies, even while it is closed. Notifications require HTTPS, such as [Tailscale Serve](docs/examples.md#https-through-tailscale-serve).
 
 <img width="360" alt="Gripi on a phone, showing a conversation" src="docs/images/gripi-mobile-screenshot.png" />
 
@@ -152,6 +162,8 @@ Then start it again. `mise run setup` rebuilds the gateway; without it, `bin/sta
 
 To update the desktop app, run its installer again. The app's sidebar says when a newer version of the app is available, and copies the installer's command for you.
 
+To update the Android app, download [`gripi.apk`](https://github.com/melounvitek/gripi/releases/latest/download/gripi.apk) again and open it. It keeps your gateways, logins and notifications. The app doesn't say yet when a newer version is available.
+
 ## Uninstalling
 
 Stop the gateway and remove any systemd unit or `tailscale serve` configuration you added. Then delete:
@@ -164,6 +176,8 @@ Stop the gateway and remove any systemd unit or `tailscale serve` configuration 
 Pi’s sessions and settings in `~/.pi/agent` are not affected. [Workers](docs/configuration.md#removing-a-worker) keep their copies and Gripi’s files until you delete them there. If the installer installed Mise and you no longer need it, also delete `~/.local/bin/mise`.
 
 To remove the desktop app, delete `~/Applications/Gripi.app` on macOS. On Linux, delete `~/.local/share/gripi-desktop` and `~/.local/share/applications/gripi.desktop`.
+
+To remove the Android app, first turn off each gateway’s bell in it, so that the gateways stop sending its notifications to ntfy, then uninstall it.
 
 ## Security
 

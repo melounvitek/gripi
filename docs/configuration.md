@@ -83,7 +83,7 @@ In single-user mode, every new browser must be approved once. The access page of
 - Enter the admin password.
 - Select **Ask access**. The page shows a code, and browsers that are already approved show a prompt with **Allow** and **Deny**. Allow only if the code matches the one on the new device.
 
-Approval is saved per browser and address, so the desktop app and each URL, such as `localhost` and a `ts.net` name, are approved separately.
+Approval is saved per browser and address, so the desktop app and each URL, such as `localhost` and a `ts.net` name, are approved separately. The [Android app](../README.md#phone) is a new device for each gateway that you add to it.
 
 The admin password is `GRIPI_ADMIN_PASSWORD` in `~/.config/gripi/env`. The gateway does not start without it unless approval is disabled. The installer generates it, and `~/.local/share/gripi/bin/gripi-password` adds one if it is missing. To change it, edit the file and restart the gateway. Browsers that are already approved stay approved, so if the password leaks, also remove browsers you do not recognize.
 
@@ -628,7 +628,9 @@ Turn notifications on with the bell icon at the bottom of the sidebar, which is 
 
 Gripi sends the notification one minute after a reply finishes, unless the session has been read in any of your Gripi clients or is open and focused in one of them. A [`gripi sudo`](#running-commands-as-root) request notifies at once, with its command, unless the session is open and focused in one of them. So does a login or command that your computer asks you to approve for [`gripi pc ssh`](#using-your-computers-ssh-keys) or [`gripi pc run`](#running-commands-on-your-computer), on each device but that computer, also while a client shows the session; only a device that shows it in front skips it. For a command, it says only that your computer asks to run one, and whether as root. A client that disconnects stops counting as focused after about 30 seconds. A sub-session, which [`gripi link`](../README.md#command-line) put under another session, notifies and shows as unread only for the turns that its parent didn’t start, such as yours in the browser. The parent gets a report of its own turns instead.
 
-Web Push requires HTTPS, such as [Tailscale Serve](examples.md#https-through-tailscale-serve). The gateway also needs outbound HTTPS access to the browser’s push service. Delivery is best-effort.
+The [Android app](../README.md#phone) gets them through [UnifiedPush](https://unifiedpush.org/) and the ntfy app: its bell gives the gateway an ntfy address, to which the gateway sends the same encrypted Web Push as to a browser, and ntfy passes it on to the app. The gateway needs no setup for this, but it must be up to date, as an older gateway’s bell doesn’t work in the app.
+
+In a browser, Web Push requires HTTPS, such as [Tailscale Serve](examples.md#https-through-tailscale-serve). The gateway also needs outbound HTTPS access to the browser’s push service, or to ntfy’s server for the Android app. Delivery is best-effort.
 
 Gripi creates its push keys on first use in `~/.pi/gripi/web-push-vapid.json` and stores subscriptions in `~/.pi/gripi/push-subscriptions.json`. Keep the key file: replacing it breaks existing subscriptions, and every device must turn notifications on again. Both files contain secrets, so do not share them.
 
