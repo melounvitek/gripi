@@ -1,11 +1,13 @@
 package dev.gripi.android
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
@@ -27,7 +29,9 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebResourceError
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -60,6 +64,9 @@ class MainActivity : Activity() {
     private val offline = mutableMapOf<String, String>()
     private val retrying = mutableSetOf<String>()
     private var panel: View? = null
+    // A page's wait for the file picker, or for Android's permission to use the microphone.
+    private var pickedFiles: ValueCallback<Array<Uri>>? = null
+    private var microphoneRequest: PermissionRequest? = null
     private val handler = Handler(Looper.getMainLooper())
     private var spinnerFrame = 0
     private lateinit var root: FrameLayout
@@ -72,6 +79,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
+        // Android 15 and later draw edge to edge anyway.
+        @Suppress("DEPRECATION")
         window.setDecorFitsSystemWindows(false)
         store = ServerStore(this)
         deleteProfiles()
@@ -166,6 +175,8 @@ class MainActivity : Activity() {
         // So that window.open reaches onCreateWindow, rather than giving the page a window that shows nothing.
         webView.settings.setSupportMultipleWindows(true)
         webView.settings.javaScriptCanOpenWindowsAutomatically = true
+        // A voice conversation starts its audio once the microphone is allowed, past the tap that started it.
+        webView.settings.mediaPlaybackRequiresUserGesture = false
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 request.isForMainFrame && follow(request.url.toString(), server.id)
@@ -216,6 +227,33 @@ class MainActivity : Activity() {
                 resultMsg.sendToTarget()
                 return true
             }
+
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                pickedFiles?.onReceiveValue(null)
+                pickedFiles = callback
+                val intent = params.createIntent()
+                if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                return try {
+                    startActivityForResult(intent, PICK_FILES)
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    pickedFiles = null
+                    false
+                }
+            }
+
+            // Only the server's own pages may listen, not a frame from elsewhere.
+            override fun onPermissionRequest(request: PermissionRequest) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources || origin(request.origin.toString()) != origin(server.url)) {
+                    request.deny()
+                } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                } else {
+                    microphoneRequest?.deny()
+                    microphoneRequest = request
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ALLOW_MICROPHONE)
+                }
+            }
         }
         webView.setDownloadListener { url, _, _, _, _ ->
             if (url.startsWith("blob:")) Toast.makeText(this, "Session exports work in a browser for now.", Toast.LENGTH_LONG).show() else openInBrowser(url)
@@ -226,6 +264,20 @@ class MainActivity : Activity() {
         // Only the server in front is looked at, so the others' open sessions stay unread.
         val url = if (server.id == list.activeId) server.url else Uri.parse(server.url).buildUpon().appendQueryParameter("mark_read", "0").toString()
         webView.loadUrl(url)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK_FILES) return
+        val uris = if (resultCode != RESULT_OK || data == null) null else data.clipData?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } } ?: data.data?.let { arrayOf(it) }
+        pickedFiles?.onReceiveValue(uris)
+        pickedFiles = null
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode != ALLOW_MICROPHONE) return
+        val request = microphoneRequest ?: return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
+        microphoneRequest = null
     }
 
     // Follows a page's link elsewhere than to its own server, and tells whether it did.
@@ -529,6 +581,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val PICK_FILES = 1
+        private const val ALLOW_MICROPHONE = 2
+
         // Pi CLI's working spinner.
         private const val SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
