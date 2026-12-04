@@ -46,6 +46,8 @@ class StubServer(val name: String, port: Int = 0) {
     @Volatile var sidebar = ""
     @Volatile var extra = ""
     val pages = mutableMapOf<String, String>()
+    // How long a page of its own takes for each byte, in milliseconds.
+    val byteDelays = mutableMapOf<String, Long>()
 
     init {
         server.dispatcher = object : Dispatcher() {
@@ -55,7 +57,9 @@ class StubServer(val name: String, port: Int = 0) {
                 paths += path
                 if (request.bodySize > 0) sent += "${request.method} $path ${request.body.readUtf8()}"
                 if (path == "/download") return MockResponse().setHeader("Content-Disposition", "attachment; filename=a.bin").setBody("a")
-                pages[path]?.let { return MockResponse().setHeader("Content-Type", "text/html").setBody(it) }
+                pages[path]?.let { page ->
+                    return MockResponse().setHeader("Content-Type", "text/html").setBody(page).apply { byteDelays[path]?.let { throttleBody(1, it, TimeUnit.MILLISECONDS) } }
+                }
                 return MockResponse().setHeader("Content-Type", "text/html").setBody(
                     """<!doctype html><title>$path</title><p>$path</p><aside class="session-sidebar" $sidebar></aside>$extra"""
                 )

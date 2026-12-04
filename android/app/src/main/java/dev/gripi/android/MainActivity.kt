@@ -676,35 +676,38 @@ class MainActivity : Activity() {
             // The keyboard's Done clicks it too.
             if (!save.isEnabled) return@button
             val id = UUID.randomUUID().toString()
-            val typed = url.text.toString()
+            val normalized = normalizeUrl(url.text.toString())
             val problem = when {
-                normalizeUrl(typed) == null -> "Enter an http or https URL."
+                normalized == null -> "Enter an http or https URL."
                 // Without profiles, two servers on one host would share their cookies, and with them their logins.
-                !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) && list.sharesHost(typed, server?.id) -> "Update Android System WebView to keep two servers on one host apart."
+                !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) && list.sharesHost(normalized, server?.id) -> "Update Android System WebView to keep two servers on one host apart."
                 else -> null
             }
-            if (problem != null) {
+            if (normalized == null || problem != null) {
                 error.text = problem
                 error.visibility = View.VISIBLE
                 return@button
             }
             if (server != null && name != null) {
                 closeScreen()
-                update(list.edit(server.id, typed, name.text.toString(), id)!!)
+                update(list.edit(server.id, normalized, name.text.toString(), id)!!)
                 return@button
             }
-            // Waiting for the server's name, a second click would add it twice.
+            // Waiting for the server's name, a second click would add it twice, and a changed URL isn't the one asked.
             save.isEnabled = false
             save.alpha = 0.3f
-            thread {
-                val instanceName = fetchInstanceName(normalizeUrl(typed)!!)
-                runOnUiThread {
-                    // Unless the form was left meanwhile, the added server opens in front, where it may ask to log in.
-                    if (!url.isAttachedToWindow) return@runOnUiThread
+            url.isEnabled = false
+            error.visibility = View.GONE
+            // The added server opens in front, where it may ask to log in, named after the server if it tells its name within
+            // 3 seconds. A form left meanwhile adds nothing.
+            val add = { instanceName: String? ->
+                if (url.isAttachedToWindow) {
                     closeAllScreens()
-                    update(list.add(typed, instanceName.orEmpty(), id)!!)
+                    update(list.add(normalized, instanceName.orEmpty(), id)!!)
                 }
             }
+            handler.postDelayed({ add(null) }, 3000)
+            thread { fetchInstanceName(normalized).let { runOnUiThread { add(it) } } }
         }
         (name ?: url).imeOptions = EditorInfo.IME_ACTION_DONE
         (name ?: url).setOnEditorActionListener { _, _, _ -> save.performClick() }

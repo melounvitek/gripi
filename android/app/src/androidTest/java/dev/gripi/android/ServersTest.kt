@@ -3,6 +3,7 @@ package dev.gripi.android
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.pressImeActionButton
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
@@ -46,10 +47,9 @@ class ServersTest : AppHarness() {
         onView(withText("Enter an http or https URL.")).check(matches(isDisplayed()))
 
         // A server without an instance name in its manifest, as before they had one, is named after its hostname.
-        onView(withId(R.id.server_url)).perform(replaceText(office.url))
-        onView(withText("Save")).perform(click())
+        onView(withId(R.id.server_url)).perform(replaceText(office.url), pressImeActionButton())
 
-        tab("localhost").check(matches(isDisplayed()))
+        eventually { tab("localhost").check(matches(isDisplayed())) }
         eventually { assertEquals(listOf("/manifest.webmanifest", "/"), office.paths) }
         assertEquals(listOf("localhost"), savedNames())
     }
@@ -130,10 +130,45 @@ class ServersTest : AppHarness() {
         onView(withId(R.id.server_url)).perform(replaceText(home.url))
         onView(withText("Save")).perform(click())
 
-        tab("home").check(matches(isDisplayed()))
+        eventually { tab("home").check(matches(isDisplayed())) }
         eventually { assertEquals("/", path(idOf("home"))) }
         assertTrue(isShown(idOf("home")))
         assertEquals(listOf("office", "home"), savedNames())
+    }
+
+    @Test
+    fun aServerThatTakesLongToTellItsNameIsNamedAfterItsHostname() {
+        val slow = stub("slow")
+        slow.pages["/manifest.webmanifest"] = """{"gripi_instance_name": "slow"}"""
+        // Each byte comes well within a read timeout, but all of them take seconds.
+        slow.byteDelays["/manifest.webmanifest"] = 200
+        launch()
+
+        onView(withId(R.id.server_url)).perform(replaceText(slow.url))
+        onView(withText("Save")).perform(click())
+
+        eventually(4000) { tab("localhost").check(matches(isDisplayed())) }
+        assertEquals(listOf("localhost"), savedNames())
+    }
+
+    @Test
+    fun leavingTheFormWhileTheServerTellsItsNameAddsNothing() {
+        val home = stub("home")
+        home.pages["/manifest.webmanifest"] = """{"gripi_instance_name": "home"}"""
+        home.byteDelays["/manifest.webmanifest"] = 30
+        launch(stub("office"))
+        openServers()
+
+        onView(withText("+ Add server")).perform(click())
+        onView(withId(R.id.server_url)).perform(replaceText(home.url))
+        onView(withText("Save")).perform(click())
+        onView(withText("Cancel")).perform(click())
+        // Past the server's answer and the app's deadline.
+        Thread.sleep(3500)
+
+        assertEquals(listOf("/manifest.webmanifest"), home.paths)
+        assertEquals(listOf("office"), savedNames())
+        onView(withText("Servers")).check(matches(isDisplayed()))
     }
 
     @Test
