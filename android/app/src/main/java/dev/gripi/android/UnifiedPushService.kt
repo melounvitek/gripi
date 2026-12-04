@@ -2,18 +2,37 @@ package dev.gripi.android
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import org.unifiedpush.android.connector.FailedReason
+import org.unifiedpush.android.connector.LinkActivityHelper
 import org.unifiedpush.android.connector.PushService
 import org.unifiedpush.android.connector.UnifiedPush
 import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
 class UnifiedPushDistributor(private val context: Context) : Distributor {
+    private var link: Pair<LinkActivityHelper, (Boolean) -> Unit>? = null
+
     override fun installed() = UnifiedPush.getDistributors(context).isNotEmpty()
 
-    override fun choose(activity: Activity, done: (Boolean) -> Unit) = UnifiedPush.tryUseCurrentOrDefaultDistributor(activity, done)
+    // The first time, through the distributor's link activity, which also wakes a distributor that nobody opened since it
+    // was installed, and that Android keeps the registration from until then.
+    override fun choose(activity: Activity, done: (Boolean) -> Unit) {
+        val helper = LinkActivityHelper(activity)
+        if (UnifiedPush.getAckDistributor(context) == null && helper.startLinkActivityForResult()) {
+            link = helper to done
+        } else {
+            UnifiedPush.tryUseCurrentOrDefaultDistributor(activity, done)
+        }
+    }
+
+    override fun chosen(requestCode: Int, resultCode: Int, data: Intent?) {
+        val (helper, done) = link ?: return
+        link = null
+        done(helper.onLinkActivityResult(requestCode, resultCode, data))
+    }
 
     // Asking for the distributor first tells the app of registrations that went with it if it was uninstalled.
     override fun register(server: String, vapidKey: String) {

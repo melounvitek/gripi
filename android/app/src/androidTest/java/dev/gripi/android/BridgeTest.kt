@@ -39,6 +39,7 @@ class BridgeTest : AppHarness() {
 
         override fun installed() = installed
         override fun choose(activity: Activity, done: (Boolean) -> Unit) = done(true)
+        override fun chosen(requestCode: Int, resultCode: Int, data: Intent?) {}
 
         override fun register(server: String, vapidKey: String) {
             calls += "register $server $vapidKey"

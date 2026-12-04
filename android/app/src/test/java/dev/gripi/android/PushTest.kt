@@ -12,6 +12,7 @@ class PushTest {
 
         override fun installed() = true
         override fun choose(activity: android.app.Activity, done: (Boolean) -> Unit) = done(true)
+        override fun chosen(requestCode: Int, resultCode: Int, data: android.content.Intent?) {}
 
         override fun register(server: String, vapidKey: String) {
             if (refusesKey) throw IllegalArgumentException("Not a VAPID key")

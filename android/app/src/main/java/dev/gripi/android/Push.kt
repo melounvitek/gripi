@@ -1,6 +1,7 @@
 package dev.gripi.android
 
 import android.app.Activity
+import android.content.Intent
 import org.json.JSONObject
 
 // A server's Web Push subscription through UnifiedPush, which its page stores on the server.
@@ -18,6 +19,9 @@ interface Distributor {
 
     // Uses the default distributor, or the one picked in Android's picker if there are several, and tells whether it does.
     fun choose(activity: Activity, done: (Boolean) -> Unit)
+
+    // The result of an activity that choose started.
+    fun chosen(requestCode: Int, resultCode: Int, data: Intent?)
 
     fun register(server: String, vapidKey: String)
 
