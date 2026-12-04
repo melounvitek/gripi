@@ -65,7 +65,10 @@ class MainActivity : Activity() {
     // Why a server's page didn't load, and the servers whose page is loading.
     private val offline = mutableMapOf<String, String>()
     private val loading = mutableSetOf<String>()
-    private var panel: View? = null
+    private lateinit var panel: View
+    private lateinit var panelTitle: TextView
+    private lateinit var panelDetails: TextView
+    private lateinit var retryButton: TextView
     // A page's wait for the file picker, or for Android's permission to use the microphone.
     private var pickedFiles: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
@@ -150,6 +153,7 @@ class MainActivity : Activity() {
             addView(more, LinearLayout.LayoutParams(dp(44), MATCH_PARENT))
         }
         pages = FrameLayout(this)
+        pages.addView(notReachablePanel())
         main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
@@ -190,19 +194,20 @@ class MainActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 loading += server.id
-                if (server.id in offline && server.id == list.activeId) renderPanel()
+                renderPanel()
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
                 offline[server.id] = error.description.toString()
                 loading -= server.id
-                if (server.id == list.activeId) renderPanel()
+                renderPanel()
             }
 
             // Also after an error, which comes between the two. A server is reachable again once a page loads by any way.
             override fun onPageFinished(view: WebView, url: String) {
-                if (loading.remove(server.id) && offline.remove(server.id) != null && server.id == list.activeId) renderPanel()
+                if (loading.remove(server.id)) offline -= server.id
+                renderPanel()
                 readSidebar(server.id)
             }
 
@@ -375,28 +380,38 @@ class MainActivity : Activity() {
         tabs[list.activeId]?.let { tab -> tab.post { tabScroller.scrollTo(tab.left - (tabScroller.width - tab.width) / 2, 0) } }
     }
 
-    // Says that the server in front is not reachable, like the desktop app's offline panel. Pages call it only when that
-    // changes, since drawing it again under a finger loses the tap.
-    private fun renderPanel() {
-        pages.removeView(panel)
-        panel = null
-        val server = list.active ?: return
-        val reason = offline[server.id] ?: return
+    // Says that the server in front is not reachable, like the desktop app's offline panel.
+    private fun notReachablePanel(): View {
+        panelTitle = text("", 15f)
+        panelDetails = text("", 12f, R.color.muted)
+        retryButton = button("Retry", ButtonKind.PRIMARY) { webViews[list.activeId]?.reload() }
         val buttons = LinearLayout(this).apply {
-            addView(button(if (server.id in loading) "Retrying…" else "Retry", ButtonKind.PRIMARY) { webViews[server.id]?.reload() })
-            addView(button("Edit", ButtonKind.PLAIN) { showForm(server) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
+            addView(retryButton)
+            addView(button("Edit", ButtonKind.PLAIN) { list.active?.let(::showForm) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
         }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(28), dp(20), dp(20))
             setBackgroundColor(getColor(R.color.background))
             isClickable = true
-            addView(text("${server.name} is not reachable", 15f))
+            visibility = View.GONE
+            addView(panelTitle)
             addView(text("Check that Gripi runs there and that this phone can reach it.", 12f, R.color.muted).apply { setLineSpacing(0f, 1.4f) }, spaced(14))
-            addView(text("${server.url} — $reason", 12f, R.color.muted), spaced(8))
+            addView(panelDetails, spaced(8))
             addView(buttons, spaced(22))
         }
-        pages.addView(panel)
+        return panel
+    }
+
+    // In place, since a button drawn anew under a finger would lose the tap.
+    private fun renderPanel() {
+        val server = list.active
+        val reason = server?.let { offline[it.id] }
+        panel.visibility = if (reason == null) View.GONE else View.VISIBLE
+        if (server == null || reason == null) return
+        panelTitle.text = "${server.name} is not reachable"
+        panelDetails.text = "${server.url} — $reason"
+        retryButton.text = if (server.id in loading) "Retrying…" else "Retry"
     }
 
     private fun rebuildTabs() {

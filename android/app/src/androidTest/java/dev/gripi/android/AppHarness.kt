@@ -7,6 +7,7 @@ import android.view.View
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.ViewAssertion
 import androidx.test.espresso.ViewInteraction
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.platform.app.InstrumentationRegistry
@@ -24,6 +25,7 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.startsWith
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertTrue
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -109,6 +111,9 @@ abstract class AppHarness {
 
     // A view on the screen in front, rather than on the tabs or a screen under it.
     fun onScreen(matcher: Matcher<View>): ViewInteraction = onView(allOf(matcher, isDescendantOfA(withId(R.id.screen)), isDisplayed()))
+
+    // Not on screen, whether it's there hidden or not there at all.
+    fun notShown() = ViewAssertion { view, _ -> assertTrue(view == null || !view.isShown) }
 
     fun idOf(name: String) = ServerStore(context).list.servers.first { it.name == name }.id
 

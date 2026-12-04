@@ -3,7 +3,6 @@ package dev.gripi.android
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
-import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
@@ -25,12 +24,12 @@ class RecoveryTest : AppHarness() {
 
         eventually { onView(withText("office is not reachable")).check(matches(isDisplayed())) }
         tab("jb-mac").perform(click())
-        onView(withText("office is not reachable")).check(doesNotExist())
+        onView(withText("office is not reachable")).check(notShown())
         tab("office").perform(click())
 
         val office = stub("office", gone.port)
         onView(withText("Retry")).perform(click())
-        eventually { onView(withText("office is not reachable")).check(doesNotExist()) }
+        eventually { onView(withText("office is not reachable")).check(notShown()) }
         assertEquals(listOf("/"), office.paths)
         assertTrue(isShown("office"))
     }
@@ -47,7 +46,7 @@ class RecoveryTest : AppHarness() {
         js("jb-mac", "document.getElementById('office').click()")
 
         eventually { assertEquals("/?session=a.jsonl", path("office")) }
-        eventually { onView(withText("office is not reachable")).check(doesNotExist()) }
+        eventually { onView(withText("office is not reachable")).check(notShown()) }
     }
 
     @Test
@@ -60,7 +59,7 @@ class RecoveryTest : AppHarness() {
         val office = stub("office", gone.port)
         onView(withText("Save")).perform(click())
 
-        eventually { onView(withText("office is not reachable")).check(doesNotExist()) }
+        eventually { onView(withText("office is not reachable")).check(notShown()) }
         assertEquals(listOf("/sessions"), office.paths)
         assertTrue(isShown("office"))
     }
