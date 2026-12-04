@@ -526,6 +526,10 @@ test("Ctrl+D asks to delete the highlighted session, as in Pi CLI's session pick
   await page.keyboard.press("Control+k");
   await input(page).fill(title);
   await expect(options(page)).toHaveText([new RegExp(title)]);
+  // Its row turns Pi's spinner, though no other session runs.
+  const spinner = () => options(page).locator(".session-running-indicator").evaluate((element) => getComputedStyle(element, "::before").content);
+  const frame = await spinner();
+  await expect.poll(spinner).not.toBe(frame);
   await page.keyboard.press("Control+d");
   await expect(status(page)).toHaveText("Cannot delete a running session");
   await expect(dialog(page)).toBeVisible();

@@ -438,6 +438,12 @@ test("show an active run in the sidebar and abort it", async ({ page }) => {
   const abort = page.getByRole("button", { name: "Abort running Pi" });
   await expect(abort).toBeVisible();
   await expect(page.locator(".composer-state")).toHaveAttribute("data-state", "running");
+  // The row shows Pi's spinner, which turns in step with the editor's.
+  const spinners = () => page.evaluate(() => [".composer-state", ".session-row .session-running-indicator"].map((selector) => getComputedStyle(document.querySelector(selector), "::before").content));
+  const [frame, rowFrame] = await spinners();
+  expect(frame).toMatch(/^"[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]"/);
+  expect(rowFrame).toBe(frame);
+  await expect.poll(async () => (await spinners())[1]).not.toBe(frame);
   await abort.click();
   await expectRunFinished(page);
   await expect(activeSession.locator(".session-running-indicator")).toHaveCount(0);

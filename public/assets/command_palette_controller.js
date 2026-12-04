@@ -170,6 +170,7 @@ export class CommandPaletteController {
       this.group(words.length ? "Sessions" : "Recent sessions", shown.map((session) => this.sessionRow(session)));
       if (!this.piCommands && this.input.value.trimStart().startsWith("/")) this.loadPiCommands();
       for (const [title, commands] of groups.filter((group) => !leading(group))) this.commandGroup(title, commands);
+      this.callbacks.syncSpinners();
     }
     this.finish(0);
   }

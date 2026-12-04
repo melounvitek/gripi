@@ -21,7 +21,7 @@ test("show desktop session activity in the time slot, centred and on one line", 
     const linkBounds = await row.locator("a.session").boundingBox();
     const dotBounds = await meta.locator(".session-running-indicator").boundingBox();
     expect(Math.abs(dotBounds.y + dotBounds.height / 2 - linkBounds.y - linkBounds.height / 2)).toBeLessThan(1);
-    // The dot takes the time's place, right-aligned with the other rows' times.
+    // The spinner takes the time's place, right-aligned with the other rows' times.
     const timeRight = await page.locator('.session-row[data-current="false"] .session-meta').first().evaluate((element) => element.getBoundingClientRect().right);
     expect(Math.abs(dotBounds.x + dotBounds.width - timeRight)).toBeLessThan(1);
     expect(titleBounds.x + titleBounds.width).toBeLessThanOrEqual(dotBounds.x);
