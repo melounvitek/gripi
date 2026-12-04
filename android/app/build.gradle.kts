@@ -75,6 +75,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's own org.json is only a stub in JVM tests.
     testImplementation("org.json:json:20260814")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")

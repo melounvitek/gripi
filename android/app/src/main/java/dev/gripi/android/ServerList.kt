@@ -2,6 +2,7 @@ package dev.gripi.android
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -104,7 +105,19 @@ fun fetchInstanceName(url: String): String? = runCatching {
         connection.connectTimeout = 3000
         connection.readTimeout = 3000
         connection.instanceFollowRedirects = false
-        if (connection.responseCode == 200) instanceName(connection.inputStream.bufferedReader().readText()) else null
+        if (connection.responseCode != 200) return@runCatching null
+        // The timeouts bound each wait, so a server that keeps sending gets 3 seconds and 64 KB in all.
+        val deadline = System.nanoTime() + 3_000_000_000
+        val input = connection.inputStream
+        val manifest = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            manifest.write(buffer, 0, read)
+            if (manifest.size() > 65536 || System.nanoTime() > deadline) return@runCatching null
+        }
+        instanceName(manifest.toString(Charsets.UTF_8.name()))
     } finally {
         connection.disconnect()
     }
