@@ -258,6 +258,25 @@ func TestAHermesSessionRunsAPromptLive(t *testing.T) {
 	}
 }
 
+func TestAHermesRunFinishesWhileHermesIsSlowToListSessions(t *testing.T) {
+	t.Setenv("FAKE_HERMES_LIST_MS", "300")
+	handler := hermesHandler(t)
+
+	key := newHermesConversation(t, handler)
+	started := time.Now()
+	if code, payload := postJSON(t, handler, "/prompt", url.Values{"session": {key}, "message": {"List the files"}}); code != http.StatusOK {
+		t.Fatalf("prompt = %d %v", code, payload)
+	}
+
+	events := eventsUntil(t, handler, key, "agent_settled")
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("the run took %v", took)
+	}
+	if _, text := repliedText(events); text != "Checking the files.Hermes says: List the files" {
+		t.Fatalf("streamed text %q", text)
+	}
+}
+
 func TestImagesReachHermesAndStayInTheConversation(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "hermes.log")
 	t.Setenv("FAKE_HERMES_LOG", log)

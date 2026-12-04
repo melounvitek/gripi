@@ -173,7 +173,9 @@ func (scratch *scratchSessions) inRoot(cwd string) bool {
 
 // isScratch tells whether the session at path is a scratch session, incognito or saved.
 func (app *application) isScratch(path string) bool {
-	return app.scratch.contains(path) || app.scratch.inRoot(app.currentSessionCWD(path))
+	// Only Pi runs scratch sessions. Looking up a Hermes session asks Hermes, which would stall the completion
+	// notifier as Hermes's reader calls it.
+	return app.scratch.contains(path) || app.agentOf(path) != "hermes" && app.scratch.inRoot(app.currentSessionCWD(path))
 }
 
 // scratchFolder is the folder of the user's saved scratch sessions: the scratch root, or in multi-user mode a folder in
