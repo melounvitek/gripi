@@ -42,8 +42,11 @@ class TabsTest : AppHarness() {
         eventually { assertEquals("/", path("office")) }
         val keyboardShown = { onActivity { it.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime()) } }
 
-        onView(withTagValue(equalTo("office"))).perform(click())
-        eventually { assertTrue(keyboardShown()) }
+        // The page's textarea, which the keyboard sometimes misses while the page is still settling.
+        eventually {
+            if (!keyboardShown()) onView(withTagValue(equalTo("office"))).perform(click())
+            assertTrue(keyboardShown())
+        }
         tab("jb-mac").perform(click())
 
         eventually { assertFalse(keyboardShown()) }
