@@ -87,13 +87,19 @@ Found on the way, checked in the emulator:
 
 ### Notifications
 
-The bridge, `window.gripiAndroid`, takes JSON messages and answers on the same channel:
+The bridge contract, which the app and the page both follow:
 
-| Message | Answer |
-| --- | --- |
-| `push-enable` `{ vapidKey }` | `{ endpoint, keys }`, or `{ error }`: `no-distributor`, `blocked`, `failed` |
-| `push-subscription` | `{ endpoint, keys }` or `null`, without asking anything |
-| `push-disable` | `{ ok }` |
+- **Transport:** the app adds `window.gripiAndroid` with `WebViewCompat.addWebMessageListener`, for the server's exact origin and the main frame only. The page sends with `gripiAndroid.postMessage(string)`; the app's messages arrive as `message` events on `gripiAndroid` (`gripiAndroid.addEventListener("message", (event) => event.data)`). Every message is a JSON string.
+- **Requests** from the page carry an integer `id`:
+  - `{ "id": 1, "type": "push-enable", "vapidKey": "<public_key from GET /web-push/config>" }` may show Android's permission prompt, its distributor picker or the app's ntfy help, and answers once registered, which can take seconds. The page gives up after 60 s.
+  - `{ "id": 2, "type": "push-subscription" }` never shows anything.
+  - `{ "id": 3, "type": "push-disable" }` unregisters on the device only. The page sends `DELETE /web-push/subscription` itself first.
+- **Answers** from the app carry the request's `id`:
+  - `{ "id": 1, "subscription": { "endpoint": "https://…", "keys": { "p256dh": "…", "auth": "…" } } }` for `push-enable` and `push-subscription`; for `push-subscription`, `subscription` is `null` when notifications are off.
+  - `{ "id": 3, "ok": true }` for `push-disable`.
+  - `{ "id": 1, "error": "no-distributor" | "blocked" | "failed" }` for any of them.
+- **Events** from the app have no `id`: `{ "type": "push-subscription-changed", "subscription": { endpoint, keys } | null, "previous": { "endpoint": "…" } | null }`. On a new endpoint, the page `PUT`s `subscription` and `DELETE`s `previous`. On a dropped registration, `subscription` is `null`: the page `DELETE`s `previous` and shows the bell off.
+- The app can only send events to a page that has sent it a message, so the page sends `push-subscription` on every load.
 
 - **The bell:** with the bridge, `public/assets/web_push.js` uses these instead of `PushManager`, and keeps its flow. Turning on sends `push-enable`, then `PUT /web-push/subscription`, and shows the bell on only after a `204`. Every page load sends `push-subscription` and, if there is one, `PUT`s it. Turning off sends `DELETE`, then `push-disable`. `app.js` and `notification_test.js` stop assuming the browser's permission when the bridge is there.
 - **Turning on in the app:** the app asks for Android's notification permission if needed, uses the default UnifiedPush distributor (Android's own picker if there are several), and registers one instance per server with the server's VAPID key, since some distributors require it. It answers once the endpoint arrives.
