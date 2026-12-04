@@ -506,13 +506,10 @@ test("the notification and gateway update commands do what their sidebar control
   await run(page, "Turn on notifications");
   await expect(bell).toHaveAccessibleName("Notifications on — click to disable");
 
-  await expect(page.getByRole("button", { name: "Update to abc12345" })).toBeVisible();
-  const confirmation = new Promise((resolve) => page.once("dialog", (shown) => {
-    resolve(shown.message());
-    shown.dismiss();
-  }));
-  await run(page, "Update to abc12345…");
-  expect(await confirmation).toContain("Update Gripi to abc12345?");
+  // The stand-in desktop app predates reporting its commit, so it is out of date as well.
+  await expect(page.getByRole("button", { name: /2 updates available/ })).toBeVisible();
+  await run(page, "Updates…");
+  await expect(page.getByRole("dialog", { name: "Updates" }).getByRole("button", { name: "Update", exact: true })).toBeVisible();
 });
 
 test("Ctrl+D asks to delete the highlighted session, as in Pi CLI's session picker, but not a running one", async ({ page, isMobile }) => {

@@ -617,6 +617,13 @@
     .sidebar-gateway-update.is-error .sidebar-gateway-update-message { color: var(--danger); }
     .sidebar-gateway-update-note { margin-top: -0.3rem; }
     .sidebar-gateway-update-details { justify-self: start; color: var(--copy); }
+    .sidebar-update { display: flex; align-items: baseline; gap: 0.5rem; width: 100%; margin-top: 0.75rem; padding: 0.45rem 0.5rem; border: 0; border-radius: 0.3rem; background: transparent; color: var(--copy); font-family: var(--mono); font-size: 0.72rem; font-weight: 400; letter-spacing: 0; line-height: 1.35; text-align: left; text-transform: none; }
+    .sidebar-update[hidden] { display: none; }
+    .sidebar-update:hover { background: transparent; }
+    @media (hover: hover) and (pointer: fine) { .sidebar-update:hover { background: #ffffff08; color: var(--text); } }
+    .sidebar-update-icon { flex: none; color: var(--accent); font-weight: 700; }
+    .sidebar-update-message { min-width: 0; overflow-wrap: anywhere; }
+    .sidebar-update-action { margin-left: auto; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
     .session-project { display: flex; align-items: center; gap: 0.45rem; max-width: 100%; margin-top: 0.32rem; color: var(--project-identity-fg, var(--muted)); font-family: var(--mono); font-size: 0.66rem; font-weight: 500; line-height: 1.25; }
     /* Two letters stand for a project; colours repeat once there are more projects than colours. */
     .project-monogram { flex: none; width: 2ch; color: var(--project-identity-fg, var(--muted)); font-weight: 600; }
@@ -960,6 +967,15 @@
     .extension-ui-modal-card { width: min(40rem, 100%); overflow-wrap: anywhere; }
     .extension-ui-modal-card h2 { white-space: normal; }
     .gateway-update-failure-card { width: min(42rem, 100%); }
+    .update-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.35rem 1rem; padding-block: 0.25rem 0.85rem; }
+    .update-row[hidden] { display: none; }
+    .update-row:not([hidden]) ~ .update-row { padding-top: 0.85rem; border-top: 1px solid var(--border); }
+    .update-name { margin: 0; color: var(--text); font-family: var(--mono); font-size: 0.8rem; font-weight: 700; overflow-wrap: anywhere; }
+    .update-where { color: var(--muted); font-weight: 400; }
+    .update-meta { grid-column: 1; margin: 0; color: var(--muted); font-family: var(--mono); font-size: 0.72rem; line-height: 1.45; }
+    .update-row > button { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+    .update-commits { grid-column: 1 / -1; max-height: 12rem; overflow-y: auto; margin: 0.25rem 0 0; padding: 0; list-style: none; color: var(--copy); font-family: var(--mono); font-size: 0.7rem; line-height: 1.6; }
+    .update-commits span { color: var(--muted); }
     .gateway-update-failure-card > div { min-width: 0; }
     .gateway-update-failure-card p { margin: 0; line-height: 1.5; }
     .gateway-update-failure-step { margin-bottom: 0.5rem; color: var(--danger); font-family: var(--mono); font-size: 0.76rem; font-weight: 600; }

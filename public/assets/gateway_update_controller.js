@@ -25,7 +25,7 @@ export class GatewayUpdateController {
       const copy = event.target.closest("[data-gateway-update-failure-copy]");
       if (copy) this.copyFailure(copy);
       const copyCommand = event.target.closest("[data-desktop-app-update-copy]");
-      if (copyCommand) this.copy(copyCommand, DESKTOP_APP_UPDATE_COMMAND, "Copy update command");
+      if (copyCommand) this.copy(copyCommand, DESKTOP_APP_UPDATE_COMMAND, "Copy command");
     });
     // The open overlay makes the page inert, but shortcuts bound to the document would still act.
     // No preventDefault: browser shortcuts such as reload must keep working.
@@ -48,13 +48,12 @@ export class GatewayUpdateController {
   }
 
   apply(payload = this.state) {
-    const desktopAppUpdate = this.document.querySelector("[data-desktop-app-update]");
-    if (desktopAppUpdate) desktopAppUpdate.hidden = !this.desktopAppOutdated;
+    if (payload) this.state = payload;
+    this.applyAvailable();
     if (!payload) return;
-    this.state = payload;
     // Waiting for active sessions leaves the page usable so they can still be watched or aborted.
     const blocking = payload.state === "updating" || payload.state === "restarting";
-    const progressMessage = payload.state === "restarting" ? "Restarting Gripi…" : "Updating Gripi…";
+    const progressMessage = payload.state === "restarting" ? "Restarting gateway…" : "Updating gateway…";
     this.overlay.querySelector("[data-gateway-update-overlay-message]").textContent = progressMessage;
     if (blocking && !this.overlay.open) this.overlay.showModal();
     if (!blocking && this.overlay.open) this.overlay.close();
@@ -63,7 +62,6 @@ export class GatewayUpdateController {
     const message = control?.querySelector("[data-gateway-update-message]");
     if (!control || !button || !message) return;
 
-    const available = payload.state === "available";
     const progressing = PROGRESS_STATES.includes(payload.state);
     const failed = ["error", "dependency_failed", "rollback_failed"].includes(payload.state);
     // A retry keeps the old payload's failure until the gateway answers.
@@ -81,16 +79,43 @@ export class GatewayUpdateController {
     }
     const retryable = failed && payload.state !== "rollback_failed";
     const blocked = payload.state === "blocked";
-    control.hidden = !(available || progressing || failed || blocked);
+    control.hidden = !(progressing || failed || blocked);
     control.classList.toggle("is-error", failed || blocked);
-    button.hidden = !(available || retryable);
-    if (available || retryable) {
-      button.textContent = retryable ? "Retry update" : `Update to ${payload.targetSha || "latest"}`;
-      button.title = payload.summary || payload.message || "Update Gripi";
-      message.textContent = failure ? `Update to ${payload.targetSha} failed.` : payload.message || "Gripi update available";
+    button.hidden = !retryable;
+    if (retryable) {
+      button.textContent = "Retry update";
+      message.textContent = failure ? `Update to ${payload.targetSha} failed.` : payload.message;
     } else {
       message.textContent = payload.message || progressMessage;
     }
+  }
+
+  // One line sums up what can be updated; its dialog has a row for each.
+  applyAvailable() {
+    const gateway = this.state?.state === "available";
+    const names = [gateway && "Gateway", this.desktopAppOutdated && "Desktop app"].filter(Boolean);
+    const line = this.document.querySelector("[data-updates-available]");
+    if (line) {
+      line.hidden = names.length === 0;
+      line.querySelector("[data-updates-available-label]").textContent = names.length > 1 ? `${names.length} updates available` : `${names[0]} update available`;
+    }
+    const modal = this.document.querySelector('[data-modal="updates-modal"]');
+    if (!modal) return;
+    modal.querySelector("[data-gateway-update-row]").hidden = !gateway;
+    modal.querySelector("[data-desktop-app-update-row]").hidden = !this.desktopAppOutdated;
+    if (names.length === 0 && !modal.hidden) this.callbacks.closeModal(modal);
+    if (!gateway) return;
+    // The summary has a line for each commit: its short hash and subject.
+    const commits = (this.state.summary || "").split("\n").filter(Boolean);
+    modal.querySelector("[data-gateway-update-commit-count]").textContent = commits.length ? `${commits.length} new commit${commits.length === 1 ? "" : "s"}` : this.state.message;
+    modal.querySelector("[data-gateway-update-commits]").replaceChildren(...commits.map((commit) => {
+      const [sha, ...subject] = commit.split(" ");
+      const item = this.document.createElement("li");
+      const hash = this.document.createElement("span");
+      hash.textContent = sha;
+      item.append(hash, ` ${subject.join(" ")}`);
+      return item;
+    }));
   }
 
   async check({ refresh = true } = {}) {
@@ -132,14 +157,14 @@ export class GatewayUpdateController {
     this.apply();
   }
 
+  // The dialogs that start an update are its confirmation.
   async start() {
-    const target = this.state?.targetSha || "the latest version";
-    if (!this.window.confirm(`Update Gripi to ${target}? Gripi will wait for active Pi work before updating and restarting.`)) return;
-
+    const updates = this.document.querySelector('[data-modal="updates-modal"]');
+    if (updates && !updates.hidden) this.callbacks.closeModal(updates);
     this.inProgress = true;
     this.channel?.postMessage({ type: "updating" });
     // Shown as waiting, which does not block: only the gateway's answer tells whether the page is blocked.
-    this.apply({ ...this.state, state: "waiting", message: "Starting Gripi update…" });
+    this.apply({ ...this.state, state: "waiting", message: "Starting gateway update…" });
     try {
       const response = await fetch("/gateway-update", { method: "POST", headers: { "Accept": "application/json" } });
       if (!response.ok) throw new Error("Could not start Gripi update");

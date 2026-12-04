@@ -400,6 +400,7 @@ function commandPaletteCommands() {
   const sidebarHidden = document.body.classList.contains("desktop-sidebar-hidden");
   const projectFilter = document.querySelector("[data-sidebar-project-filter]");
   const notificationToggle = document.querySelector("[data-notification-toggle]");
+  const updates = document.querySelector("[data-updates-available]:not([hidden])");
   const gatewayUpdate = document.querySelector("[data-gateway-update]:not([hidden]) [data-gateway-update-button]:not([hidden])");
   const hermesPanel = hermesPanelController.panel;
   const worker = pi && workerController.location;
@@ -443,6 +444,7 @@ function commandPaletteCommands() {
       window.matchMedia("(min-width: 761px)").matches && { label: sidebarHidden ? "Show sidebar" : "Hide sidebar", run: () => sidebarController.setDesktopVisibility(!sidebarHidden, true) },
       projectFilter && { label: "Show only a project…", run: () => sidebarController.openProjectFilter() },
       notificationToggle && { label: notificationsEnabled() ? "Turn off notifications" : "Turn on notifications", run: () => notificationToggle.click() },
+      updates && { label: "Updates…", run: () => updates.click() },
       gatewayUpdate && { label: `${gatewayUpdate.textContent}…`, run: () => gatewayUpdate.click() }
     ]]
   ];

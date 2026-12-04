@@ -26,7 +26,7 @@
   }</script>
   {{if not .SessionOnly}}<div class="session-actions-menu" role="menu" data-session-actions-menu hidden><p class="session-actions-heading" data-session-actions-heading hidden></p><button type="button" role="menuitem" data-session-action="rename">Rename…</button><button type="button" role="menuitem" data-session-action="pin" data-session-action-pin>Pin</button><button type="button" role="menuitem" data-session-action="window">Open in new window</button><p class="session-actions-error" role="alert" data-session-actions-error hidden></p><div class="session-actions-separator" role="separator"></div><button type="button" class="session-action-delete" role="menuitem" data-session-action="delete" data-session-action-delete>Delete session…</button></div>{{end}}
   {{template "new_session_modal" .}}
-  {{if not .SessionOnly}}{{template "command_palette_modal" .}}{{template "worker_modal" .}}{{template "environment_modal" .}}{{template "gateway_update_failure_modal" .}}{{end}}
+  {{if not .SessionOnly}}{{template "command_palette_modal" .}}{{template "worker_modal" .}}{{template "environment_modal" .}}{{template "updates_modal" .}}{{template "gateway_update_failure_modal" .}}{{end}}
   {{template "session_rename_modal" .}}
   {{template "session_delete_modal" .}}
   {{template "fork_session_modal" .}}

@@ -18,9 +18,10 @@ async function mockGateway(page, status) {
   return gateway;
 }
 
+// The dialog is the confirmation, so no browser prompt follows; Playwright would dismiss one.
 async function startUpdate(page) {
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Update to abc12345" }).click();
+  await page.getByRole("button", { name: /Gateway update available/ }).click();
+  await page.getByRole("dialog", { name: "Updates" }).getByRole("button", { name: "Update", exact: true }).click();
 }
 
 const available = { state: "available", targetSha: "abc12345", message: "1 update commit available" };
@@ -36,7 +37,7 @@ test("blocks the page while the gateway updates and reloads it after the restart
   await startUpdate(page);
 
   await expect(overlay).toBeVisible();
-  await expect(overlay).toContainText("Updating Gripi…");
+  await expect(overlay).toContainText("Updating gateway…");
   await expect(page.getByLabel("Message to Pi").click({ timeout: 1000 })).rejects.toThrow();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -46,7 +47,7 @@ test("blocks the page while the gateway updates and reloads it after the restart
   expect(await page.locator('[data-modal="new-session-modal"]').isVisible()).toBe(false);
 
   gateway.status = { state: "restarting", message: "Updated to abc12345" };
-  await expect(overlay).toContainText("Restarting Gripi…");
+  await expect(overlay).toContainText("Restarting gateway…");
 
   // Going back switches sessions; with the gateway down that must not leave for its error page.
   gateway.down = true;
@@ -73,7 +74,8 @@ test("leaves the page usable while waiting for active sessions and after a faile
   await startUpdate(page);
 
   // Only the gateway knows whether it has to wait, so nothing is blocked before it answers.
-  await expect(page.getByText("Starting Gripi update…")).toBeVisible();
+  await expect(page.getByText("Starting gateway update…")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Updates" })).toBeHidden();
   expect(await overlay.isVisible()).toBe(false);
   answerStart();
   await expect(page.getByText("Waiting for 1 active Pi session to finish…")).toBeVisible();
@@ -124,21 +126,41 @@ async function mockDesktopAppUpdate(page, outdated) {
   return asked;
 }
 
+test("sums up the available updates in one line and lists them in a dialog", async ({ page }) => {
+  await mockGateway(page, { ...available, summary: "abc12345 Draw the search icon smaller\n0ld98765 Name the gateway in its notifications" });
+  await desktopApp(page);
+  await mockDesktopAppUpdate(page, true);
+  await page.goto("/");
+  const instanceName = await page.locator(".sidebar-server-origin").textContent();
+  const dialog = page.getByRole("dialog", { name: "Updates" });
+
+  await page.getByRole("button", { name: /2 updates available/ }).click();
+
+  await expect(dialog).toContainText(`Gateway on ${instanceName}`);
+  await expect(dialog).toContainText("2 new commits");
+  await expect(dialog).toContainText("abc12345 Draw the search icon smaller");
+  await expect(dialog).toContainText("0ld98765 Name the gateway in its notifications");
+  await expect(dialog).toContainText("Desktop app on this computer");
+});
+
 test("says when the desktop app is out of date and copies the command that updates it", async ({ page }) => {
   await mockGateway(page, { state: "up_to_date" });
   await desktopApp(page);
   const asked = await mockDesktopAppUpdate(page, true);
   await page.goto("/");
-  const notice = page.locator("[data-desktop-app-update]");
+  const notice = page.getByRole("button", { name: /Desktop app update available/ });
+  const dialog = page.getByRole("dialog", { name: "Updates" });
 
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("The desktop app is out of date.");
   expect(asked).toContain(desktopAppCommit);
-  await notice.getByRole("button", { name: "Copy update command" }).click();
-  await expect(notice.getByRole("button", { name: "Copied" })).toBeVisible();
+  await notice.click();
+  await expect(dialog).toContainText("Run the command in a terminal, then restart the app.");
+  await dialog.getByRole("button", { name: "Copy command" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => window.copiedTexts)).toEqual([desktopAppUpdateCommand]);
 
   // Switching sessions renders the sidebar again.
+  await dialog.getByRole("button", { name: "Close" }).click();
   await selectSession(page, sessions.history);
   await expect(notice).toBeVisible();
 });
@@ -149,7 +171,7 @@ test("says that a desktop app from before it reported its commit is out of date"
   const asked = await mockDesktopAppUpdate(page, false);
   await page.goto("/");
 
-  await expect(page.getByText("The desktop app is out of date.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Desktop app update available/ })).toBeVisible();
   expect(asked).toEqual([]);
 });
 
@@ -161,7 +183,7 @@ test("keeps quiet about an up-to-date desktop app", async ({ page }) => {
   await page.goto("/");
 
   await answered;
-  await expect(page.locator("[data-desktop-app-update]")).toBeHidden();
+  await expect(page.locator("[data-updates-available]")).toBeHidden();
 });
 
 const failedStep = {
