@@ -120,7 +120,7 @@ private fun protectInlineCode(source: String, protect: (String) -> String): Stri
     var run = 0
     while (run < runs.size) {
         val closingRun = nextMatchingRun[run]
-        if (runs[run].first < cursor || closingRun == null) {
+        if (closingRun == null) {
             run++
             continue
         }
