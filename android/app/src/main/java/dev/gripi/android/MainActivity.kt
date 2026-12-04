@@ -262,6 +262,10 @@ class MainActivity : Activity() {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ALLOW_MICROPHONE)
                 }
             }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (request == microphoneRequest) microphoneRequest = null
+            }
         }
         webView.setDownloadListener { url, _, _, _, _ ->
             if (url.startsWith("blob:")) Toast.makeText(this, "Session exports work in a browser for now.", Toast.LENGTH_LONG).show() else openInBrowser(url)
@@ -285,7 +289,8 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        if (requestCode != ALLOW_MICROPHONE) return
+        // Android answers at once with nothing while it's still asking, and the latest request gets the real answer.
+        if (requestCode != ALLOW_MICROPHONE || grantResults.isEmpty()) return
         val request = microphoneRequest ?: return
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
         microphoneRequest = null
