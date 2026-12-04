@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- branding/gripi-mark.svg, 56 wide in the middle of the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.07"
+        android:scaleY="0.07"
+        android:translateX="26"
+        android:translateY="40">
+        <path
+            android:fillColor="#F24405"
+            android:pathData="M0 0H300V100H100V300H200V200H300V400H0Z" />
+        <group android:translateX="400">
+            <path
+                android:fillColor="#F1EFE9"
+                android:fillType="evenOdd"
+                android:pathData="M0 0H300V200H200V300H100V400H0ZM100 100V200H200V100Z" />
+            <path
+                android:fillColor="#F1EFE9"
+                android:pathData="M300 200H400V400H300Z" />
+        </group>
+    </group>
+</vector>
