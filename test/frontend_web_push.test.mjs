@@ -130,6 +130,45 @@ test("Web Push respects denied, disabled, and unsupported browser states", async
   assert.equal(await unsupportedController.enable(), false);
 });
 
+const appSubscription = { endpoint: "https://ntfy.example/up", keys: { p256dh: "p256dh", auth: "auth" } };
+
+test("turning notifications off right after turning them on stores nothing and unsubscribes in the Android app", async () => {
+  const sequence = [];
+  const fixture = androidAppFixture(sequence, { "push-subscription": { subscription: null }, "push-enable": { subscription: appSubscription }, "push-disable": { ok: true } });
+  const controller = new WebPushController(fixture.window, fixture.navigator, fixture.fetch);
+  await controller.reconcile();
+
+  const enabling = controller.enable();
+  const disabling = controller.disable();
+
+  assert.equal(await enabling, false);
+  await disabling;
+  assert.equal(controller.enabled(), false);
+  assert.deepEqual(sequence, ["push-subscription", "fetch-config", "push-enable", "push-disable"]);
+});
+
+// The Android app's bridge answers each request type with `answers`, which may be promises, or never without one.
+function androidAppFixture(sequence, answers) {
+  const fixture = webPushFixture(sequence);
+  const listeners = [];
+  const send = (message) => listeners.forEach((listener) => listener({ data: JSON.stringify(message) }));
+  delete fixture.window.Notification;
+  delete fixture.window.PushManager;
+  fixture.window.setTimeout = setTimeout;
+  fixture.window.clearTimeout = clearTimeout;
+  fixture.window.gripiAndroid = {
+    postMessage(data) {
+      const request = JSON.parse(data);
+      sequence.push(request.type);
+      Promise.resolve(answers[request.type]).then((answer) => answer && send({ id: request.id, ...answer }));
+    },
+    addEventListener(type, listener) {
+      if (type === "message") listeners.push(listener);
+    }
+  };
+  return Object.assign(fixture, { answers, send });
+}
+
 function webPushFixture(sequence, { permission = "default", existing = false } = {}) {
   const storage = new Map();
   const key = decodeApplicationServerKey(publicKey);

@@ -875,7 +875,7 @@ function notificationsEnabled() {
 function notificationToggleState() {
   if (notificationsDisabled()) return { name: "off", title: "Notifications off — click to enable" };
   if (notificationsEnabled()) return { name: "enabled", title: "Notifications on — click to disable" };
-  if (!desktopNotificationAvailable() && ("Notification" in window) && Notification.permission === "denied") return { name: "blocked", title: "Notifications blocked — click for setup help" };
+  if (webPushController.blocked || (!desktopNotificationAvailable() && ("Notification" in window) && Notification.permission === "denied")) return { name: "blocked", title: "Notifications blocked — click for setup help" };
   return { name: "enable", title: "Enable notifications" };
 }
 
@@ -905,7 +905,7 @@ async function toggleNotifications() {
     return;
   }
 
-  if (!notificationAvailable() || Notification.permission === "denied") {
+  if (!webPushController.bridge && (!notificationAvailable() || Notification.permission === "denied")) {
     window.location.href = "/notification-test";
     return;
   }
