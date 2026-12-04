@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private var spinnerFrame = 0
     private lateinit var root: FrameLayout
     private lateinit var tabLine: LinearLayout
+    private lateinit var tabScroller: HorizontalScrollView
     private lateinit var pages: FrameLayout
     // The Servers list and the server form, over the tabs, the last one in front.
     private val screens = ArrayDeque<View>()
@@ -126,8 +127,7 @@ class MainActivity : Activity() {
 
     private fun layout(): View {
         tabLine = LinearLayout(this)
-        val tabScroller = HorizontalScrollView(this).apply {
-            // Tabs share the width, and scroll once they don't fit.
+        tabScroller = HorizontalScrollView(this).apply {
             isFillViewport = true
             isHorizontalScrollBarEnabled = false
             addView(tabLine, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
@@ -347,6 +347,8 @@ class MainActivity : Activity() {
         webViews[list.activeId]?.requestFocus()
         renderTabs()
         renderPanel()
+        // Centred, as far as the line scrolls. Not smoothly, which would take the next tap as one that stops the scroll.
+        tabs[list.activeId]?.let { tab -> tab.post { tabScroller.scrollTo(tab.left - (tabScroller.width - tab.width) / 2, 0) } }
     }
 
     // Loads the page again, or another URL of the server. A server that is not reachable stays so until its page loads.
@@ -395,7 +397,8 @@ class MainActivity : Activity() {
                 setOnClickListener { select(server.id) }
             }
             tabs[server.id] = tab
-            tabLine.addView(tab, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            // Each name fits, with an equal share of the rest of the line, until they scroll.
+            tabLine.addView(tab, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT, 1f))
         }
         renderTabs()
     }
