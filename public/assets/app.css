@@ -469,9 +469,10 @@
     .sidebar-pi-search-dot { width: 0.4rem; height: 0.4rem; border-radius: 999px; background: var(--accent); animation: progress-blink 1000ms ease-in-out infinite; }
     .sidebar-session-search input:placeholder-shown ~ :is([data-pi-search-start], [data-pi-search-clear]) { display: none; }
     .sidebar-filters .sidebar-search-empty { margin: 0 0.5rem; }
-    .sidebar-search-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 1.65rem; margin-left: auto; padding: 0.2rem 0.45rem; }
+    .sidebar-search-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 1.65rem; padding: 0.2rem 0.45rem; }
     .sidebar-search-toggle .ui-icon { width: 17px; height: 17px; }
-    .sidebar-search-toggle ~ :is(.sidebar-scratch-button, .sidebar-new-session-button) { margin-left: 0; }
+    .sidebar-search-toggle ~ .sidebar-scratch-button { margin-left: auto; }
+    .sidebar-scratch-button ~ .sidebar-new-session-button { margin-left: 0; }
     .sidebar-search-toggle.is-active { color: var(--accent); }
     .sidebar-project-filter-form { margin: 0; }
     .sidebar-filter-row { display: flex; align-items: center; gap: 0.15rem; }
