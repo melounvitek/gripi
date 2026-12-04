@@ -308,7 +308,8 @@ test("a spoken message shows as bars that open to its transcript, with a voice m
   const renderer = new LiveMessageRenderer(document, conversation, new LiveMessageParser(), { bind() {} });
   renderer.liveOutput = new FakeElement("div");
   const sent = `${VOICE_PREFIX}What time is it?`;
-  const event = (type) => ({ type, message: { role: "user", content: [{ type: "text", text: sent }], timestamp: Date.now() } });
+  const timestamp = Date.now();
+  const event = (type) => ({ type, message: { role: "user", content: [{ type: "text", text: sent }], timestamp } });
 
   renderer.renderMessageEvent(event("message_start"));
   renderer.renderMessageEvent(event("message_end"));
