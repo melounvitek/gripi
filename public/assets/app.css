@@ -499,8 +499,8 @@
     .sidebar-search-empty { margin: 0.85rem 0.5rem; }
     .blocked-windows { margin: 0 0.5rem 0.6rem; line-height: 1.55; }
     .blocked-windows span { color: var(--gold); }
-    .blocked-windows button, .sidebar-gateway-update-details { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: 0; text-decoration: underline var(--border-strong); text-transform: none; text-underline-offset: 2px; }
-    .blocked-windows button:hover, .sidebar-gateway-update-details:hover { background: none; color: var(--text); }
+    .blocked-windows button { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: 0; text-decoration: underline var(--border-strong); text-transform: none; text-underline-offset: 2px; }
+    .blocked-windows button:hover { background: none; color: var(--text); }
     .sessions-day { margin: 0.85rem 0.5rem 0.2rem; }
     .sessions-list > .sessions-day:first-child { margin-top: 0.25rem; }
     .cwd-header { display: flex; align-items: center; gap: 0.4rem; margin: 1.25rem 0 0.5rem; }
@@ -610,13 +610,15 @@
     .sidebar-resource-usage { display: grid; gap: 0.2rem; min-width: 0; padding-left: 0.5rem; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; font-variant-numeric: tabular-nums; }
     .sidebar-resource-usage[hidden] { display: none; }
     .sidebar-resource-usage-breakdown { color: var(--muted); }
-    .sidebar-gateway-update { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; margin-top: 1.25rem; }
-    .sidebar-gateway-update[hidden], .sidebar-gateway-update-button[hidden] { display: none; }
-    .sidebar-gateway-update-button { width: 100%; padding: 0.6rem 0.65rem; border-radius: 0.3rem; background: var(--accent); color: var(--button-text); font-size: 0.72rem; }
-    .sidebar-gateway-update-message, .sidebar-gateway-update-note, .sidebar-gateway-update-details { padding-inline: 0.5rem; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; line-height: 1.35; overflow-wrap: anywhere; }
-    .sidebar-gateway-update.is-error .sidebar-gateway-update-message { color: var(--danger); }
-    .sidebar-gateway-update-note { margin-top: -0.3rem; }
-    .sidebar-gateway-update-details { justify-self: start; color: var(--copy); }
+    .sidebar-update { display: flex; align-items: baseline; gap: 0.5rem; width: 100%; margin: 0.75rem 0 0; padding: 0.45rem 0.5rem; border: 0; border-radius: 0.3rem; background: transparent; color: var(--copy); font-family: var(--mono); font-size: 0.72rem; font-weight: 400; letter-spacing: 0; line-height: 1.35; text-align: left; text-transform: none; }
+    .sidebar-update:not([hidden]) + .sidebar-update { margin-top: 0; }
+    .sidebar-update:hover, .sidebar-update-action:hover { background: transparent; }
+    @media (hover: hover) and (pointer: fine) { button.sidebar-update:hover { background: #ffffff08; color: var(--text); } }
+    .sidebar-update-icon { flex: none; color: var(--accent); font-weight: 700; }
+    .sidebar-update-icon.is-progress { align-self: flex-start; width: 0.7rem; margin-top: 0.15rem; height: 0.7rem; border: 2px solid var(--accent-tint-14); border-top-color: var(--accent); border-radius: 999px; animation: session-switch-spin 800ms linear infinite; }
+    .sidebar-update-message { min-width: 0; overflow-wrap: anywhere; }
+    .sidebar-update.is-error :is(.sidebar-update-icon, .sidebar-update-message) { color: var(--danger); }
+    .sidebar-update-action { flex: none; margin-left: auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; letter-spacing: 0; text-decoration: underline; text-transform: none; text-underline-offset: 2px; }
     .session-project { display: flex; align-items: center; gap: 0.45rem; max-width: 100%; margin-top: 0.32rem; color: var(--project-identity-fg, var(--muted)); font-family: var(--mono); font-size: 0.66rem; font-weight: 500; line-height: 1.25; }
     /* Two letters stand for a project; colours repeat once there are more projects than colours. */
     .project-monogram { flex: none; width: 2ch; color: var(--project-identity-fg, var(--muted)); font-weight: 600; }
@@ -960,6 +962,14 @@
     .extension-ui-modal-card { width: min(40rem, 100%); overflow-wrap: anywhere; }
     .extension-ui-modal-card h2 { white-space: normal; }
     .gateway-update-failure-card { width: min(42rem, 100%); }
+    .update-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.35rem 1rem; padding-block: 0.25rem 0.85rem; }
+    .update-row:not([hidden]) ~ .update-row { padding-top: 0.85rem; border-top: 1px solid var(--border); }
+    .update-name { margin: 0; color: var(--text); font-family: var(--mono); font-size: 0.8rem; font-weight: 700; overflow-wrap: anywhere; }
+    .update-where { color: var(--muted); font-weight: 400; }
+    .update-meta { grid-column: 1; margin: 0; color: var(--muted); font-family: var(--mono); font-size: 0.72rem; line-height: 1.45; }
+    .update-row > button { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+    .update-commits { grid-column: 1 / -1; overflow-wrap: anywhere; margin: 0.25rem 0 0; padding: 0; list-style: none; color: var(--copy); font-family: var(--mono); font-size: 0.7rem; line-height: 1.6; }
+    .update-commits span { color: var(--muted); }
     .gateway-update-failure-card > div { min-width: 0; }
     .gateway-update-failure-card p { margin: 0; line-height: 1.5; }
     .gateway-update-failure-step { margin-bottom: 0.5rem; color: var(--danger); font-family: var(--mono); font-size: 0.76rem; font-weight: 600; }

@@ -422,7 +422,7 @@ func waitingSnapshot(previous Snapshot, active int) Snapshot {
 	}
 	previous.State = "waiting"
 	previous.Reason = nil
-	previous.Message = stringPointer(fmt.Sprintf("Waiting for %d active Pi %s to finish…", active, sessions))
+	previous.Message = stringPointer(fmt.Sprintf("Waiting for %d active Pi %s to finish before updating…", active, sessions))
 	previous.ActiveSessionCount = intPointer(active)
 	previous.Failure = nil
 	return previous

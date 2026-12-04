@@ -18,9 +18,10 @@ async function mockGateway(page, status) {
   return gateway;
 }
 
+// The dialog is the confirmation, so no browser prompt follows; Playwright would dismiss one.
 async function startUpdate(page) {
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Update to abc12345" }).click();
+  await page.getByRole("button", { name: /Gateway update available/ }).click();
+  await page.getByRole("dialog", { name: "Updates" }).getByRole("button", { name: "Update", exact: true }).click();
 }
 
 const available = { state: "available", targetSha: "abc12345", message: "1 update commit available" };
@@ -36,7 +37,7 @@ test("blocks the page while the gateway updates and reloads it after the restart
   await startUpdate(page);
 
   await expect(overlay).toBeVisible();
-  await expect(overlay).toContainText("Updating Gripi…");
+  await expect(overlay).toContainText("Updating gateway…");
   await expect(page.getByLabel("Message to Pi").click({ timeout: 1000 })).rejects.toThrow();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -46,7 +47,7 @@ test("blocks the page while the gateway updates and reloads it after the restart
   expect(await page.locator('[data-modal="new-session-modal"]').isVisible()).toBe(false);
 
   gateway.status = { state: "restarting", message: "Updated to abc12345" };
-  await expect(overlay).toContainText("Restarting Gripi…");
+  await expect(overlay).toContainText("Restarting gateway…");
 
   // Going back switches sessions; with the gateway down that must not leave for its error page.
   gateway.down = true;
@@ -64,7 +65,7 @@ test("blocks the page while the gateway updates and reloads it after the restart
 
 test("leaves the page usable while waiting for active sessions and after a failed update", async ({ page }) => {
   const gateway = await mockGateway(page, available);
-  gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish…" };
+  gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish before updating…" };
   await page.goto("/");
   const overlay = page.locator("[data-gateway-update-overlay]");
   let answerStart;
@@ -73,10 +74,11 @@ test("leaves the page usable while waiting for active sessions and after a faile
   await startUpdate(page);
 
   // Only the gateway knows whether it has to wait, so nothing is blocked before it answers.
-  await expect(page.getByText("Starting Gripi update…")).toBeVisible();
+  await expect(page.getByText("Starting gateway update…")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Updates" })).toBeHidden();
   expect(await overlay.isVisible()).toBe(false);
   answerStart();
-  await expect(page.getByText("Waiting for 1 active Pi session to finish…")).toBeVisible();
+  await expect(page.getByText("Waiting for 1 active Pi session to finish before updating…")).toBeVisible();
   await expect(overlay).toBeHidden();
 
   gateway.status = { state: "updating", message: "Updating Gripi…" };
@@ -84,7 +86,8 @@ test("leaves the page usable while waiting for active sessions and after a faile
 
   gateway.status = { state: "dependency_failed", message: "The new version did not build." };
   await expect(overlay).toBeHidden();
-  await expect(page.getByRole("button", { name: "Retry update" })).toBeVisible();
+  await expect(page.getByText("The new version did not build.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "retry", exact: true })).toBeVisible();
 });
 
 test("joins an update started elsewhere and reloads once the restarted gateway serves the page", async ({ page }) => {
@@ -129,16 +132,19 @@ test("says when the desktop app is out of date and copies the command that updat
   await desktopApp(page);
   const asked = await mockDesktopAppUpdate(page, true);
   await page.goto("/");
-  const notice = page.locator("[data-desktop-app-update]");
+  const notice = page.getByRole("button", { name: /Desktop app update available/ });
+  const dialog = page.getByRole("dialog", { name: "Updates" });
 
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("The desktop app is out of date.");
   expect(asked).toContain(desktopAppCommit);
-  await notice.getByRole("button", { name: "Copy update command" }).click();
-  await expect(notice.getByRole("button", { name: "Copied" })).toBeVisible();
+  await notice.click();
+  await expect(dialog).toContainText("Run the command in a terminal, then restart the app.");
+  await dialog.getByRole("button", { name: "Copy command" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => window.copiedTexts)).toEqual([desktopAppUpdateCommand]);
 
   // Switching sessions renders the sidebar again.
+  await dialog.getByRole("button", { name: "Close" }).click();
   await selectSession(page, sessions.history);
   await expect(notice).toBeVisible();
 });
@@ -149,8 +155,19 @@ test("says that a desktop app from before it reported its commit is out of date"
   const asked = await mockDesktopAppUpdate(page, false);
   await page.goto("/");
 
-  await expect(page.getByText("The desktop app is out of date.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Desktop app update available/ })).toBeVisible();
   expect(asked).toEqual([]);
+});
+
+test("keeps the desktop app update in reach while the gateway cannot update", async ({ page }) => {
+  await mockGateway(page, { state: "blocked", reason: "ahead", message: "The checkout has 2 local commits" });
+  await desktopApp(page);
+  await mockDesktopAppUpdate(page, true);
+  await page.goto("/");
+
+  await expect(page.locator("[data-gateway-update]")).toContainText("The checkout has 2 local commits");
+  await page.getByRole("button", { name: /Desktop app update available/ }).click();
+  await expect(page.getByRole("dialog", { name: "Updates" }).getByRole("button", { name: "Copy command" })).toBeVisible();
 });
 
 test("keeps quiet about an up-to-date desktop app", async ({ page }) => {
@@ -161,7 +178,7 @@ test("keeps quiet about an up-to-date desktop app", async ({ page }) => {
   await page.goto("/");
 
   await answered;
-  await expect(page.locator("[data-desktop-app-update]")).toBeHidden();
+  await expect(page.locator("[data-updates-available]")).toBeHidden();
 });
 
 const failedStep = {
@@ -175,19 +192,38 @@ const failedStep = {
 test.describe("with touch", () => {
   test.use({ hasTouch: true });
 
+  test("sums up the available updates in one line and lists them in a dialog on the first tap", async ({ page }) => {
+    // More than the summary lists, as when it keeps only the end of a long log.
+    await mockGateway(page, { ...available, behindCount: 5, summary: "abc12345 Draw the search icon smaller\n0ld98765 Name the gateway in its notifications" });
+    await desktopApp(page);
+    await mockDesktopAppUpdate(page, true);
+    await page.goto("/");
+    const instanceName = await page.locator(".sidebar-server-origin").textContent();
+    const dialog = page.getByRole("dialog", { name: "Updates" });
+
+    await page.getByRole("button", { name: /2 updates available/ }).tap();
+
+    await expect(dialog.getByText(`Gateway on ${instanceName}`)).toBeVisible();
+    await expect(dialog.getByText("5 new commits")).toBeVisible();
+    await expect(dialog.getByText("abc12345 Draw the search icon smaller")).toBeVisible();
+    await expect(dialog.getByText("0ld98765 Name the gateway in its notifications")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+    await expect(dialog.getByText("Desktop app on this computer")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Copy command" })).toBeVisible();
+  });
+
   test("keeps a failed update short in the sidebar and shows the failed step on the first tap", async ({ page, context }) => {
     const gateway = await mockGateway(page, failedStep);
-    gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish…" };
+    gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish before updating…" };
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/");
     const control = page.locator("[data-gateway-update]");
     const dialog = page.getByRole("dialog", { name: "Update failed" });
 
-    await expect(control).toContainText("Update to abc12345 failed.");
-    await expect(control).toContainText("Nothing was changed.");
+    await expect(control).toContainText("Gateway update failed");
     await expect(control).not.toContainText("rpc.Start");
 
-    await control.getByRole("button", { name: "Show details" }).tap();
+    await control.getByRole("button", { name: "details" }).tap();
     await expect(dialog).toContainText("The new version did not build.");
     await expect(dialog).toContainText("Nothing was changed. Gripi is still running old11111.");
     await expect(dialog).toContainText("Build · exit 2");
@@ -201,20 +237,27 @@ test.describe("with touch", () => {
     await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Update to abc12345 failed\nThe new version did not build.\nBuild · exit 2\n${failedStep.failure.output}`);
 
-    page.once("dialog", (confirmation) => confirmation.accept());
     await dialog.getByRole("button", { name: "Retry update" }).tap();
     await expect(dialog).toBeHidden();
-    await expect(page.getByText("Waiting for 1 active Pi session to finish…")).toBeVisible();
-    await expect(control.getByRole("button", { name: "Show details" })).toBeHidden();
+    await expect(page.getByText("Waiting for 1 active Pi session to finish before updating…")).toBeVisible();
+    await expect(control.getByRole("button", { name: "details" })).toBeHidden();
   });
 });
 
-test("keeps the Retry button inside the sidebar under an error with a long unbroken path", async ({ page }) => {
+test("keeps the retry action inside the sidebar under an error with a long unbroken path", async ({ page }) => {
   await mockGateway(page, { state: "error", targetSha: "abc12345", message: `Could not fetch origin master: /srv/${"checkout".repeat(30)}` });
   await page.goto("/");
 
-  const retry = page.getByRole("button", { name: "Retry update" });
+  const retry = page.getByRole("button", { name: "retry", exact: true });
   await expect(retry).toBeVisible();
   const [sidebar, button] = [await page.locator(".session-sidebar").boundingBox(), await retry.boundingBox()];
   expect(button.x + button.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
+
+  // The error may come from a failed check, so retrying asks before it updates to a version nobody has reviewed.
+  const confirmation = new Promise((resolve) => page.once("dialog", (shown) => {
+    resolve(shown.message());
+    shown.dismiss();
+  }));
+  await retry.click();
+  expect(await confirmation).toContain("Update the gateway to abc12345?");
 });
