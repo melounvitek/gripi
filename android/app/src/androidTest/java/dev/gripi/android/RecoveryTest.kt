@@ -5,7 +5,9 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -69,13 +71,19 @@ class RecoveryTest : AppHarness() {
         val mac = stub("jb-mac")
         launch(office, mac)
         eventually { assertEquals("/?mark_read=0", path("jb-mac")) }
+        onView(withContentDescription("More")).perform(click())
+        onView(withText("Servers")).inRoot(isPlatformPopup()).perform(click())
+        onScreen(withText("office")).perform(click())
+        onView(withId(R.id.server_url)).perform(replaceText("${office.url}?session=a.jsonl"))
+        onView(withText("Save")).perform(click())
+        onScreen(withContentDescription("Back")).perform(click())
         val crashed = webView("office")
 
         onActivity { crashed.loadUrl("chrome://crash") }
 
         eventually {
             assertTrue(webView("office") !== crashed)
-            assertEquals("/", path("office"))
+            assertEquals("/?session=a.jsonl", path("office"))
             assertEquals("/?mark_read=0", path("jb-mac"))
         }
         assertTrue(isShown("office"))

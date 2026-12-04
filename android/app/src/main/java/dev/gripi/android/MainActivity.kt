@@ -203,11 +203,12 @@ class MainActivity : Activity() {
 
             // Android ends renderers to free memory, and they can crash. Either way, the page loads again in a new WebView.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                if (webViews[server.id] === view) {
+                val current = list.byId(server.id)
+                if (current != null && webViews[current.id] === view) {
                     pages.removeView(view)
                     view.destroy()
-                    addWebView(server)
-                    if (server.id == list.activeId) select(server.id)
+                    addWebView(current)
+                    if (current.id == list.activeId) select(current.id)
                 }
                 return true
             }
