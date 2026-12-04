@@ -47,6 +47,9 @@ class NavigationTest : AppHarness() {
 
         clickLink("office", "same")
         eventually { assertEquals("/?session=b.jsonl", path("office")) }
+
+        js("jb-mac", "location.href = '/download'")
+        eventually { assertEquals("${mac.url}download", browsed.last().dataString) }
     }
 
     @Test
@@ -59,6 +62,8 @@ class NavigationTest : AppHarness() {
         js("jb-mac", "location.href = 'https://example.com/'")
         Thread.sleep(1000)
         js("jb-mac", "location.href = '${devbox.url}?session=a.jsonl'")
+        Thread.sleep(1000)
+        js("jb-mac", "location.href = '/download'")
         Thread.sleep(1000)
 
         assertEquals(emptyList<Intent>(), browsed)

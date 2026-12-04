@@ -45,6 +45,7 @@ class StubServer(val name: String, port: Int = 0) {
                 val path = request.path!!
                 if (path == "/favicon.ico") return MockResponse().setResponseCode(404)
                 paths += path
+                if (path == "/download") return MockResponse().setHeader("Content-Disposition", "attachment; filename=a.bin").setBody("a")
                 return MockResponse().setHeader("Content-Type", "text/html").setBody(
                     """<!doctype html><title>$path</title><p>$path</p><aside class="session-sidebar" $sidebar></aside>$extra"""
                 )

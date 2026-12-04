@@ -259,14 +259,16 @@ class MainActivity : Activity() {
                 }
             }
 
-            // Only the server's own pages may listen, not a frame from elsewhere.
+            // Only the server's own page in front may listen, not a frame from elsewhere.
             override fun onPermissionRequest(request: PermissionRequest) {
-                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources || origin(request.origin.toString()) != origin(server.url)) {
+                if (!inFront(server.id) || PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources || origin(request.origin.toString()) != origin(server.url)) {
                     request.deny()
                 } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                } else if (microphoneRequest != null) {
+                    // Android asks once at a time.
+                    request.deny()
                 } else {
-                    microphoneRequest?.deny()
                     microphoneRequest = request
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ALLOW_MICROPHONE)
                 }
@@ -277,6 +279,7 @@ class MainActivity : Activity() {
             }
         }
         webView.setDownloadListener { url, _, _, _, _ ->
+            if (!inFront(server.id)) return@setDownloadListener
             if (url.startsWith("blob:")) Toast.makeText(this, "Session exports work in a browser for now.", Toast.LENGTH_LONG).show() else openInBrowser(url)
         }
         // Under the not-reachable panel.
@@ -298,19 +301,22 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        // Android answers at once with nothing while it's still asking, and the latest request gets the real answer.
-        if (requestCode != ALLOW_MICROPHONE || grantResults.isEmpty()) return
+        if (requestCode != ALLOW_MICROPHONE) return
         val request = microphoneRequest ?: return
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
         microphoneRequest = null
+        // Nothing comes back when the prompt was cut short, which leaves the microphone off too.
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
     }
+
+    // Whether the server's page is on screen, rather than behind another tab, a Servers screen or another app.
+    private fun inFront(id: String) = started && id == list.activeId && screens.isEmpty()
 
     // Follows a page's link elsewhere than to its own server, and tells whether it did. A page out of sight goes nowhere
     // else, rather than switch tabs or open the browser by itself.
     private fun follow(url: String, fromId: String): Boolean {
         val route = list.route(url, fromId)
         if (route == Route.InPlace) return false
-        if (fromId != list.activeId || screens.isNotEmpty()) return true
+        if (!inFront(fromId)) return true
         if (route is Route.ToServer) {
             select(route.id)
             webViews[route.id]?.loadUrl(url)

@@ -63,17 +63,20 @@ class MediaTest : AppHarness() {
     }
 
     @Test
-    fun theMicrophoneIsForTheServersOwnPagesOnly() {
+    fun theMicrophoneIsForThePageInFrontOnlyAndNotForFramesFromElsewhere() {
         val elsewhere = stub("elsewhere").apply { extra = MICROPHONE_SCRIPT }
         val office = stub("office").apply {
             extra = """$MICROPHONE_SCRIPT<iframe src="${elsewhere.url.replace("localhost", "127.0.0.1")}" allow="microphone"></iframe>"""
         }
-        launch(office)
+        val hidden = stub("jb-mac").apply { extra = MICROPHONE_SCRIPT }
+        launch(office, hidden)
 
         // The emulator may have no microphone to hear, but the page got past the permission.
         eventually { assertNotEquals("null", js("office", "window.microphone")) }
         assertNotEquals("\"NotAllowedError\"", js("office", "window.microphone"))
         eventually { assertEquals("\"NotAllowedError\"", js("office", "window.frameMicrophone")) }
+        // Nor may a page out of sight.
+        eventually { assertEquals("\"NotAllowedError\"", js("jb-mac", "window.microphone")) }
     }
 
     companion object {
