@@ -150,6 +150,21 @@ test("a tab shows Pi's spinner while a session on its server works, and its name
   await expect(tab("office")).toHaveAttribute("title", "office · unread · ctrl+shift+1");
 });
 
+test("a server's notification starts with the name of its tab, also from a tab in the background", async (t) => {
+  const { app, window } = await launchDesktop(t, ["office", "jb-mac"]);
+  await app.evaluate(({ Notification }) => {
+    globalThis.shownTitles = [];
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function () { globalThis.shownTitles.push(this.title); };
+  });
+
+  await window.locator('webview[src$="/jb-mac"]').evaluate((webview) => webview.executeJavaScript(
+    `window.gripiElectron.showNotification({ title: "Fix tests", body: "Done" })`
+  ));
+
+  assert.deepEqual(await app.evaluate(() => globalThis.shownTitles), ["[jb-mac] Fix tests"]);
+});
+
 test("a server added by its URL alone is named after its instance name, or its address when the server doesn't tell it", async (t) => {
   let tellName;
   manifest = new Promise((resolve) => (tellName = resolve));

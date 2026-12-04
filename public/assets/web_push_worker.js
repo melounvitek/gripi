@@ -41,7 +41,9 @@
     if (await targetSessionFocused(data, worker)) return false;
 
     const test = data.type === "gripi-notification-test";
-    await worker.registration.showNotification(data.title || "Gripi", {
+    const title = data.title || "Gripi";
+    // Tells apart the notifications of several gateways, which /service-worker.js names.
+    await worker.registration.showNotification(worker.gripiInstanceName ? `[${worker.gripiInstanceName}] ${title}` : title, {
       body: data.plain ? data.body : scope.gripiNotificationReplyPreview(data.body || "Notifications are working."),
       tag: data.tag || (test ? "gripi-notification-test" : "gripi-notification"),
       renotify: false,
