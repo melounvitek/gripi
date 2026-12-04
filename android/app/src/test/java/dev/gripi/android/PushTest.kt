@@ -110,7 +110,8 @@ class PushTest {
 
         push.newEndpoint("office", next)
 
-        assertMessages(page, """{"id": 2, "subscription": ${subscription(next)}}""")
+        // Then it has the first one deleted, which the page deletes too if it had it.
+        assertMessages(page, """{"id": 2, "subscription": ${subscription(next)}}""", changed(next, first))
     }
 
     @Test
@@ -153,6 +154,25 @@ class PushTest {
 
         assertMessages(earlier, changed(next, first))
         assertMessages(later, """{"id": 1, "subscription": ${subscription(next)}}""", changed(first, next))
+    }
+
+    @Test
+    fun aPageLoadedAfterAChangeWithoutAPageReplacesTheEndpointThatTheServersPagesStored() {
+        enabledPage()
+        push = newPush()
+        // At start, before the page loads.
+        push.registerAll()
+        push.newEndpoint("office", next)
+        val page = FakePage()
+        request(page, """{"id": 1, "type": "push-subscription"}""")
+
+        push = newPush()
+        push.unregistered("office")
+        val later = FakePage()
+        request(later, """{"id": 1, "type": "push-subscription"}""")
+
+        assertMessages(page, """{"id": 1, "subscription": ${subscription(next)}}""", changed(next, first))
+        assertMessages(later, """{"id": 1, "subscription": null}""", changed(null, next))
     }
 
     @Test

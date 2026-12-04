@@ -120,6 +120,8 @@ abstract class AppHarness {
         monitors.forEach(instrumentation::removeMonitor)
         if (::scenario.isInitialized) scenario.close()
         stubs.forEach { it.shutdown() }
+        // The app's process outlives the test, and with it what the app keeps of the test's servers' notifications.
+        instrumentation.runOnMainSync { ServerStore(context).list.servers.forEach { context.push.remove(it.id) } }
         ServerStore(context).apply {
             save(ServerList())
             profilesToDelete = emptySet()

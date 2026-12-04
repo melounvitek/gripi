@@ -102,7 +102,7 @@ The bridge contract, which the app and the page both follow:
 - The app can only send events to a page that has sent it a message, so the page sends `push-subscription` on every load. The app answers `push-subscription` at once, since the page holds back other bell actions until then.
 - **Ordering guarantees from the app**, so the page needn't defend against more races:
   - While a `push-enable` is pending, the app sends no `push-subscription-changed` events for that server; it answers the request with the final state instead.
-  - An event's `previous` is always the endpoint the app last gave this page, in an answer or an event, or `null`.
+  - An event's `previous` is always the endpoint the app last gave the server's pages, in an answer or an event, or `null`. A page loaded since may not have it, as when the distributor dropped the registration, or gave a new endpoint, before the page loaded; the page deletes it all the same.
   - The app sends events in the order the changes happened, and answers requests in the order received.
 - **Late registration:** if a registration finishes after the page gave up on `push-enable`, the app sends `push-subscription-changed` with `previous: null`, and the page stores it.
 - **Blocked:** clicking a blocked bell sends `push-enable` again, so the app then shows its help with a link to the app's notification settings, since Android stops prompting after two denials. With `no-distributor`, the app's ntfy help is the only explanation the user sees.
