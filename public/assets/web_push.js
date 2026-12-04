@@ -3,10 +3,11 @@ const NOTIFICATIONS_DISABLED_KEY = "gripi:notifications-disabled";
 const BRIDGE_TIMEOUT = 60_000;
 
 export class WebPushController {
-  constructor(windowObject = window, navigatorObject = navigator, fetchFunction = windowObject.fetch.bind(windowObject)) {
+  constructor(windowObject = window, navigatorObject = navigator, fetchFunction = windowObject.fetch.bind(windowObject), changed = () => {}) {
     this.window = windowObject;
     this.navigator = navigatorObject;
     this.fetch = fetchFunction;
+    this.changed = changed;
     this.preparation = null;
     this.active = false;
     this.generation = 0;
@@ -16,6 +17,7 @@ export class WebPushController {
     this.bridge = windowObject.gripiAndroid || null;
     this.bridgeRequests = new Map();
     this.bridgeRequestId = 0;
+    this.lastAnswerId = 0;
     this.blocked = false;
     this.storedEndpoint = null;
     this.bridge?.addEventListener("message", (event) => this.bridgeMessage(JSON.parse(event.data)));
@@ -200,6 +202,7 @@ export class WebPushController {
         if (answer.error && answer.error !== "blocked" && answer.error !== "no-distributor") {
           reject(new Error(`The Gripi app's ${request.type} failed (${answer.error})`));
         } else {
+          this.lastAnswerId = id;
           resolve(answer);
         }
       });
@@ -210,6 +213,24 @@ export class WebPushController {
   bridgeMessage(message) {
     if (message.id) {
       this.bridgeRequests.get(message.id)?.(message);
+    } else if (message.type === "push-subscription-changed") {
+      const generation = this.generation;
+      const answerId = this.lastAnswerId;
+      this.mutate(async () => {
+        // The app sends in order, so an answer that arrived after this event is newer than it, and may have given its
+        // previous endpoint back.
+        const current = answerId === this.lastAnswerId;
+        if (current) {
+          if (message.subscription) this.blocked = false;
+          await this.storeBridgeSubscription(generation, message.subscription).catch(() => {
+            if (generation === this.generation) this.active = false;
+          });
+          this.changed(this.active);
+        }
+        if (message.previous && (current || message.previous.endpoint !== this.storedEndpoint)) {
+          await this.deleteSubscription(message.previous.endpoint);
+        }
+      }).catch(() => {});
     }
   }
 

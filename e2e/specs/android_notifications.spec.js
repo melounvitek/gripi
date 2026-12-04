@@ -36,6 +36,10 @@ async function fakeAndroidApp(page, answers) {
 
 const bell = (page) => page.getByRole("complementary", { name: "Sessions" }).getByRole("button", { name: /notifications/i });
 const vapidKey = (page) => page.evaluate(() => fetch("/web-push/config").then((response) => response.json()).then((config) => config.public_key));
+const changed = (page, subscription, previous) => page.evaluate((message) => window.fakeAndroidAppSend(message), {
+  type: "push-subscription-changed", subscription, previous: previous && { endpoint: previous.endpoint }
+});
+const next = { endpoint: "https://ntfy.test/upNext", keys: { p256dh: "p256dh-next", auth: "auth-next" } };
 
 test("the bell turns on through the Android app once the gateway stores its subscription", async ({ page }) => {
   const steps = await fakeAndroidApp(page, { "push-subscription": { subscription: null }, "push-enable": { subscription } });
@@ -115,6 +119,55 @@ for (const [failure, { answer, refused = false, silent = false }] of Object.entr
     await expect(page).toHaveURL(/\/notification-test$/);
   });
 }
+
+test("the page stores the Android app's new subscriptions and deletes those it replaced or dropped", async ({ page }) => {
+  const steps = await fakeAndroidApp(page, { "push-subscription": { subscription: null } });
+  await page.goto("/");
+  await expect.poll(() => steps).toEqual(["push-subscription"]);
+
+  await changed(page, subscription, null);
+  await expect(bell(page)).toHaveAccessibleName("Notifications on — click to disable");
+  await changed(page, next, subscription);
+  await expect.poll(() => steps).toEqual(["push-subscription", `PUT ${subscription.endpoint}`, `PUT ${next.endpoint}`, `DELETE ${subscription.endpoint}`]);
+  await expect(bell(page)).toHaveAccessibleName("Notifications on — click to disable");
+
+  await changed(page, null, next);
+  await expect(bell(page)).toHaveAccessibleName("Enable notifications");
+  await expect.poll(() => steps.slice(4)).toEqual([`DELETE ${next.endpoint}`]);
+});
+
+test("the bell turns off when the gateway refuses the Android app's new subscription", async ({ page }) => {
+  const steps = await fakeAndroidApp(page, { "push-subscription": { subscription } });
+  await page.goto("/");
+  await expect(bell(page)).toHaveAccessibleName("Notifications on — click to disable");
+  await page.route("**/web-push/subscription", (route) => route.request().method() === "PUT" ? route.fulfill({ status: 500 }) : route.fallback());
+
+  await changed(page, next, subscription);
+
+  await expect(bell(page)).toHaveAccessibleName("Enable notifications");
+  await expect.poll(() => steps).toEqual(["push-subscription", `PUT ${subscription.endpoint}`, `DELETE ${subscription.endpoint}`]);
+});
+
+test("clicking the bell while the gateway stores the Android app's new subscription turns notifications off", async ({ page }) => {
+  const steps = await fakeAndroidApp(page, { "push-subscription": { subscription }, "push-disable": { ok: true } });
+  await page.goto("/");
+  await expect(bell(page)).toHaveAccessibleName("Notifications on — click to disable");
+  let storeNext;
+  await page.route("**/web-push/subscription", async (route) => {
+    if (route.request().method() === "PUT") await new Promise((resolve) => { storeNext = resolve; });
+    await route.fallback();
+  });
+
+  await changed(page, next, subscription);
+  await expect.poll(() => storeNext).toBeDefined();
+  await bell(page).click();
+  storeNext();
+
+  await expect(bell(page)).toHaveAccessibleName("Notifications off — click to enable");
+  await expect.poll(() => steps).toEqual([
+    "push-subscription", `PUT ${subscription.endpoint}`, `PUT ${next.endpoint}`, `DELETE ${subscription.endpoint}`, `DELETE ${next.endpoint}`, "push-disable"
+  ]);
+});
 
 test("turning the bell off deletes the subscription on the gateway, then in the Android app", async ({ page }) => {
   const steps = await fakeAndroidApp(page, { "push-subscription": { subscription }, "push-disable": { ok: true } });
