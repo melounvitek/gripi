@@ -4,6 +4,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 
+// Where a page's link goes, like electron/navigation.js: within its server, to another server's tab, or to the browser.
+sealed interface Route {
+    data object InPlace : Route
+    data class ToServer(val id: String) : Route
+    data object ToBrowser : Route
+}
+
 // The id stays while the server keeps its origin. It names the server's WebView profile, which holds its login.
 data class Server(val id: String, val name: String, val url: String)
 
@@ -35,6 +42,14 @@ data class ServerList(val servers: List<Server> = emptyList(), val activeId: Str
     }
 
     fun activate(id: String) = withActive(id)
+
+    fun route(url: String, fromId: String): Route {
+        val target = origin(url) ?: return Route.ToBrowser
+        if (target == byId(fromId)?.url?.let(::origin)) return Route.InPlace
+        // Cloudflare Access ties its login to cookies set in the page that it returns to.
+        if (target.startsWith("https://") && target.endsWith(".cloudflareaccess.com")) return Route.InPlace
+        return servers.firstOrNull { origin(it.url) == target }?.let { Route.ToServer(it.id) } ?: Route.ToBrowser
+    }
 
     fun toJson(): String = JSONObject()
         .put("servers", JSONArray(servers.map { JSONObject().put("id", it.id).put("name", it.name).put("url", it.url) }))

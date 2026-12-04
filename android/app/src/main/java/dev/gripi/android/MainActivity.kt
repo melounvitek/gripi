@@ -3,6 +3,8 @@ package dev.gripi.android
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -12,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -26,6 +29,7 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -35,6 +39,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Space
 import android.widget.TextView
+import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
@@ -158,7 +163,13 @@ class MainActivity : Activity() {
         webView.setBackgroundColor(getColor(R.color.background))
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
+        // So that window.open reaches onCreateWindow, rather than giving the page a window that shows nothing.
+        webView.settings.setSupportMultipleWindows(true)
+        webView.settings.javaScriptCanOpenWindowsAutomatically = true
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                request.isForMainFrame && follow(request.url.toString(), server.id)
+
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
                 offline[server.id] = error.description.toString()
@@ -184,12 +195,58 @@ class MainActivity : Activity() {
                 return true
             }
         }
+        webView.webChromeClient = object : WebChromeClient() {
+            // A window's page opens like a link, on the server's own page for one of the server's.
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                val window = WebView(this@MainActivity)
+                window.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        val url = request.url.toString()
+                        if (!follow(url, server.id)) webViews[server.id]?.loadUrl(url)
+                        handler.post(view::destroy)
+                        return true
+                    }
+
+                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        view.destroy()
+                        return true
+                    }
+                }
+                (resultMsg.obj as WebView.WebViewTransport).webView = window
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
+        webView.setDownloadListener { url, _, _, _, _ ->
+            if (url.startsWith("blob:")) Toast.makeText(this, "Session exports work in a browser for now.", Toast.LENGTH_LONG).show() else openInBrowser(url)
+        }
         // Under the not-reachable panel.
         pages.addView(webView, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         webViews[server.id] = webView
         // Only the server in front is looked at, so the others' open sessions stay unread.
         val url = if (server.id == list.activeId) server.url else Uri.parse(server.url).buildUpon().appendQueryParameter("mark_read", "0").toString()
         webView.loadUrl(url)
+    }
+
+    // Follows a page's link elsewhere than to its own server, and tells whether it did.
+    private fun follow(url: String, fromId: String): Boolean {
+        when (val route = list.route(url, fromId)) {
+            Route.InPlace -> return false
+            is Route.ToServer -> {
+                select(route.id)
+                webViews[route.id]?.loadUrl(url)
+            }
+            Route.ToBrowser -> openInBrowser(url)
+        }
+        return true
+    }
+
+    private fun openInBrowser(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No app opens $url", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun removeWebView(id: String) {

@@ -1,5 +1,8 @@
 package dev.gripi.android
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
 import android.view.View
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
@@ -58,6 +61,7 @@ abstract class AppHarness {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val stubs = mutableListOf<StubServer>()
+    private val monitors = mutableListOf<Instrumentation.ActivityMonitor>()
     lateinit var scenario: ActivityScenario<MainActivity>
 
     fun stub(name: String, port: Int = 0) = StubServer(name, port).also { stubs += it }
@@ -75,8 +79,24 @@ abstract class AppHarness {
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
+    // The app's intents with this action, which go nowhere and get the given result instead.
+    fun captureIntents(action: String, result: Intent? = null): List<Intent> {
+        val intents = CopyOnWriteArrayList<Intent>()
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != action) return null
+                intents += intent
+                return Instrumentation.ActivityResult(Activity.RESULT_OK, result)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        monitors += monitor
+        return intents
+    }
+
     @After
     fun cleanUp() {
+        monitors.forEach(instrumentation::removeMonitor)
         if (::scenario.isInitialized) scenario.close()
         stubs.forEach { it.shutdown() }
         ServerStore(context).apply {

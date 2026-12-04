@@ -133,7 +133,7 @@ Each round is test first and ends in one or more commits. Native touch controls 
 - [x] Activity on the tabs (instrumented test against a stub page)
 - [x] First run opens Add server; Servers list with ↑ ↓, edit, remove; `⋮` with Reload and Servers
 - [x] Not-reachable panel with Retry and Edit; renderer crash recovery; reopening on the last server
-- [ ] Links, Cloudflare Access, `window.open` in place, the export notice, Back
+- [x] Links, Cloudflare Access, `window.open` in place, the export notice, Back
 - [ ] File picker and microphone
 
 Deviations in round 1:
