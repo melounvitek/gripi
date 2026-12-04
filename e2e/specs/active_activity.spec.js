@@ -321,6 +321,31 @@ test("an open summary stays at the top while its blocks scroll past, and closes 
   await expect(summary).not.toHaveClass(/is-pinned/);
 });
 
+test("an open summary of an earlier run stays where it is read while Pi works", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const output = Array.from({ length: 12 }, (_, index) => `Output line ${index + 1}`).join("\n");
+  const tools = Array.from({ length: 10 }, (_, index) => call(`earlier-${index}`, "bash", { command: `inspect part ${index}` }));
+  const reply = assistant([{ type: "text", text: "Earlier run finished." }]);
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant(tools) }, { type: "message_end", message: assistant(tools) }, ...tools.flatMap((tool) => [start(tool.id, tool.name, tool.arguments), end(tool.id, tool.name, output)]), { type: "message_start", message: reply }, { type: "message_end", message: reply }, { type: "agent_end" });
+  await expect(page.locator(".message--assistant").filter({ hasText: "Earlier run finished." })).toBeVisible();
+  await deliver({ type: "agent_start" }, start("later", "bash", { command: "npm test" }));
+  const group = activeGroup(page);
+  await expect(group).toContainText("1 running");
+  const first = page.locator('[data-tool-call-id="earlier-0"]');
+  await openActivity(page, first, { tap: true });
+  const read = page.locator('[data-tool-call-id="earlier-5"]');
+  const fromTop = () => read.evaluate((card) => card.getBoundingClientRect().top - document.querySelector("#conversation-scroll").getBoundingClientRect().top);
+  await page.locator("#conversation-scroll").evaluate((element, card) => { element.scrollTop += card.getBoundingClientRect().top - element.getBoundingClientRect().top - 100; }, await read.elementHandle());
+  const top = await fromTop();
+
+  // Finishing a step regroups the summaries, which must not hide the open blocks for a moment and so scroll the view.
+  await deliver(end("later", "bash", "Tests passed"));
+  await expect(group.locator(".active-activity-count")).toHaveText("Done");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(Math.abs(await fromTop() - top)).toBeLessThan(1);
+  await expect(await activityToggle(page, first)).toHaveAttribute("aria-expanded", "true");
+});
+
 test("a find match in a running step stays in view once the step retires into its summary", async ({ page }) => {
   const deliver = await liveEvents(page);
   const tools = [call("found-step", "bash", { command: "inspect logs" })];
