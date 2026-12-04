@@ -65,7 +65,7 @@ test("blocks the page while the gateway updates and reloads it after the restart
 
 test("leaves the page usable while waiting for active sessions and after a failed update", async ({ page }) => {
   const gateway = await mockGateway(page, available);
-  gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish…" };
+  gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish before updating…" };
   await page.goto("/");
   const overlay = page.locator("[data-gateway-update-overlay]");
   let answerStart;
@@ -78,7 +78,7 @@ test("leaves the page usable while waiting for active sessions and after a faile
   await expect(page.getByRole("dialog", { name: "Updates" })).toBeHidden();
   expect(await overlay.isVisible()).toBe(false);
   answerStart();
-  await expect(page.getByText("Waiting for 1 active Pi session to finish…")).toBeVisible();
+  await expect(page.getByText("Waiting for 1 active Pi session to finish before updating…")).toBeVisible();
   await expect(overlay).toBeHidden();
 
   gateway.status = { state: "updating", message: "Updating Gripi…" };
@@ -211,7 +211,7 @@ test.describe("with touch", () => {
 
   test("keeps a failed update short in the sidebar and shows the failed step on the first tap", async ({ page, context }) => {
     const gateway = await mockGateway(page, failedStep);
-    gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish…" };
+    gateway.started = { state: "waiting", targetSha: "abc12345", message: "Waiting for 1 active Pi session to finish before updating…" };
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/");
     const control = page.locator("[data-gateway-update]");
@@ -236,7 +236,7 @@ test.describe("with touch", () => {
 
     await dialog.getByRole("button", { name: "Retry update" }).tap();
     await expect(dialog).toBeHidden();
-    await expect(page.getByText("Waiting for 1 active Pi session to finish…")).toBeVisible();
+    await expect(page.getByText("Waiting for 1 active Pi session to finish before updating…")).toBeVisible();
     await expect(control.getByRole("button", { name: "details" })).toBeHidden();
   });
 });
