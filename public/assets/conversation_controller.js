@@ -22,7 +22,7 @@ export class ConversationController {
     this.historyIntersectionObserver = null;
     this.historyRequestGeneration = 0;
     this.resizeObserver = null;
-    // The first block of the summary that the user closed last, which find leaves closed until it moves to a match.
+    // The first block of the summary that the user closed last, which find leaves closed until it moves to a match there.
     this.closedActivity = null;
     this.olderWindowPromise = null;
     this.historyWindowAfterCursor = null;
@@ -657,7 +657,7 @@ export class ConversationController {
     const top = toggle.getBoundingClientRect().top;
     const expanded = toggle.getAttribute("aria-expanded") !== "true";
     toggle.setAttribute("aria-expanded", String(expanded));
-    this.closedActivity = expanded ? null : firstMessage;
+    if (!expanded) this.closedActivity = firstMessage;
     this.focusedActivitySignature = null;
     this.refreshFocusedActivity();
     // The toggle stays where it was tapped, rather than the view following the latest output, also when an open
