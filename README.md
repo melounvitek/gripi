@@ -100,7 +100,7 @@ The Android app, for Android 11 or newer, keeps several gateways open at once, e
 
 1. On the phone, download [`gripi.apk`](https://github.com/melounvitek/gripi/releases/latest/download/gripi.apk) and open it. Android asks once to allow installing apps from your browser.
 2. For notifications, install ntfy from [Google Play](https://play.google.com/store/apps/details?id=io.heckel.ntfy) or [F-Droid](https://f-droid.org/packages/io.heckel.ntfy/). It needs no account or setup.
-3. Open Gripi and add a gateway with its URL. **⋮ → Servers** adds more, and reorders, renames and removes them.
+3. Open Gripi and add a gateway by its URL. The app names it after the gateway’s [instance name](docs/configuration.md#instance-name), or the start of its hostname. **⋮ → Servers** adds more, and reorders, renames and removes them.
 4. If a gateway asks, approve the app there once, as a new device ([access approval](docs/configuration.md#access-approval)).
 5. Turn notifications on with each gateway’s bell. In the app, the bell needs an up-to-date gateway.
 

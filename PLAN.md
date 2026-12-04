@@ -193,6 +193,7 @@ Deviations in round 3:
 - `versionCode` and `versionName` come from `-PversionCode=N`, 1 without it, and `BuildConfig.COMMIT` from `-Pcommit`, which the workflow passes, `null` without it, as the desktop app's unpackaged builds have none. Gradle doesn't run `git` itself, so a source archive builds too.
 - The workflow has not run yet, as it needs a pushed tag; actionlint and shellcheck pass. The README links to `releases/latest/download/gripi.apk`, which works as long as the Android releases are the repository's only ones.
 - The README no longer explains adding a gateway to Android's home screen from Chrome, in favour of the app. `docs/configuration.md` says that Web Push needs HTTPS in a browser; the app's notifications over plain http were not tried.
+- The README describes adding a server by its URL alone, named after the gateway's instance name from its manifest or the start of its hostname, ahead of that change to the app's Add form, which comes next.
 
 Found in round 3:
 
