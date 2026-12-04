@@ -2,8 +2,10 @@ package dev.gripi.android
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.ViewMatchers.withTagValue
@@ -12,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import org.hamcrest.Matchers.equalTo
 import org.junit.Assert.assertEquals
+import org.junit.After
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
@@ -23,14 +26,32 @@ class MediaTest : AppHarness() {
     @get:Rule
     val microphone: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
 
-    private fun image(name: String) = Uri.fromFile(File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, name).apply { writeText(name) })
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val images = mutableListOf<Uri>()
+
+    // An image that the app shares through Android's media store, as a picker does.
+    private fun image(name: String): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        }
+        return context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!.also { uri ->
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(name.toByteArray()) }
+            images += uri
+        }
+    }
+
+    @After
+    fun deleteImages() = images.forEach { context.contentResolver.delete(it, null, null) }
 
     @Test
     fun theComposersImageButtonOpensAndroidsFilePickerOnTheFirstTap() {
         val office = stub("office").apply {
             extra = """<input type="file" accept="image/*" multiple style="position: fixed; inset: 0; opacity: 0">"""
         }
-        val picked = Intent().apply { clipData = ClipData.newRawUri("", image("a.png")).apply { addItem(ClipData.Item(image("b.png"))) } }
+        // A picking app could also answer with the app's own files, which the page must not get.
+        val secret = Uri.fromFile(File(context.filesDir, "secret.png").apply { writeText("secret") })
+        val picked = Intent().apply { clipData = ClipData.newRawUri("", image("a.png")).apply { listOf(image("b.png"), secret).forEach { addItem(ClipData.Item(it)) } } }
         val pickers = captureIntents(Intent.ACTION_GET_CONTENT, picked)
         launch(office)
         eventually { assertEquals("/", path("office")) }

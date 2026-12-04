@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -270,8 +271,9 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != PICK_FILES) return
-        val uris = if (resultCode != RESULT_OK || data == null) null else data.clipData?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } } ?: data.data?.let { arrayOf(it) }
-        pickedFiles?.onReceiveValue(uris)
+        val picked = if (resultCode != RESULT_OK || data == null) emptyList() else data.clipData?.let { clip -> List(clip.itemCount) { clip.getItemAt(it).uri } } ?: listOfNotNull(data.data)
+        // Not file:// paths, through which the picking app could hand the page the app's own files.
+        pickedFiles?.onReceiveValue(picked.filter { it.scheme == ContentResolver.SCHEME_CONTENT }.toTypedArray().takeIf { it.isNotEmpty() })
         pickedFiles = null
     }
 
