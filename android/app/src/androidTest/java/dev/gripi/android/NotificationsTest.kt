@@ -1,15 +1,23 @@
 package dev.gripi.android
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.rule.ServiceTestRule
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +45,10 @@ class NotificationsTest : AppHarness() {
         binder.getService().onMessage(PushMessage(payload.toByteArray(), decrypted), server)
     }
 
-    private fun shown() = manager.activeNotifications.map { it.notification.extras }.map {
+    // Without the summary that Android adds once it groups an app's notifications.
+    private fun notifications() = manager.activeNotifications.filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+
+    private fun shown() = notifications().map { it.notification.extras }.map {
         listOf(it.getString(Notification.EXTRA_SUB_TEXT), it.getString(Notification.EXTRA_TITLE), it.getCharSequence(Notification.EXTRA_TEXT).toString())
     }
 
@@ -50,7 +61,7 @@ class NotificationsTest : AppHarness() {
         push("office", """{"type": "gripi-notification", "title": "Fix tests", "body": "Done again", "tag": "reply:a", "url": "/"}""")
 
         eventually { assertEquals(setOf(listOf("office", "Fix tests", "Done again"), listOf("jb-mac", "Deploy", "Deployed")), shown().toSet()) }
-        assertTrue(manager.activeNotifications.all { it.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0 })
+        assertTrue(notifications().all { it.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0 })
     }
 
     @Test
@@ -63,5 +74,66 @@ class NotificationsTest : AppHarness() {
         push("office", """{"type": "gripi-notification-test", "title": "Gripi", "body": "Notifications work."}""")
 
         eventually { assertEquals(listOf(listOf("office", "Gripi", "Notifications work.")), shown()) }
+    }
+
+    // As Android does when the notification is tapped.
+    private fun tap(title: String) {
+        val notification = eventually { notifications().first { it.notification.extras.getString(Notification.EXTRA_TITLE) == title } }
+        val options = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+        notification.notification.contentIntent.send(context, 0, null, null, null, null, options.toBundle())
+    }
+
+    @Test
+    fun tappingANotificationOpensItsPageOnItsServer() {
+        val office = stub("office")
+        val mac = stub("jb-mac")
+        launch(office, mac)
+        eventually { assertEquals("/?mark_read=0", path("jb-mac")) }
+        onView(withContentDescription("More")).perform(click())
+        onView(withText("Servers")).inRoot(isPlatformPopup()).perform(click())
+
+        push("jb-mac", """{"type": "gripi-notification", "title": "Deploy", "body": "Deployed", "tag": "reply:b", "url": "/?session=b.jsonl"}""")
+        tap("Deploy")
+
+        eventually { assertEquals("/?session=b.jsonl", path("jb-mac")) }
+        assertTrue(isShown("jb-mac"))
+        onScreen(withText("+ Add server")).check(notShown())
+        eventually { assertEquals("true", js("jb-mac", "document.hasFocus()")) }
+    }
+
+    @Test
+    fun aNotificationOpensNothingButItsServerForAURLElsewhere() {
+        val office = stub("office")
+        val mac = stub("jb-mac")
+        launch(office, mac)
+        eventually { assertEquals("/?mark_read=0", path("jb-mac")) }
+
+        push("jb-mac", """{"type": "gripi-notification", "title": "Deploy", "body": "Deployed", "tag": "reply:b", "url": "${office.url}?session=a.jsonl"}""")
+        tap("Deploy")
+
+        eventually { assertTrue(isShown("jb-mac")) }
+        assertEquals("/?mark_read=0", path("jb-mac"))
+        assertEquals("/", path("office"))
+    }
+
+    @Test
+    fun aNotificationOpensItsPageWhenTheAppIsNotRunningWithTheOtherServersOutOfSight() {
+        val office = stub("office")
+        val mac = stub("jb-mac")
+        saveServers(Server("office", "office", office.url), Server("jb-mac", "jb-mac", mac.url))
+
+        scenario = ActivityScenario.launch(
+            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_SERVER, "jb-mac").putExtra(MainActivity.EXTRA_URL, "/?session=b.jsonl")
+        )
+
+        eventually { assertEquals("/?session=b.jsonl", path("jb-mac")) }
+        assertTrue(isShown("jb-mac"))
+        eventually { assertEquals(listOf("/?mark_read=0"), office.paths) }
+        assertEquals(listOf("/?session=b.jsonl"), mac.paths)
+
+        // Later, the app opens where it was rather than where the notification was.
+        tab("office").perform(click())
+        scenario.recreate()
+        assertTrue(isShown("office"))
     }
 }

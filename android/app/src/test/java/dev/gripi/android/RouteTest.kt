@@ -39,4 +39,15 @@ class RouteTest {
         assertEquals(Route.ToBrowser, list.route("http://gripi-office.tail8fd8b2.ts.net/", "office"))
         assertEquals(Route.ToBrowser, list.route("mailto:vit@example.com", "office"))
     }
+
+    @Test
+    fun `a notification opens its page only on its own server`() {
+        val mac = list.byId("mac")!!
+
+        assertEquals("https://gripi-office.tail8fd8b2.ts.net:8443/?session=b.jsonl", mac.page("/?session=b.jsonl"))
+        assertEquals("https://gripi-office.tail8fd8b2.ts.net:8443/hermes", mac.page("/hermes"))
+        for (url in listOf("https://gripi-office.tail8fd8b2.ts.net/", "https://example.com/", "//example.com/", "javascript:alert(1)", "hermes", "")) {
+            assertEquals(url, null, mac.page(url))
+        }
+    }
 }

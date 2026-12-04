@@ -142,7 +142,7 @@ abstract class AppHarness {
 
     private fun MainActivity.webView(id: String): WebView = window.decorView.findViewWithTag(id)
 
-    fun eventually(timeoutMillis: Long = 10_000, assertion: () -> Unit) {
+    fun <T> eventually(timeoutMillis: Long = 10_000, assertion: () -> T): T {
         val end = System.currentTimeMillis() + timeoutMillis
         while (true) {
             try {

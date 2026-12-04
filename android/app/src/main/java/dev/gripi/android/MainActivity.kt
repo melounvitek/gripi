@@ -95,11 +95,32 @@ class MainActivity : Activity() {
         store = ServerStore(this)
         deleteProfiles()
         list = store.list
+        // Not again when Android recreates the activity, which then has the intent that started it once more.
+        val tapped = if (savedInstanceState == null) tappedNotification(intent) else null
+        // The others then load out of sight, which keeps their open sessions unread.
+        if (tapped != null) list = list.activate(tapped.first.id)
         setContentView(layout())
-        list.servers.forEach(::addWebView)
+        for (server in list.servers) {
+            val page = tapped?.second.takeIf { tapped?.first == server }
+            addWebView(server, page ?: startUrl(server))
+        }
         rebuildTabs()
         if (list.servers.isEmpty()) showForm(null) else select(list.activeId)
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val (server, page) = tappedNotification(intent) ?: return
+        closeAllScreens()
+        select(server.id)
+        page?.let { webViews[server.id]?.loadUrl(it) }
+    }
+
+    // A tapped notification's server, and the page that it names there, if it names one there.
+    private fun tappedNotification(intent: Intent): Pair<Server, String?>? {
+        val server = list.byId(intent.getStringExtra(EXTRA_SERVER)) ?: return null
+        return server to intent.getStringExtra(EXTRA_URL)?.let(server::page)
     }
 
     override fun onStart() {
@@ -176,7 +197,7 @@ class MainActivity : Activity() {
         return root
     }
 
-    private fun addWebView(server: Server) {
+    private fun addWebView(server: Server, url: String = startUrl(server)) {
         val webView = WebView(this)
         // Before anything else, as WebView requires. Two servers on one host would share their cookies otherwise.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(webView, profileName(server.id))
@@ -287,7 +308,7 @@ class MainActivity : Activity() {
         // Under the not-reachable panel.
         pages.addView(webView, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         webViews[server.id] = webView
-        webView.loadUrl(startUrl(server))
+        webView.loadUrl(url)
     }
 
     // Only the server in front is looked at, so the others' open sessions stay unread.

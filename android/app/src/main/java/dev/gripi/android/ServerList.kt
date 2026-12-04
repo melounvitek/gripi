@@ -12,7 +12,13 @@ sealed interface Route {
 }
 
 // The id stays while the server keeps its origin. It names the server's WebView profile, which holds its login.
-data class Server(val id: String, val name: String, val url: String)
+data class Server(val id: String, val name: String, val url: String) {
+    // The page at a path on the server, which a notification names, and nothing for anything else.
+    fun page(path: String): String? {
+        val page = runCatching { URI(url).resolve(path).toString() }.getOrNull()
+        return page?.takeIf { path.startsWith("/") && origin(it) == origin(url) }
+    }
+}
 
 // The servers in the order of their tabs, and the one in front, normalized like electron/gateway_config.js.
 data class ServerList(val servers: List<Server> = emptyList(), val activeId: String? = null) {
