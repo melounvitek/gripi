@@ -537,8 +537,9 @@ function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel,
   card.addEventListener("submit", async (event) => {
     event.preventDefault();
     card.querySelector(".error").textContent = "";
-    // Adding a server waits for its name, while a second click would add it again.
-    saveButton.disabled = true;
+    // Adding a server waits for its name: a second click would add it twice, and Cancel wouldn't stop it.
+    const buttons = [...actions.children];
+    for (const button of buttons) button.disabled = true;
 
     try {
       await onSave({
@@ -548,7 +549,7 @@ function gatewayFormPanel({ title, description, gateway, saveLabel, cancelLabel,
     } catch (error) {
       card.querySelector(".error").textContent = error.message || "Could not save this server.";
     } finally {
-      saveButton.disabled = false;
+      for (const button of buttons) button.disabled = false;
     }
   });
 

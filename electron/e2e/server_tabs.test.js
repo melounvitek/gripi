@@ -11,14 +11,14 @@ let server;
 let serverUrl;
 // The attributes of a page's sidebar, by its path.
 const sidebars = {};
-// The web app manifest of the test's server.
+// The web app manifest of the test's server, or a promise of it.
 let manifest = {};
 
 test.before(async () => {
   server = http.createServer((request, response) => {
     if (request.url === "/manifest.webmanifest") {
       response.setHeader("Content-Type", "application/manifest+json");
-      response.end(JSON.stringify(manifest));
+      Promise.resolve(manifest).then((body) => response.end(JSON.stringify(body)));
       return;
     }
     response.setHeader("Content-Type", "text/html");
@@ -151,7 +151,8 @@ test("a tab shows Pi's spinner while a session on its server works, and its name
 });
 
 test("a server added by its URL alone is named after its instance name, or its address when the server doesn't tell it", async (t) => {
-  manifest = { name: "Gripi (devbox)", gripi_instance_name: "devbox" };
+  let tellName;
+  manifest = new Promise((resolve) => (tellName = resolve));
   t.after(() => (manifest = {}));
   const { window, tab, savedNames, fileMenu } = await launchDesktop(t, ["office", "jb-mac"]);
   const addServer = async (url) => {
@@ -162,6 +163,10 @@ test("a server added by its URL alone is named after its instance name, or its a
   };
 
   await addServer(`${serverUrl}/devbox`);
+  // While it waits for the name, the form can be neither sent again nor cancelled.
+  await expect(window.getByRole("button", { name: "Add and Open" })).toBeDisabled();
+  await expect(window.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  tellName({ name: "Gripi (devbox)", gripi_instance_name: "devbox" });
   await expect(window.locator(".tab")).toHaveText(["office", "jb-mac", "devbox"]);
   await expect(tab("devbox")).toHaveClass(/active/);
 
