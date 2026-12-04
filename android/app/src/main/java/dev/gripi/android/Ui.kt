@@ -15,7 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-// Views styled like the mockups in tmp/android-mockups, which follow Gripi's page.
+// Views styled like Gripi's page.
 
 fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 

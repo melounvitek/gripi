@@ -51,7 +51,9 @@ mise run android-e2e  # in another terminal
 
 CI runs the unit tests, lint and the debug build for pull requests that change `android/`, but not the instrumented tests.
 
-Pushing a tag `android-v<N>`, such as `android-v2`, builds the release APK with version N, signed with the release key from the repository's secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, and attaches it as `gripi.apk` to a GitHub release for the tag. Each release needs a higher N than the last, as phones refuse to go back to a lower one. To build a signed release locally, with the keystore file and its password:
+Android's permission prompt and the app's help for blocked notifications have no instrumented tests, as revoking a permission ends the app's process, and the test with it; check them by hand. For notifications through the real ntfy, the emulator needs a DNS server that resolves public names, such as `-dns-server 192.168.1.1`. A throwaway gateway for the emulator is `tmp/gripi` from `mise run build-go`, run from the checkout with a `HOME`, `GRIPI_ENV_PATH`, `GRIPI_ADMIN_PASSWORD` and `GRIPI_PORT` of its own, which the emulator reaches at `http://localhost:<port>` after `adb reverse tcp:<port> tcp:<port>`. Chrome's DevTools lists none of the app's pages, as WebView lists only those of its default profile, so reach a page with `evaluateJavascript`, as the instrumented tests do.
+
+Pushing a tag `android-v<N>`, such as `android-v2`, builds the release APK with version N, signed with the release key from the repository's secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, and attaches it as `gripi.apk` to a GitHub release for the tag. Each release needs a higher N than the last, as phones refuse to go back to a lower one. Keep the key safe: an app signed with another key doesn't install over a release, so users would have to uninstall it, losing their gateways and logins. To build a signed release locally, with the keystore file and its password:
 
 ```sh
 cd android

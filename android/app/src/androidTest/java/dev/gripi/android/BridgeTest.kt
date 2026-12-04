@@ -26,7 +26,7 @@ import org.unifiedpush.android.connector.data.PublicKeySet
 import org.unifiedpush.android.connector.data.PushEndpoint
 import java.util.concurrent.CopyOnWriteArrayList
 
-// The bridge contract in PLAN.md, with a page that speaks it as public/assets/web_push.js does, and a distributor that the
+// The bridge in docs/android.md, with a page that speaks it as public/assets/web_push.js does, and a distributor that the
 // test answers for.
 @RunWith(AndroidJUnit4::class)
 class BridgeTest : AppHarness() {

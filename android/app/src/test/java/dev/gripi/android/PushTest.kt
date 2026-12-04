@@ -4,7 +4,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-// The app's side of the bridge contract in PLAN.md, which public/assets/web_push.js is the page's side of.
+// The app's side of the bridge in docs/android.md, which public/assets/web_push.js is the page's side of.
 class PushTest {
     private class FakeDistributor : Distributor {
         val calls = mutableListOf<String>()

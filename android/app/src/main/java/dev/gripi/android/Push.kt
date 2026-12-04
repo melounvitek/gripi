@@ -33,7 +33,7 @@ interface Page {
     fun post(message: String)
 }
 
-// The app's side of the bridge contract in PLAN.md, with the servers' registrations, which it keeps outside the activity
+// The app's side of the bridge in docs/android.md, with the servers' registrations, which it keeps outside the activity
 // as UnifiedPush answers whenever it does. Only for Android's main thread.
 class Push(
     var distributor: Distributor,
