@@ -9,7 +9,7 @@ iPhone is out of scope. PC access (`gripi pc`) stays desktop-only.
 - [x] Proof of concept, on Vít's phone since 2026-12-04 (throwaway, `~/Work/gripi-android-poc/`, not in this repo)
 - [x] Plan reviewed with sol (session `android-plan-consult-1`)
 - [x] Open decisions answered (below)
-- [ ] Round 1: tabs and servers
+- [x] Round 1: tabs and servers
 - [x] Round 2: notifications
 - [ ] Round 3: release and docs
 - [ ] Cleanup done, this file deleted
