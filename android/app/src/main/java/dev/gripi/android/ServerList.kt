@@ -1,0 +1,80 @@
+package dev.gripi.android
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+
+// The id stays while the server keeps its origin. It names the server's WebView profile, which holds its login.
+data class Server(val id: String, val name: String, val url: String)
+
+// The servers in the order of their tabs, and the one in front, normalized like electron/gateway_config.js.
+data class ServerList(val servers: List<Server> = emptyList(), val activeId: String? = null) {
+    val active: Server? get() = byId(activeId)
+
+    fun byId(id: String?) = servers.firstOrNull { it.id == id }
+
+    fun add(url: String, name: String, id: String): ServerList? {
+        val server = server(id, url, name) ?: return null
+        return ServerList(servers + server, server.id)
+    }
+
+    // A server moved to another origin is another server, with a login of its own.
+    fun edit(id: String, url: String, name: String, newId: String): ServerList? {
+        val old = byId(id) ?: return null
+        val server = server(if (origin(url) == origin(old.url)) id else newId, url, name) ?: return null
+        return ServerList(servers.map { if (it.id == id) server else it }, if (activeId == id) server.id else activeId)
+    }
+
+    fun remove(id: String) = ServerList(servers.filterNot { it.id == id }).withActive(activeId)
+
+    fun move(id: String, by: Int): ServerList {
+        val from = servers.indexOfFirst { it.id == id }
+        val to = from + by
+        if (from == -1 || to !in servers.indices) return this
+        return copy(servers = servers.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    fun activate(id: String) = withActive(id)
+
+    fun toJson(): String = JSONObject()
+        .put("servers", JSONArray(servers.map { JSONObject().put("id", it.id).put("name", it.name).put("url", it.url) }))
+        .put("activeId", activeId)
+        .toString()
+
+    private fun withActive(id: String?) = copy(activeId = (byId(id) ?: servers.firstOrNull())?.id)
+
+    companion object {
+        fun fromJson(json: String?): ServerList {
+            val data = runCatching { JSONObject(json!!) }.getOrNull() ?: return ServerList()
+            val entries = data.optJSONArray("servers") ?: JSONArray()
+            val servers = (0 until entries.length()).mapNotNull { index ->
+                entries.optJSONObject(index)?.let { server(it.optString("id"), it.optString("url"), it.optString("name")) }
+            }
+            return ServerList(servers).withActive(data.optString("activeId"))
+        }
+    }
+}
+
+private fun server(id: String, url: String, name: String): Server? {
+    val normalizedUrl = normalizeUrl(url) ?: return null
+    if (id.isBlank()) return null
+    return Server(id, name.trim().ifEmpty { defaultName(normalizedUrl) }, normalizedUrl)
+}
+
+// gripi-office for gripi-office.tail8fd8b2.ts.net, and the whole address for an IP address.
+private fun defaultName(url: String): String {
+    val host = URI(url).host
+    return if (host.startsWith("[") || host.matches(Regex("""\d+(\.\d+){3}"""))) host else host.substringBefore('.')
+}
+
+// Null for anything but an http or https URL with a host.
+fun normalizeUrl(candidate: String): String? {
+    val uri = runCatching { URI(candidate.trim()) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase()
+    val host = uri.host?.lowercase()
+    if (scheme !in listOf("http", "https") || host.isNullOrEmpty()) return null
+    val port = if (uri.port == -1 || uri.port == (if (scheme == "https") 443 else 80)) "" else ":${uri.port}"
+    return "$scheme://$host$port${uri.rawPath.ifEmpty { "/" }}${uri.rawQuery?.let { "?$it" } ?: ""}"
+}
+
+fun origin(url: String) = normalizeUrl(url)?.let { URI(it).run { "$scheme://$rawAuthority" } }
