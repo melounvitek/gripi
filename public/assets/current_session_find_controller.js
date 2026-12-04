@@ -68,7 +68,7 @@ export class CurrentSessionFindController {
   }
 
   focusedViewMessage(message) {
-    return message.hasAttribute("data-activity-active") || this.conversation.focusedViewMessage(message);
+    return message.hasAttribute("data-activity-active") || message.hasAttribute("data-focus-activity-expanded") || this.conversation.focusedViewMessage(message);
   }
 
   textNodes(root) {

@@ -216,7 +216,6 @@
     .active-activity > .message:last-child { margin-bottom: 0; }
     .active-activity .focus-activity-header { grid-area: 1 / 1; justify-self: start; width: auto; padding: 0.15rem 0.35rem; border-radius: 0.25rem; font-size: 0.75rem; }
     .active-activity button.focus-activity-header::after { margin-left: 0; }
-    .active-activity .focus-activity-details { grid-column: 1 / -1; margin-bottom: 0.65rem; border-radius: 0.2rem; background: var(--tool-ok); }
     .focus-activity-summary { display: none; }
     .conversation-panel.is-conversation-focused .focus-activity-summary { width: 100%; display: block; min-height: 0; margin-bottom: 1.1rem; overflow: hidden; border-radius: 0.2rem; background: var(--tool-ok); color: var(--tool-copy); font-family: var(--mono); font-size: 0.74rem; }
     .conversation-panel.is-conversation-focused .focus-activity-summary.has-pending { background: var(--tool-pending); }
@@ -231,27 +230,22 @@
     .focus-activity-error-count { flex: 0 0 auto; color: var(--danger); }
     .focus-activity-summary-text + .focus-activity-error-count { margin-left: -0.5rem; }
     .focus-activity-summary-text + .focus-activity-error-count::before { content: " · "; content: " · " / ""; color: var(--tool-copy); white-space: pre; }
-    .focus-activity-details { min-width: 0; padding: 0.65rem var(--text-inset); border-top: 1px solid #ffffff0d; }
-    .focus-activity-list { min-width: 0; display: grid; gap: 0.08rem; margin: 0; padding: 0; list-style: none; }
-    .focus-activity-hidden-count { margin: 0; padding: 0.15rem 0; color: var(--muted); font-family: var(--mono); font-size: 0.7rem; line-height: 1.35; }
-    .focus-activity-item { min-width: 0; display: flex; align-items: baseline; gap: 0.42rem; padding: 0.15rem 0; color: var(--text); font-family: var(--mono); font-size: 0.7rem; line-height: 1.35; }
-    .focus-activity-item-marker { flex: 0 0 auto; color: var(--accent); font-weight: 700; }
-    .focus-activity-item-text { min-width: 0; overflow-wrap: anywhere; }
-    .focus-activity-item--error, .focus-activity-item--error .focus-activity-item-marker { color: var(--danger); }
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--thinking,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-preparation,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-call,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-transcript,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--error,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-error,
-    .conversation-panel.is-conversation-focused .conversation-scroll .message[data-role="status"]:not(.message--compaction),
-    .conversation-panel.is-conversation-focused .conversation-scroll .message[data-role="system"] { display: none; }
+    /* Brief hides Pi's activity behind summaries; an open summary shows its group's blocks as they are. :where() keeps
+       the running group's blocks shown. */
+    .conversation-panel.is-conversation-focused .conversation-scroll .message--thinking:where(:not([data-focus-activity-expanded])),
+    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-preparation:where(:not([data-focus-activity-expanded])),
+    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool:where(:not([data-focus-activity-expanded])),
+    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-call:where(:not([data-focus-activity-expanded])),
+    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-transcript:where(:not([data-focus-activity-expanded])),
+    .conversation-panel.is-conversation-focused .conversation-scroll .message--error:where(:not([data-focus-activity-expanded])),
+    .conversation-panel.is-conversation-focused .conversation-scroll .message--tool-error:where(:not([data-focus-activity-expanded])),
+    .conversation-panel.is-conversation-focused .conversation-scroll .message[data-role="status"]:not(.message--compaction):where(:not([data-focus-activity-expanded])),
+    .conversation-panel.is-conversation-focused .conversation-scroll .message[data-role="system"]:where(:not([data-focus-activity-expanded])) { display: none; }
     .conversation-panel.is-conversation-focused .conversation-scroll .message--bash-execution { display: grid; }
     .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images) { display: grid; }
-    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message) > .message-header,
-    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message) > .message-details > :not(.message-details-summary) { display: none; }
-    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message) > .message-details > .message-details-summary { margin-bottom: 0; }
+    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message, [data-focus-activity-expanded]) > .message-header,
+    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message, [data-focus-activity-expanded]) > .message-details > :not(.message-details-summary) { display: none; }
+    .conversation-panel.is-conversation-focused .conversation-scroll :is(.message--tool, .message--tool-call, .message--tool-transcript):has(> .message-images):not(.active-activity > .message, [data-focus-activity-expanded]) > .message-details > .message-details-summary { margin-bottom: 0; }
     .conversation-scroll:focus-visible { outline: none; }
     .current-session-find { position: sticky; top: 0.4rem; z-index: 5; width: min(38rem, 100%); display: grid; grid-template-columns: minmax(0, 1fr) auto repeat(3, 2rem); align-items: center; gap: 0.4rem; margin: 0 0 0.75rem auto; padding: 0.55rem; border: 1px solid var(--border-strong); border-radius: 0.4rem; background: #1e1e24fa; box-shadow: var(--shadow-soft); }
     .current-session-find input[type="search"] { min-width: 0; padding: 0.5rem 0.65rem; }

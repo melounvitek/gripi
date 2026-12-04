@@ -241,17 +241,30 @@ test("joins the latest activity summary into the active group", async ({ page })
   await expect(summary).toContainText("1 tool update");
   await expect(page.locator(".focus-activity-summary")).toHaveCount(1);
   await summary.getByRole("button").tap();
-  const details = summary.locator(".focus-activity-details");
-  await expect(details).toContainText("schema.sql");
-  // Measure both in one frame because the summary may be rebuilt after the tap.
-  expect(await group.evaluate((element) => element.querySelector(".focus-activity-details").getBoundingClientRect().bottom <= element.querySelector('[data-tool-call-id="joined-bash"]').getBoundingClientRect().top)).toBe(true);
-  await group.screenshot({ path: test.info().outputPath("joined-active-now.png") });
+  // An open summary leaves the running group for the top of its blocks, where it was tapped.
+  const opened = page.locator(".focus-activity-summary");
+  await expect(group.locator(".focus-activity-summary")).toHaveCount(0);
+  await expect(opened.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+  await expect(opened).toBeInViewport();
+  const read = page.locator('[data-tool-call-id="joined-read"]');
+  await expect(read).toContainText("schema.sql");
+  // Measure them in one frame because the summary may be rebuilt after the tap.
+  expect(await read.evaluate((card) => {
+    const summaryBottom = document.querySelector(".focus-activity-summary").getBoundingClientRect().bottom;
+    const groupTop = document.querySelector(".active-activity").getBoundingClientRect().top;
+    const { top, bottom } = card.getBoundingClientRect();
+    return summaryBottom <= top && bottom <= groupTop;
+  })).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("joined-active-now-open.png") });
   await deliver(end("joined-bash", "bash"));
   await expect(group.locator(".active-activity-count")).toHaveText("Done");
   await deliver({ type: "agent_end" });
   await expect(group).toHaveCount(0);
-  await expect(page.locator(".focus-activity-summary")).toContainText("2 tool updates");
-  await expect(page.locator(".focus-activity-details")).toContainText("npm test");
+  await expect(opened).toContainText("2 tool updates");
+  await expect(page.locator('[data-tool-call-id="joined-bash"]')).toContainText("npm test");
+  await opened.getByRole("button").tap();
+  await expect(read).toBeHidden();
+  await expect(page.locator('[data-tool-call-id="joined-bash"]')).toBeHidden();
 });
 
 test("keeps keyboard focus on the joined summary toggle when it moves", async ({ page }) => {
@@ -336,7 +349,8 @@ test("groups parallel cards, summarizes each completion and restores original or
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await touch.detach();
-  await expect(page.locator(".focus-activity-details").last()).toBeVisible();
+  await expect(page.locator("[data-focus-activity-toggle]").last()).toHaveAttribute("aria-expanded", "true");
+  await expect(bash).toContainText("Corrected output");
 });
 
 for (const transport of ["message", "gatewayPartialMessage"]) {

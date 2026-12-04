@@ -1,6 +1,5 @@
 import { enhanceMarkdownCodeBlocks, enhanceMessageLinks, revealGrowth } from "./dom.js";
 
-const FOCUSED_ACTIVITY_ITEM_LIMIT = 10;
 const USER_SCROLL_WINDOW_MS = 250;
 const CONVERSATION_VIEW_KEY = "gripi:conversation-view";
 
@@ -480,31 +479,6 @@ export class ConversationController {
     return { text: parts.join(" · "), errorCount, pending: has("message--tool-pending"), unknown: has("message--tool-unknown") };
   }
 
-  focusedActivityItems(messages) {
-    const items = [];
-    const toolCallIndexes = new Map();
-    messages.forEach((message) => {
-      const toolCall = message.classList.contains("message--tool-call");
-      const error = message.classList.contains("message--error") || message.classList.contains("message--tool-error");
-      if (!toolCall && !error) return;
-
-      const source = message.querySelector(".compact-summary") || message.querySelector(".message-body");
-      const text = source?.textContent?.replace(/\s+/g, " ").trim();
-      if (!text && !error) return;
-      const toolCallId = message.dataset.toolCallId;
-      const existingIndex = toolCallId ? toolCallIndexes.get(toolCallId) : undefined;
-      if (existingIndex !== undefined) {
-        if (toolCall && text) items[existingIndex].text = text;
-        if (error) items[existingIndex].type = "error";
-        return;
-      }
-
-      if (toolCallId) toolCallIndexes.set(toolCallId, items.length);
-      items.push({ type: error ? "error" : "tool", text: text || "Error" });
-    });
-    return items;
-  }
-
   setActivityRunning(running) {
     if (this.activityRunning === running) return;
     this.activityRunning = running;
@@ -615,9 +589,6 @@ export class ConversationController {
     const messages = this.activityMessages();
     const signature = `${this.activityRunning}|${this.historyStatus()?.hidden !== false}|${messages.map((message) => {
       if (!this.focusedActivityMessageIds.has(message)) this.focusedActivityMessageIds.set(message, ++this.focusedActivityMessageSequence);
-      const toolCall = message.classList.contains("message--tool-call");
-      const error = message.classList.contains("message--error") || message.classList.contains("message--tool-error");
-      const itemText = toolCall || error ? (message.querySelector(".compact-summary") || message.querySelector(".message-body"))?.textContent || "" : "";
       return [
         this.focusedActivityMessageIds.get(message),
         this.focusedViewMessage(message),
@@ -625,10 +596,9 @@ export class ConversationController {
         message.hasAttribute("data-activity-completed"),
         message.classList.contains("message--thinking"),
         ["message--tool", "message--tool-call", "message--tool-transcript"].some((name) => message.classList.contains(name)),
-        error,
+        message.classList.contains("message--error") || message.classList.contains("message--tool-error"),
         message.classList.contains("message--tool-pending"),
-        message.classList.contains("message--tool-unknown"),
-        itemText
+        message.classList.contains("message--tool-unknown")
       ].join(":");
     }).join("|")}`;
     if (signature === this.focusedActivitySignature) return;
@@ -644,32 +614,35 @@ export class ConversationController {
         messages.filter((message) => message.dataset.focusActivityGroup === summary.dataset.focusActivitySummary).forEach((message) => expandedMessages.add(message));
       }
     });
-    messages.forEach((message) => { delete message.dataset.focusActivityGroup; });
+    messages.forEach((message) => {
+      delete message.dataset.focusActivityGroup;
+      delete message.dataset.focusActivityExpanded;
+    });
     let replacementFocus = null;
     this.refreshActiveActivity(messages);
     // Remove old summaries only now so the active group's height is measured with its joined summary.
     summaries.forEach((summary) => summary.remove());
     const groups = this.focusedActivityGroups(messages);
     const lastGroup = groups.at(-1);
-    // The latest summary joins the active group unless a visible message follows it.
-    const joinedGroup = this.activeActivityGroup && lastGroup && !messages.slice(messages.indexOf(lastGroup.at(-1)) + 1).some((message) => this.focusedViewMessage(message)) ? lastGroup : null;
+    // The latest summary joins the active group unless a visible message follows it, or it is open above its messages.
+    const joinedGroup = this.activeActivityGroup && lastGroup && !lastGroup.some((message) => expandedMessages.has(message)) && !messages.slice(messages.indexOf(lastGroup.at(-1)) + 1).some((message) => this.focusedViewMessage(message)) ? lastGroup : null;
     groups.forEach((group, index) => {
       const groupId = `${this.bindingEpoch}-${index}`;
       const expanded = group.some((message) => expandedMessages.has(message));
-      group.forEach((message) => { message.dataset.focusActivityGroup = groupId; });
+      group.forEach((message) => {
+        message.dataset.focusActivityGroup = groupId;
+        if (expanded) message.dataset.focusActivityExpanded = "";
+      });
       const summaryData = this.focusedActivitySummary(group);
-      const items = this.focusedActivityItems(group);
       const summary = this.document.createElement("section");
       summary.className = `focus-activity-summary${summaryData.errorCount > 0 ? " has-errors" : ""}${summaryData.pending ? " has-pending" : ""}${summaryData.unknown ? " has-unknown" : ""}${expanded ? " is-expanded" : ""}`;
       summary.dataset.focusActivitySummary = groupId;
 
-      const header = this.document.createElement(items.length > 0 ? "button" : "div");
+      const header = this.document.createElement("button");
+      header.type = "button";
       header.className = "focus-activity-header";
-      if (items.length > 0) {
-        header.type = "button";
-        header.dataset.focusActivityToggle = "true";
-        header.setAttribute("aria-expanded", String(expanded));
-      }
+      header.dataset.focusActivityToggle = "true";
+      header.setAttribute("aria-expanded", String(expanded));
       if (summaryData.text) {
         const text = this.document.createElement("span");
         text.className = "focus-activity-summary-text";
@@ -683,36 +656,6 @@ export class ConversationController {
         header.append(error);
       }
       summary.append(header);
-
-      if (items.length > 0) {
-        const details = this.document.createElement("div");
-        details.className = "focus-activity-details";
-        details.hidden = !expanded;
-        const hiddenItemCount = Math.max(0, items.length - FOCUSED_ACTIVITY_ITEM_LIMIT);
-        if (hiddenItemCount > 0) {
-          const notice = this.document.createElement("p");
-          notice.className = "focus-activity-hidden-count";
-          notice.textContent = `… (${hiddenItemCount} previous ${hiddenItemCount === 1 ? "item" : "items"} hidden)`;
-          details.append(notice);
-        }
-        const list = this.document.createElement("ul");
-        list.className = "focus-activity-list";
-        items.slice(-FOCUSED_ACTIVITY_ITEM_LIMIT).forEach((item) => {
-          const row = this.document.createElement("li");
-          row.className = `focus-activity-item focus-activity-item--${item.type}`;
-          const marker = this.document.createElement("span");
-          marker.className = "focus-activity-item-marker";
-          marker.textContent = item.type === "error" ? "!" : "›";
-          marker.setAttribute("aria-hidden", "true");
-          const text = this.document.createElement("span");
-          text.className = "focus-activity-item-text";
-          text.textContent = item.text;
-          row.append(marker, text);
-          list.append(row);
-        });
-        details.append(list);
-        summary.append(details);
-      }
       if (group === joinedGroup) this.activeActivityGroup.querySelector(".active-activity-header").after(summary);
       else group[0].before(summary);
       if (focusAnchor && group.includes(focusAnchor)) replacementFocus = header;
@@ -734,11 +677,16 @@ export class ConversationController {
 
   toggleFocusedActivity(toggle) {
     const summary = toggle.closest("[data-focus-activity-summary]");
-    const expanded = toggle.getAttribute("aria-expanded") !== "true";
-    toggle.setAttribute("aria-expanded", String(expanded));
-    summary.classList.toggle("is-expanded", expanded);
-    const details = summary.querySelector(".focus-activity-details");
-    if (details) details.hidden = !expanded;
+    const firstMessage = this.element.querySelector(`[data-focus-activity-group="${summary.dataset.focusActivitySummary}"]`);
+    const top = summary.getBoundingClientRect().top;
+    toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+    this.focusedActivitySignature = null;
+    this.refreshFocusedActivity();
+    // The summary stays where it was tapped, rather than the view following the latest output, also when an open
+    // summary leaves the running group for the top of its messages.
+    this.stopAutoFollow();
+    const moved = firstMessage && this.element.querySelector(`[data-focus-activity-summary="${firstMessage.dataset.focusActivityGroup}"]`);
+    if (moved) this.withProgrammaticScroll(() => { this.element.scrollTop += moved.getBoundingClientRect().top - top; });
     this.updateJumpControls();
   }
 
