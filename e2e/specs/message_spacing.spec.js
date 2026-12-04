@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { nativeBash, prompts, replies, sessions, tool } from "../support/contract.mjs";
-import { expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, message, openActivity, selectSession, sendPrompt } from "../support/ui.mjs";
 
 test.use({ hasTouch: true });
 
@@ -13,6 +13,7 @@ for (const width of [1440, 390, 320]) {
     await expectRunFinished(page);
     const assistant = message(page, "assistant", replies.standard).last();
     const toolCard = page.locator(".message--tool-call").filter({ hasText: tool.command }).last();
+    await openActivity(page, toolCard, { tap: true });
     await expectAlignedCard(toolCard, assistant);
 
     const shells = page.locator('article[data-role="bashExecution"]');
@@ -40,6 +41,7 @@ for (const width of [1440, 390, 320]) {
     await expectCompactionToggle(compacted, width);
 
     await reloadWithoutLivePi(page);
+    await openActivity(page, toolCard, { tap: true });
     await expectAlignedCard(toolCard, assistant);
     await expectAlignedCard(shell, assistant);
     await expectAlignedCard(compacted, assistant);
@@ -77,6 +79,7 @@ async function expectMessageTimes(page, touch) {
   const user = message(page, "user", prompts.standard).last();
   const answer = message(page, "assistant", replies.standard).last();
   const toolCard = page.locator(".message--tool-call").filter({ hasText: tool.command }).last();
+  await openActivity(page, toolCard, { tap: touch });
   await expect(answer).toHaveAttribute("data-final-assistant-response", "true");
   const edge = await textGeometry(answer.locator(".message-body"));
   for (const text of [user.locator(".message-body"), toolCard.locator(".compact-summary")]) {

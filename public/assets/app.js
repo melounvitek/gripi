@@ -395,7 +395,6 @@ function commandPaletteCommands() {
   const writable = promptTextarea && !promptTextarea.disabled;
   const running = composerState?.dataset.state === "running";
   const working = ["running", "bash", "sending", "stopping"].includes(composerState?.dataset.state);
-  const otherView = document.querySelector('[data-conversation-view][aria-pressed="false"]');
   // Hermes has none of Pi's session commands, and Gripi cannot rename its sessions.
   const pi = !hermesSession();
   const sidebarHidden = document.body.classList.contains("desktop-sidebar-hidden");
@@ -434,8 +433,7 @@ function commandPaletteCommands() {
         }
       },
       target && { label: target.pinned ? "Unpin" : "Pin", run: () => sessionActionsController.togglePin(target).catch(() => {}) },
-      currentSessionFindController.available && { label: "Find in session", keys: "ctrl+f", run: requestCurrentSessionFind },
-      otherView && { label: `${otherView.dataset.conversationView === "brief" ? "Brief" : "Full"} activity`, run: () => otherView.click() }
+      currentSessionFindController.available && { label: "Find in session", keys: "ctrl+f", run: requestCurrentSessionFind }
     ]],
     ["Gripi", [
       { label: "New session…", keys: "ctrl+n", run: openNewSessionModal },

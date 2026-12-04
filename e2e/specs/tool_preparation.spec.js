@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { activityView } from "../support/ui.mjs";
 
 test.use({ hasTouch: true });
 
@@ -71,12 +70,7 @@ for (const transport of ["delta-only", "cumulative"]) {
     await expect(status).toContainText("Working");
     await expect(card).not.toHaveClass(/message--streaming/);
 
-    await activityView(page, "Brief").tap();
-    await expect(preparation).toBeVisible();
-    await expect(status).toContainText("Working");
     await expect(page.getByRole("region", { name: "Active now" })).toContainText("Preparing tool call…");
-    await activityView(page, "Full").tap();
-    await expect(preparation).toBeVisible();
     await preparation.screenshot({ path: test.info().outputPath("tool-preparation-card.png") });
 
     await page.keyboard.press("Control+f");
@@ -199,7 +193,7 @@ test("preparation completes after its completion poll is interrupted", async ({ 
 });
 
 for (const boundary of ["reload", "abort", "forced abort"]) {
-  test(`preparation card clears on ${boundary}, including while activity history is hidden`, async ({ page }) => {
+  test(`preparation card clears on ${boundary}`, async ({ page }) => {
     const deliver = await eventDelivery(page);
     const message = { role: "assistant", content: [] };
     const preparation = page.locator(".message--tool-preparation");
@@ -209,8 +203,6 @@ for (const boundary of ["reload", "abort", "forced abort"]) {
       { type: "message_start", message },
       { type: "message_update", assistantMessageEvent: { type: "toolcall_delta", delta: "hidden" }, gatewayPartialMessage: message },
     );
-    await expect(preparation).toBeVisible();
-    await activityView(page, "Brief").tap();
     await expect(preparation).toBeVisible();
     await expect(page.getByRole("region", { name: "Active now" })).toContainText("Preparing tool call…");
     await expect(status).toContainText("Working");
@@ -227,8 +219,6 @@ for (const boundary of ["reload", "abort", "forced abort"]) {
       if (boundary === "abort") await deliver({ type: "agent_settled" });
       await expect(status).toHaveAttribute("data-state", "done");
     }
-    await expect(preparation).toHaveCount(0);
-    await activityView(page, "Full").tap();
     await expect(preparation).toHaveCount(0);
   });
 }

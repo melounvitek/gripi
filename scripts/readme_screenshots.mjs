@@ -56,11 +56,11 @@ try {
   const browser = await chromium.launch();
   try {
     await screenshot(browser, {
-      file: "gripi-desktop-screenshot.png", session: paths.desktop, view: "full", topText: "$ npx vitest run src/cart",
+      file: "gripi-desktop-screenshot.png", session: paths.desktop, openActivity: true, topText: "$ npx vitest run src/cart",
       device: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }
     });
     await screenshot(browser, {
-      file: "gripi-mobile-screenshot.png", session: paths.mobile, view: "brief", topText: "The nightly restic backup",
+      file: "gripi-mobile-screenshot.png", session: paths.mobile, topText: "The nightly restic backup",
       device: { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
     });
   } finally {
@@ -74,23 +74,24 @@ try {
   await rm(runtimeRoot, { recursive: true, force: true });
 }
 
-// The conversation starts at the message containing topText.
-async function screenshot(browser, { file, session, view, topText, device }) {
+// The conversation starts at the message containing topText. openActivity opens every summary of Pi's activity.
+async function screenshot(browser, { file, session, openActivity = false, topText, device }) {
   const context = await browser.newContext({ ...device, colorScheme: "dark" });
-  await context.addInitScript((view) => {
+  await context.addInitScript(() => {
     // Headless Chromium blocks notifications, which the sidebar would show in red.
     localStorage.setItem("gripi:notifications-disabled", "true");
-    localStorage.setItem("gripi:conversation-view", view);
-  }, view);
+  });
   const page = await context.newPage();
   await page.goto(`${baseURL}/?session=${encodeURIComponent(session)}`);
   await page.waitForTimeout(500);
-  await page.evaluate((text) => {
+  await page.evaluate(({ text, openActivity }) => {
+    // Each toggle rebuilds the summaries, so this looks for the next closed one each time.
+    for (let toggle; openActivity && (toggle = document.querySelector('[data-focus-activity-toggle][aria-expanded="false"]'));) toggle.click();
     document.activeElement?.blur();
     const scroll = document.getElementById("conversation-scroll");
     const target = [...scroll.querySelectorAll(".message")].find((message) => message.textContent.includes(text));
     scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12;
-  }, topText);
+  }, { text: topText, openActivity });
   await page.screenshot({ path: path.join(repoRoot, "docs", "images", file) });
   console.log(`Wrote docs/images/${file}`);
   await context.close();

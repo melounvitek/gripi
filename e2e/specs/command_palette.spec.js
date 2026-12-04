@@ -297,12 +297,6 @@ test("commands are named after what they would change", async ({ page, isMobile 
     await expect(row).toHaveAttribute("data-pinned", String(next));
   }
 
-  const brief = page.getByRole("group", { name: "Agent activity", exact: true }).getByRole("button", { name: "Brief", exact: true });
-  await run("Brief activity");
-  await expect(brief).toHaveAttribute("aria-pressed", "true");
-  await run("Full activity");
-  await expect(brief).toHaveAttribute("aria-pressed", "false");
-
   const sidebar = page.getByRole("complementary", { name: "Sessions" });
   await run("Hide sidebar");
   await expect(sidebar).toBeHidden();

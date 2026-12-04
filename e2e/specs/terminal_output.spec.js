@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { prompts, sessions, tool } from "../support/contract.mjs";
-import { expectRunFinished, selectSession, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, openActivity, selectSession, sendPrompt } from "../support/ui.mjs";
 
 test("renders a scrollable live and restored terminal transcript", async ({ page }) => {
   await page.goto("/");
@@ -28,6 +28,7 @@ function terminalCard(page) {
 }
 
 async function verifyExpandedTranscript(card) {
+  await openActivity(card.page(), card);
   await card.getByRole("button", { name: "Expand" }).click();
   const region = card.getByRole("region", { name: "Expanded tool output" });
   await expect(region).toContainText("Terminal history 01");

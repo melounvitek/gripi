@@ -24,7 +24,7 @@
 - A Pi-style composer with slash commands, `@` file completion, `!` shell commands, and image attachments.
 - Steer Pi or queue follow-ups while it is running.
 - A [quick session](docs/configuration.md#quick-sessions) for a question to Pi outside any project, which stays out of the sidebar, in a window over the page that lists the earlier ones, or incognito, which Gripi never saves.
-- A Brief view that collapses tool calls, results, and thinking into summaries.
+- Tool calls, results, and thinking collapsed into summaries, each of which opens to show them in full.
 - Find in conversation, model and thinking settings, and context usage.
 - Notifications when replies finish, including Web Push on phones.
 - A [`gripi` command](#command-line) that lets scripts and agents list sessions, send messages, and wait for replies.
@@ -98,7 +98,7 @@ The app connects to <http://localhost:4567> by default. Use **File → Add Serve
 
 There is no mobile app. On iPhone, open the gateway in Safari, tap **Share**, choose **Add to Home Screen**, turn on **Open as Web App**, and tap **Add** ([Apple’s guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)). On Android, open it in Chrome, choose **Add to Home screen** from the menu, and tap **Install**. Each gateway’s app is named after its [instance name](docs/configuration.md#instance-name). On iOS/iPadOS 16.4 or newer, the Home Screen app can receive [Web Push notifications](docs/configuration.md#web-push-notifications) for finished replies, even while it is closed. Notifications require HTTPS, such as [Tailscale Serve](docs/examples.md#https-through-tailscale-serve).
 
-<img width="360" alt="Gripi on a phone, showing a conversation in the Brief view" src="docs/images/gripi-mobile-screenshot.png" />
+<img width="360" alt="Gripi on a phone, showing a conversation" src="docs/images/gripi-mobile-screenshot.png" />
 
 ## Command line
 

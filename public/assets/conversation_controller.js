@@ -1,7 +1,6 @@
 import { enhanceMarkdownCodeBlocks, enhanceMessageLinks, revealGrowth } from "./dom.js";
 
 const USER_SCROLL_WINDOW_MS = 250;
-const CONVERSATION_VIEW_KEY = "gripi:conversation-view";
 
 export function appendQuote(draft, text) {
   const separator = !draft || draft.endsWith("\n\n") ? "" : draft.endsWith("\n") ? "\n" : "\n\n";
@@ -42,9 +41,6 @@ export class ConversationController {
     this.messageJumpSuppressionTimer = null;
     this.messageJumpSuppressionScrollEndListener = null;
     this.messageJumpSuppressionGeneration = 0;
-    // A quick session has no Brief/Full toggle and always shows Brief.
-    this.focusedView = this.document.body?.classList.contains("scratch-page") || false;
-    try { this.focusedView ||= this.window.localStorage?.getItem(CONVERSATION_VIEW_KEY) === "brief"; } catch (_error) {}
     this.focusedActivityRefreshFrame = null;
     this.focusedActivityTouchActive = false;
     this.activeActivityPositions = new Map();
@@ -74,21 +70,6 @@ export class ConversationController {
     this.bottomJumpControls = this.document.querySelector(".jump-controls--bottom");
     this.jumpToFirstButton = this.document.querySelector(".jump-to-first");
     this.jumpToLatestButton = this.document.querySelector(".jump-to-latest");
-    this.conversationPanel = this.document.querySelector(".conversation-panel");
-    this.viewToggle = this.document.querySelector("[data-conversation-view-toggle]");
-    this.applyFocusedView();
-    this.listen(this.viewToggle, "click", (event) => {
-      const option = event.target.closest?.("[data-conversation-view]");
-      if (!option) return;
-      const focusedView = option.dataset.conversationView === "brief";
-      if (focusedView === this.focusedView) return;
-      this.focusedView = focusedView;
-      try {
-        if (focusedView) this.window.localStorage.setItem(CONVERSATION_VIEW_KEY, "brief");
-        else this.window.localStorage.removeItem(CONVERSATION_VIEW_KEY);
-      } catch (_error) {}
-      this.applyFocusedView(true);
-    });
     this.lastScrollTop = this.element?.scrollTop || 0;
     this.scrollDirection = null;
     this.followOversizedMessageBottom = false;
@@ -236,8 +217,6 @@ export class ConversationController {
     this.bindingEpoch += 1;
     this.element = null;
     this.liveOutput = null;
-    this.conversationPanel = null;
-    this.viewToggle = null;
     this.autoScrollEnabled = true;
     this.forceBottomAutoScroll = false;
   }
@@ -388,45 +367,13 @@ export class ConversationController {
     textarea.dispatchEvent(new this.window.Event("input", { bubbles: true }));
   }
 
-  applyFocusedView(preserveScroll = false) {
-    const scrollRect = preserveScroll ? this.element?.getBoundingClientRect?.() : null;
-    const anchor = scrollRect && [...this.element.querySelectorAll(".message")]
-      .filter((message) => this.focusedViewMessage(message))
-      .find((message) => message.getBoundingClientRect().bottom > scrollRect.top);
-    const scrollSnapshot = scrollRect ? {
-      top: this.element.scrollTop,
-      nearBottom: this.nearBottom(),
-      anchor,
-      anchorOffset: anchor ? anchor.getBoundingClientRect().top - scrollRect.top : null
-    } : null;
-
-    this.conversationPanel?.classList.toggle("is-conversation-focused", this.focusedView);
-    this.viewToggle?.querySelectorAll("[data-conversation-view]").forEach((option) => {
-      option.setAttribute("aria-pressed", String(option.dataset.conversationView === (this.focusedView ? "brief" : "full")));
-    });
-    this.focusedActivitySignature = null;
-    this.refreshFocusedActivity();
-
-    if (!scrollSnapshot) return;
-    if (scrollSnapshot.nearBottom) {
-      this.element.scrollTop = this.element.scrollHeight;
-    } else if (scrollSnapshot.anchor) {
-      this.element.scrollTop += scrollSnapshot.anchor.getBoundingClientRect().top - scrollRect.top - scrollSnapshot.anchorOffset;
-    } else {
-      this.element.scrollTop = Math.min(scrollSnapshot.top, Math.max(0, this.element.scrollHeight - this.element.clientHeight));
-    }
-    this.autoScrollEnabled = scrollSnapshot.nearBottom;
-    this.forceBottomAutoScroll = false;
-    this.followOversizedMessageBottom = scrollSnapshot.nearBottom;
-    this.lastScrollTop = this.element.scrollTop;
-    this.updateJumpControls();
-  }
-
   focusedViewMessage(message) {
     // Shell commands the user ran with ! or !! are theirs, not Pi's activity.
     if (message.classList.contains("message--compaction") || message.classList.contains("message--bash-execution")) return true;
-    if (["message--thinking", "message--tool-preparation", "message--tool", "message--tool-call", "message--tool-transcript", "message--error", "message--tool-error"].some((name) => message.classList.contains(name))) return false;
-    return !["system", "status", "tool", "toolResult", "error"].includes(message.dataset.role);
+    // Errors of the run, such as a refused prompt, stay in view, as in Pi CLI; history marks them as tool errors too.
+    if (message.dataset.role === "error") return true;
+    if (["message--thinking", "message--tool-preparation", "message--tool", "message--tool-call", "message--tool-transcript", "message--tool-error"].some((name) => message.classList.contains(name))) return false;
+    return !["system", "status", "tool", "toolResult"].includes(message.dataset.role);
   }
 
   focusedActivityGroups(messages) {
@@ -511,8 +458,8 @@ export class ConversationController {
   }
 
   refreshActiveActivity(messages) {
-    const active = new Set(this.focusedView ? messages.filter((message) => message.hasAttribute("data-activity-active")) : []);
-    const keepGroup = this.focusedView && this.activityRunning;
+    const active = new Set(messages.filter((message) => message.hasAttribute("data-activity-active")));
+    const keepGroup = this.activityRunning;
     // Steps finished since the last refresh, including quick ones never seen running.
     const completed = messages.filter((message) => message.hasAttribute("data-activity-completed"));
     const finished = completed.findLast((message) => !this.completedMessages.has(message));
@@ -660,9 +607,8 @@ export class ConversationController {
       else group[0].before(summary);
       if (focusAnchor && group.includes(focusAnchor)) replacementFocus = header;
     });
-    if (activeToggle && !replacementFocus) replacementFocus = this.viewToggle?.querySelector('[aria-pressed="true"]');
     replacementFocus?.focus({ preventScroll: true });
-    if (this.focusedView && shouldScroll) this.scheduleAutoScroll();
+    if (shouldScroll) this.scheduleAutoScroll();
   }
 
   scheduleFocusedActivityRefresh() {

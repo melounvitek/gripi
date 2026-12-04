@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { hermes, sessions } from "../support/contract.mjs";
-import { expectRunFinished, liveMessage, message, selectSession, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, liveMessage, message, openActivity, selectSession, sendPrompt } from "../support/ui.mjs";
 
 // Each test talks in a new conversation, on the page that the Hermes panel shows.
 test.beforeEach(async ({ page }) => {
@@ -17,17 +17,21 @@ test("a Hermes reply streams with its thinking and tool, and stays after a reloa
   const reply = `${run.replyPrefix}${prompt}`;
   await sendPrompt(page, prompt);
 
-  await expect(page.locator("#live-output article.message--live.message--thinking").filter({ hasText: run.thought })).toBeVisible();
+  const thinking = page.locator("#live-output article.message--live.message--thinking").filter({ hasText: run.thought });
+  await expect(thinking).toBeAttached();
   await expect(liveMessage(page, "assistant", run.intro)).toBeVisible();
   const tool = liveMessage(page, "tool", run.tool);
   await expect(tool).toContainText(run.toolOutput);
   await expect(tool).not.toHaveClass(/message--tool-error/);
   await expect(liveMessage(page, "assistant", reply)).toBeVisible();
   await expectRunFinished(page);
+  await openActivity(page, thinking);
+  await openActivity(page, tool);
 
   await page.reload();
   await expect(message(page, "user", prompt)).toBeVisible();
-  await expect(page.locator("article.message--thinking").filter({ hasText: run.thought }).last()).toBeVisible();
+  await openActivity(page, page.locator("article.message--thinking").filter({ hasText: run.thought }).last());
+  await openActivity(page, page.locator("article").filter({ hasText: run.tool }).last());
   await expect(page.locator("article").filter({ hasText: run.tool }).last()).toContainText(run.toolOutput);
   await expect(message(page, "assistant", reply)).toHaveCount(1);
 });

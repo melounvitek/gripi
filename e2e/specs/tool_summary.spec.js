@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { prompts, sessions, tool } from "../support/contract.mjs";
-import { activityView, expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
+import { expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
 
 test.use({ hasTouch: true });
 
@@ -31,8 +31,6 @@ test("show the full wrapped tool command live and after reload", async ({ page }
   expect(Math.abs(emptyOutputSpacing)).toBeLessThanOrEqual(1);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expectFullCommand(card, { wrapped: true });
-  await showMessagesOnly(page);
   await expect(page.getByRole("region", { name: "Active now" })).toContainText(tool.longCommand);
   await expectFullCommand(card, { wrapped: true });
   delivery.phase = "output";
@@ -47,10 +45,7 @@ test("show the full wrapped tool command live and after reload", async ({ page }
   await expectCollapsedActivity(activity, card);
 
   await page.reload();
-  await activityView(page, "Full").click();
   const restoredCard = message(page, "assistant", "pi --no-session").last();
-  await expectFullCommand(restoredCard, { wrapped: true });
-  await showMessagesOnly(page);
   const restoredActivity = await activityFor(page, restoredCard);
   await expectCollapsedActivity(restoredActivity, restoredCard);
   await restoredActivity.locator("[data-focus-activity-toggle]").tap();
@@ -76,10 +71,6 @@ async function controlToolEvents(page) {
     await route.fulfill({ response, json: { ...payload, events } });
   });
   return delivery;
-}
-
-async function showMessagesOnly(page) {
-  await activityView(page, "Brief").click();
 }
 
 async function activityFor(page, card) {
