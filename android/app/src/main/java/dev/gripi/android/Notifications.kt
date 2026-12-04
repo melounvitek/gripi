@@ -29,6 +29,12 @@ data class PushNotification(val title: String, val body: String, val tag: String
     }
 }
 
+// Whether Android lets the app show notifications: they are on for the app and its channel.
+fun Context.notificationsAllowed(): Boolean {
+    val manager = getSystemService(NotificationManager::class.java)
+    return manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+}
+
 // Each server's notification with a tag replaces its earlier one without alerting again, as the browser's do.
 fun Context.show(server: Server, notification: PushNotification) {
     val manager = getSystemService(NotificationManager::class.java)

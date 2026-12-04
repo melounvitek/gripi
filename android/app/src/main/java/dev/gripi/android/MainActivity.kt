@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.provider.Settings
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -47,6 +48,7 @@ import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -74,6 +76,8 @@ class MainActivity : Activity() {
     private var pickedFiles: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: Pair<String, PermissionRequest>? = null
     private var askingForMicrophone = false
+    // A page's wait for Android's permission to notify, on its way to turning its notifications on.
+    private var notificationPermission: ((String?) -> Unit)? = null
     private val handler = Handler(Looper.getMainLooper())
     private var started = false
     private var spinnerFrame = 0
@@ -107,6 +111,7 @@ class MainActivity : Activity() {
         rebuildTabs()
         if (list.servers.isEmpty()) showForm(null) else select(list.activeId)
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack)
+        push.registerAll()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -201,6 +206,13 @@ class MainActivity : Activity() {
         val webView = WebView(this)
         // Before anything else, as WebView requires. Two servers on one host would share their cookies otherwise.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(webView, profileName(server.id))
+        // Before the page loads, which asks at once. Only the server's own page, in the main frame, has the bridge.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "gripiAndroid", setOf(origin(server.url)!!)) { _, message, _, isMainFrame, reply ->
+                val data = message.data
+                if (isMainFrame && data != null) push.receive(server.id, ReplyPage(reply), data, ::prepareNotifications)
+            }
+        }
         webView.tag = server.id
         webView.visibility = View.GONE
         webView.setBackgroundColor(getColor(R.color.background))
@@ -323,7 +335,52 @@ class MainActivity : Activity() {
         pickedFiles = null
     }
 
+    // What turning a server's notifications on needs first: Android's permission, which Android stops asking for after two
+    // denials, and a distributor. The app helps with either one missing.
+    private fun prepareNotifications(done: (error: String?) -> Unit) {
+        val asked = getPreferences(MODE_PRIVATE).getBoolean(ASKED_TO_NOTIFY, false)
+        when {
+            Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                (!asked || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) -> {
+                notificationPermission?.invoke("blocked")
+                notificationPermission = done
+                getPreferences(MODE_PRIVATE).edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ALLOW_NOTIFICATIONS)
+            }
+            !notificationsAllowed() -> {
+                dialog(
+                    AlertDialog.Builder(this)
+                        .setTitle("Notifications are blocked")
+                        .setMessage("Allow Gripi's notifications in Android's settings, then tap the bell again.")
+                        .setPositiveButton("Open settings") { _, _ ->
+                            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                        }
+                        .setNegativeButton("Cancel", null)
+                )
+                done("blocked")
+            }
+            !push.distributor.installed() -> {
+                dialog(
+                    AlertDialog.Builder(this)
+                        .setTitle("Notifications need ntfy")
+                        .setMessage("Gripi gets notifications through ntfy, a free app. Install it, then tap the bell again.")
+                        .setPositiveButton("Play Store") { _, _ -> openInBrowser("https://play.google.com/store/apps/details?id=io.heckel.ntfy") }
+                        .setNeutralButton("F-Droid") { _, _ -> openInBrowser("https://f-droid.org/packages/io.heckel.ntfy/") }
+                        .setNegativeButton("Cancel", null)
+                )
+                done("no-distributor")
+            }
+            else -> push.distributor.choose(this) { chosen -> done(if (chosen) null else "no-distributor") }
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == ALLOW_NOTIFICATIONS) {
+            val done = notificationPermission ?: return
+            notificationPermission = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) prepareNotifications(done) else done("blocked")
+            return
+        }
         if (requestCode != ALLOW_MICROPHONE) return
         askingForMicrophone = false
         val (id, request) = microphoneRequest ?: return
@@ -651,11 +708,20 @@ class MainActivity : Activity() {
                 closeScreen()
                 update(list.remove(server.id))
             }
-            .show()
-            .apply {
-                findViewById<TextView>(android.R.id.message).typeface = Typeface.MONOSPACE
-                listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE).forEach { getButton(it).isAllCaps = false }
-            }
+            .let(::dialog)
+    }
+
+    // Android's dialog, in the app's font.
+    private fun dialog(builder: AlertDialog.Builder) = builder.show().apply {
+        findViewById<TextView>(android.R.id.message).typeface = Typeface.MONOSPACE
+        listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach { getButton(it).isAllCaps = false }
+    }
+
+    // A page's end of the bridge, which is the same for each of its messages.
+    private data class ReplyPage(val proxy: JavaScriptReplyProxy) : Page {
+        // Only the bridge, which needs WEB_MESSAGE_LISTENER, gives proxies.
+        @SuppressLint("RequiresFeature")
+        override fun post(message: String) = proxy.postMessage(message)
     }
 
     companion object {
@@ -665,6 +731,8 @@ class MainActivity : Activity() {
 
         private const val PICK_FILES = 1
         private const val ALLOW_MICROPHONE = 2
+        private const val ALLOW_NOTIFICATIONS = 3
+        private const val ASKED_TO_NOTIFY = "askedToNotify"
 
         // Pi CLI's working spinner.
         private const val SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"

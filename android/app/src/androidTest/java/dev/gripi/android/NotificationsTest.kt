@@ -14,7 +14,6 @@ import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
-import androidx.test.rule.ServiceTestRule
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,16 +21,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.unifiedpush.android.connector.PushService
 import org.unifiedpush.android.connector.data.PushMessage
 
 @RunWith(AndroidJUnit4::class)
 class NotificationsTest : AppHarness() {
     @get:Rule
     val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
-
-    @get:Rule
-    val serviceRule = ServiceTestRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -41,8 +36,7 @@ class NotificationsTest : AppHarness() {
 
     // What the distributor hands the app once it decrypted a server's push.
     private fun push(server: String, payload: String, decrypted: Boolean = true) {
-        val binder = serviceRule.bindService(Intent(context, UnifiedPushService::class.java)) as PushService.PushBinder
-        binder.getService().onMessage(PushMessage(payload.toByteArray(), decrypted), server)
+        pushService().onMessage(PushMessage(payload.toByteArray(), decrypted), server)
     }
 
     // Without the summary that Android adds once it groups an app's notifications.

@@ -2,6 +2,7 @@ package dev.gripi.android
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.webkit.WebView
@@ -11,6 +12,7 @@ import androidx.test.espresso.ViewAssertion
 import androidx.test.espresso.ViewInteraction
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.ServiceTestRule
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -24,7 +26,9 @@ import org.hamcrest.Matchers.anyOf
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.startsWith
 import org.json.JSONObject
+import org.unifiedpush.android.connector.PushService
 import org.junit.After
+import org.junit.Rule
 import org.junit.Assert.assertTrue
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
@@ -35,9 +39,11 @@ class StubServer(val name: String, port: Int = 0) {
     private val server = MockWebServer()
     val paths = CopyOnWriteArrayList<String>()
 
-    // The attributes of the page's sidebar, which the tabs read, and anything else the test wants on the page.
+    // The attributes of the page's sidebar, which the tabs read, and anything else the test wants on the page, or a page of
+    // its own for a path.
     @Volatile var sidebar = ""
     @Volatile var extra = ""
+    val pages = mutableMapOf<String, String>()
 
     init {
         server.dispatcher = object : Dispatcher() {
@@ -46,6 +52,7 @@ class StubServer(val name: String, port: Int = 0) {
                 if (path == "/favicon.ico") return MockResponse().setResponseCode(404)
                 paths += path
                 if (path == "/download") return MockResponse().setHeader("Content-Disposition", "attachment; filename=a.bin").setBody("a")
+                pages[path]?.let { return MockResponse().setHeader("Content-Type", "text/html").setBody(it) }
                 return MockResponse().setHeader("Content-Type", "text/html").setBody(
                     """<!doctype html><title>$path</title><p>$path</p><aside class="session-sidebar" $sidebar></aside>$extra"""
                 )
@@ -66,6 +73,12 @@ abstract class AppHarness {
     private val stubs = mutableListOf<StubServer>()
     private val monitors = mutableListOf<Instrumentation.ActivityMonitor>()
     lateinit var scenario: ActivityScenario<MainActivity>
+
+    @get:Rule
+    val serviceRule = ServiceTestRule()
+
+    // The app's push service, which the distributor tells of endpoints and pushes.
+    fun pushService(): PushService = (serviceRule.bindService(Intent(context, UnifiedPushService::class.java)) as PushService.PushBinder).getService()
 
     fun stub(name: String, port: Int = 0) = StubServer(name, port).also { stubs += it }
 
@@ -108,6 +121,7 @@ abstract class AppHarness {
             save(ServerList())
             profilesToDelete = emptySet()
         }
+        context.getSharedPreferences("push", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     fun tab(name: String): ViewInteraction = onView(withContentDescription(anyOf(equalTo(name), startsWith("$name · "))))
