@@ -11,7 +11,7 @@ iPhone is out of scope. PC access (`gripi pc`) stays desktop-only.
 - [x] Open decisions answered (below)
 - [x] Round 1: tabs and servers
 - [x] Round 2: notifications
-- [ ] Round 3: release and docs
+- [x] Round 3: release and docs
 - [ ] Cleanup done, this file deleted
 
 ## What the proof of concept showed
@@ -180,12 +180,24 @@ Found in round 2:
 
 ### Round 3: release and docs
 
-- [ ] Release signing key, as decided above; workflow on `android-v<N>` tags builds the signed APK and attaches it to a GitHub release
-- [ ] Upgrade test: install release N, then N+1 over it, and check that logins and notifications stay
-- [ ] README: Phone section (install the APK, allow installing from the browser, install ntfy, add servers, turn off notifications in old home-screen apps to avoid duplicates), Updating, Uninstalling
-- [ ] `docs/configuration.md`: Web Push notifications, Access approval (the app is a new device for each server)
-- [ ] `docs/testing.md`: Android tasks and the emulator
-- [ ] `TODO.md`: the follow-ups below
+- [x] Release signing key, as decided above; workflow on `android-v<N>` tags builds the signed APK and attaches it to a GitHub release
+- [x] Upgrade test: install release N, then N+1 over it, and check that logins and notifications stay
+- [x] README: Phone section (install the APK, allow installing from the browser, install ntfy, add servers, turn off notifications in old home-screen apps to avoid duplicates), Updating, Uninstalling
+- [x] `docs/configuration.md`: Web Push notifications, Access approval (the app is a new device for each server)
+- [x] `docs/testing.md`: Android tasks and the emulator
+- [x] `TODO.md`: the follow-ups below
+
+Deviations in round 3:
+
+- The key is a PKCS12 keystore with RSA 4096 under the alias `gripi`, valid until 2054, in `~/gripi-android-signing/` with its `password.txt`. The repository's secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` hold it. Gradle reads the keystore's path from `ANDROID_KEYSTORE_FILE` and its password from `ANDROID_KEYSTORE_PASSWORD`, and refuses to package a release without them.
+- `versionCode` and `versionName` come from `-PversionCode=N`, 1 without it, and `BuildConfig.COMMIT` from `-Pcommit`, which the workflow passes, `null` without it, as the desktop app's unpackaged builds have none. Gradle doesn't run `git` itself, so a source archive builds too.
+- The workflow has not run yet, as it needs a pushed tag; actionlint and shellcheck pass. The README links to `releases/latest/download/gripi.apk`, which works as long as the Android releases are the repository's only ones.
+- The README no longer explains adding a gateway to Android's home screen from Chrome, in favour of the app. `docs/configuration.md` says that Web Push needs HTTPS in a browser; the app's notifications over plain http were not tried.
+
+Found in round 3:
+
+- The upgrade test ran release 1, then 2, on the emulator against a gateway of this branch with notifications through real ntfy: the update kept the server, its login, the bell on and its notifications. A release refuses to install over a debug build (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), as they're signed with different keys.
+- A throwaway gateway for such tests: `tmp/gripi` from `mise run build-go`, started with `HOME`, `GRIPI_ENV_PATH`, `GRIPI_ADMIN_PASSWORD` and `GRIPI_PORT` of its own, and reached from the emulator at `http://localhost:<port>` after `adb reverse tcp:<port> tcp:<port>`. It must run from the checkout's `tmp/gripi`.
 
 ## Testing
 
@@ -231,4 +243,5 @@ Local emulator on gripi-office: SDK in `~/Android/Sdk`, AVD `gripi` (Android 16,
 - [ ] Turn off the APK download: `tailscale serve --https=8445 off`
 - [ ] Remove the PoC's and the emulator's approvals from each server's `~/.pi/gripi/browser-access.json`; their push subscriptions go with them
 - [ ] Decide on the old vit1 route on gripi-office (`:8444`, `vit1-gripi-proxy.service`, `vit1-gripi-link.socket`) and run `systemctl --user reset-failed`
+- [ ] Save `~/gripi-android-signing/` in Bitwarden, then delete it from gripi-office
 - [ ] Delete this file
