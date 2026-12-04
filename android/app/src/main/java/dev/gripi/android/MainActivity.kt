@@ -72,6 +72,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var spinnerFrame = 0
     private lateinit var root: FrameLayout
+    private lateinit var main: LinearLayout
     private lateinit var tabLine: LinearLayout
     private lateinit var tabScroller: HorizontalScrollView
     private lateinit var pages: FrameLayout
@@ -145,7 +146,7 @@ class MainActivity : Activity() {
             addView(more, LinearLayout.LayoutParams(dp(44), MATCH_PARENT))
         }
         pages = FrameLayout(this)
-        val main = LinearLayout(this).apply {
+        main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
             addView(rule(), LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
@@ -208,7 +209,7 @@ class MainActivity : Activity() {
                     pages.removeView(view)
                     view.destroy()
                     addWebView(current)
-                    if (current.id == list.activeId) select(current.id)
+                    if (current.id == list.activeId && screens.isEmpty()) select(current.id)
                 }
                 return true
             }
@@ -477,17 +478,23 @@ class MainActivity : Activity() {
         show()
     }
 
+    // The tabs and pages under a screen are out of sight, so the page in front loses focus and its keyboard.
     private fun openScreen(screen: View) {
+        main.visibility = View.INVISIBLE
         screens.lastOrNull()?.visibility = View.GONE
         screens.addLast(screen)
         root.addView(screen)
+        window.insetsController?.hide(WindowInsets.Type.ime())
     }
 
     private fun closeScreen() {
         root.removeView(screens.removeLast())
         screens.lastOrNull()?.visibility = View.VISIBLE
         window.insetsController?.hide(WindowInsets.Type.ime())
-        if (screens.isEmpty()) select(list.activeId)
+        if (screens.isEmpty()) {
+            main.visibility = View.VISIBLE
+            select(list.activeId)
+        }
     }
 
     private fun closeAllScreens() {

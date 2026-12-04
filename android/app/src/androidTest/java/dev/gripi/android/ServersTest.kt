@@ -67,6 +67,18 @@ class ServersTest : AppHarness() {
     }
 
     @Test
+    fun thePageUnderTheServersListIsNotLookedAt() {
+        launch(stub("office"))
+        eventually { assertEquals("true", js("office", "document.hasFocus()")) }
+
+        openServers()
+        eventually { assertEquals("false", js("office", "document.hasFocus()")) }
+        onScreen(withContentDescription("Back")).perform(click())
+
+        eventually { assertEquals("true", js("office", "document.hasFocus()")) }
+    }
+
+    @Test
     fun serversMoveUpAndDownInTheListAndOnTheTabs() {
         launch(stub("office"), stub("jb-mac"), stub("jb-devbox"))
         openServers()
