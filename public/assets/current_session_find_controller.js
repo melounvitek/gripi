@@ -145,9 +145,10 @@ export class CurrentSessionFindController {
     else body.replaceChildren(...expanded.originalBodyNodes.map((node) => node.cloneNode(true)));
   }
 
-  // A match among a closed summary's hidden blocks opens the summary.
-  revealActivity(match) {
+  // A match among a closed summary's hidden blocks opens the summary, except the one the user closed, until find moves.
+  revealActivity(match, moved) {
     const group = match?.root.closest("[data-focus-activity-group]")?.dataset.focusActivityGroup;
+    if (!moved && group === this.conversation.closedActivity?.dataset.focusActivityGroup) return;
     const toggle = group && this.conversation.element.querySelector(`[data-focus-activity-summary="${group}"] [data-focus-activity-toggle][aria-expanded="false"]`);
     if (toggle && match.root.getClientRects().length === 0) this.conversation.toggleFocusedActivity(toggle);
   }
@@ -214,13 +215,12 @@ export class CurrentSessionFindController {
     this.observer.observe(this.conversation.element, { childList: true, subtree: true, characterData: true });
   }
 
-  // Only moving to a match opens its summary, so one closed while finding stays closed when the page refreshes the matches.
-  renderHighlights(revealActivity = true) {
+  renderHighlights(moved = true) {
     this.observer?.disconnect();
     this.removeHighlights();
     const activeMatch = this.matches[this.index];
     this.restoreToolOutput(activeMatch?.collapse);
-    if (revealActivity) this.revealActivity(activeMatch);
+    this.revealActivity(activeMatch, moved);
     this.revealToolOutput(activeMatch);
     const spoken = activeMatch?.root.closest(".message-spoken");
     if (spoken) spoken.open = true;

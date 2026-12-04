@@ -277,7 +277,8 @@ test("joins the latest activity summary into the active group", async ({ page })
 test("an open summary stays at the top while its blocks scroll past, and closes from there", async ({ page }) => {
   const deliver = await liveEvents(page);
   const output = Array.from({ length: 40 }, (_, index) => `Output line ${index + 1}`).join("\n");
-  const tools = Array.from({ length: 10 }, (_, index) => call(`pinned-${index}`, "bash", { command: `inspect part ${index}` }));
+  // Long commands wrap in a narrower conversation, which moves the blocks below them.
+  const tools = Array.from({ length: 10 }, (_, index) => call(`pinned-${index}`, "bash", { command: `inspect part ${index} ${"--with-a-long-option ".repeat(8)}` }));
   const reply = assistant([{ type: "text", text: `All ten parts inspected.\n\n${Array.from({ length: 40 }, (_, index) => `Finding ${index + 1}.`).join("\n\n")}` }]);
   await deliver({ type: "agent_start" }, { type: "message_start", message: assistant(tools) }, { type: "message_end", message: assistant(tools) }, ...tools.flatMap((tool) => [start(tool.id, tool.name, tool.arguments), end(tool.id, tool.name, output)]), { type: "message_start", message: reply }, { type: "message_end", message: reply }, { type: "agent_end" });
   await expect(page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." })).toBeVisible();
@@ -301,6 +302,14 @@ test("an open summary stays at the top while its blocks scroll past, and closes 
   await expect.poll(async () => summary.evaluate((element, card) => element.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom, await last.elementHandle())).toBeLessThanOrEqual(1);
   await scrollTo(await page.locator(".message--assistant").filter({ hasText: "All ten parts inspected." }).elementHandle());
   await expect(summary).not.toBeInViewport();
+  // The conversation widening without a window resize, as when the Hermes panel's divider moves, moves that end too.
+  const lastBottomFromTop = () => last.evaluate((card) => card.getBoundingClientRect().bottom - document.querySelector("#conversation-scroll").getBoundingClientRect().top);
+  await scroller.evaluate((element) => { element.style.width = "40%"; });
+  await scroller.evaluate((element, card) => { element.scrollTop += card.getBoundingClientRect().bottom - element.getBoundingClientRect().top - 20; }, await last.elementHandle());
+  await expect.poll(lastBottomFromTop).toBeLessThan(40);
+  await scroller.evaluate((element) => { element.style.width = ""; });
+  await expect.poll(lastBottomFromTop).toBeLessThan(0);
+  await expect.poll(async () => summary.evaluate((element, card) => element.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom, await last.elementHandle())).toBeLessThanOrEqual(1);
 
   // Closing it from the top keeps it in view, as close to the top as what follows allows.
   await scrollTo(await page.locator('[data-tool-call-id="pinned-5"]').elementHandle());
@@ -310,6 +319,23 @@ test("an open summary stays at the top while its blocks scroll past, and closes 
   await expect(first).toBeHidden();
   await expect(summary).toBeInViewport();
   await expect(summary).not.toHaveClass(/is-pinned/);
+});
+
+test("a find match in a running step stays in view once the step retires into its summary", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const tools = [call("found-step", "bash", { command: "inspect logs" })];
+  const progress = { type: "tool_execution_update", toolCallId: "found-step", toolName: "bash", partialResult: { content: [{ type: "text", text: "needle-in-running-output" }] } };
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant(tools) }, { type: "message_end", message: assistant(tools) }, start("found-step", "bash", tools[0].arguments), progress);
+  await expect(activeGroup(page)).toContainText("needle-in-running-output");
+  await page.keyboard.press("Control+f");
+  await page.getByRole("searchbox", { name: "Find in conversation" }).fill("needle-in-running");
+  await expect(page.locator("[data-current-session-find-count]")).toHaveText("1 / 1");
+  const match = page.locator(".current-session-find-match.is-active");
+  await expect(match).toBeVisible();
+  await deliver(end("found-step", "bash", "needle-in-running-output"), { type: "agent_end" });
+  await expect(activeGroup(page)).toHaveCount(0);
+  await expect(await activityToggle(page, page.locator('[data-tool-call-id="found-step"]'))).toHaveAttribute("aria-expanded", "true");
+  await expect(match).toBeVisible();
 });
 
 test("keeps keyboard focus on the joined summary toggle when it moves", async ({ page }) => {

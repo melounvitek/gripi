@@ -21,6 +21,9 @@ export class ConversationController {
     this.historyAbortController = null;
     this.historyIntersectionObserver = null;
     this.historyRequestGeneration = 0;
+    this.resizeObserver = null;
+    // The first block of the summary that the user closed last, which find leaves closed until it moves to a match.
+    this.closedActivity = null;
     this.olderWindowPromise = null;
     this.historyWindowAfterCursor = null;
     this.olderHistoryPromise = null;
@@ -76,10 +79,12 @@ export class ConversationController {
     if (!this.element) return;
 
     this.syncScrollbarGutter();
-    this.listen(this.window, "resize", () => {
-      this.syncScrollbarGutter();
-      this.pinOpenSummaries();
-    });
+    this.listen(this.window, "resize", () => this.syncScrollbarGutter());
+    // Such as when the Hermes panel's divider moves, which reflows the conversation without resizing the window.
+    if (this.window.ResizeObserver) {
+      this.resizeObserver = new this.window.ResizeObserver(() => this.pinOpenSummaries());
+      this.resizeObserver.observe(this.element);
+    }
 
     this.listen(this.element, "click", (event) => {
       const toggle = event.target.closest?.("[data-focus-activity-toggle]");
@@ -199,6 +204,8 @@ export class ConversationController {
     this.historyAbortController = null;
     this.historyIntersectionObserver?.disconnect();
     this.historyIntersectionObserver = null;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.olderWindowPromise = null;
     this.historyWindowAfterCursor = null;
     this.olderHistoryPromise = null;
@@ -648,7 +655,9 @@ export class ConversationController {
     const firstMessage = this.element.querySelector(`[data-focus-activity-group="${summary.dataset.focusActivitySummary}"]`);
     // The toggle, as a summary in the running group has no box of its own.
     const top = toggle.getBoundingClientRect().top;
-    toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+    const expanded = toggle.getAttribute("aria-expanded") !== "true";
+    toggle.setAttribute("aria-expanded", String(expanded));
+    this.closedActivity = expanded ? null : firstMessage;
     this.focusedActivitySignature = null;
     this.refreshFocusedActivity();
     // The toggle stays where it was tapped, rather than the view following the latest output, also when an open
