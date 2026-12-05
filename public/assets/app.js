@@ -190,6 +190,8 @@ let sessionViewGeneration = 0;
 const sessionSwitchGeneration = new AsyncGeneration();
 let sessionSwitchAbortController = null;
 let sessionPreload = null;
+// Where each session was scrolled to when this tab last left it, so returning to it keeps the place.
+const sessionScrollSnapshots = new Map();
 let sessionNavigationPending = false;
 let promptSubmissionGeneration = 0;
 let sessionStatusRequestVersion = 0;
@@ -3032,7 +3034,10 @@ function detachSession(paths = [currentSessionPath()]) {
 
 // used marks a switch that the user starts, whose session they use at this computer.
 async function switchSession(url, { push = true, focus = true, preserveScroll = false, findQuery = null, used = false } = {}) {
-  const scrollSnapshot = preserveScroll ? conversationScrollSnapshot() : null;
+  const leftScrollSnapshot = conversationScrollSnapshot();
+  const scrollSnapshot = preserveScroll ? leftScrollSnapshot : null;
+  // After Back or Forward the address is already the next session's, so the composer's says which one is shown.
+  if (leftScrollSnapshot && promptSessionInput?.value) sessionScrollSnapshots.set(promptSessionInput.value, leftScrollSnapshot);
   persistStoredComposerDraft();
   sidebarController.invalidate({ clearSessionsLimit: true });
   sidebarController.stopPiSearchOutside(url);
@@ -3075,7 +3080,11 @@ async function switchSession(url, { push = true, focus = true, preserveScroll = 
       document.title = payload.title ? `${payload.title} · Gripi` : "Gripi";
     }
     sidebarController.closeMobile();
-    initializeSessionView({ focus, scrollSnapshot, findQuery, used });
+    const returnSnapshot = sessionScrollSnapshots.get(payload.session);
+    // Older messages loaded by scrolling up are not in the opened page, and opened tool blocks are closed again,
+    // where the bare offset would land on another message.
+    const returnAnchor = returnSnapshot?.anchorFingerprint && conversationScroll?.querySelector(`[data-message-fingerprint="${CSS.escape(returnSnapshot.anchorFingerprint)}"]`);
+    initializeSessionView({ focus, scrollSnapshot: scrollSnapshot || (returnAnchor?.getClientRects().length ? returnSnapshot : null), findQuery, used });
     if (refreshRequestVersion !== sidebarController.refreshRequestVersion) sidebarController.scheduleRefresh(0);
     return true;
   } catch (_error) {
@@ -3848,12 +3857,14 @@ function restorePreservedConversationScroll(scrollSnapshot) {
 
   const anchor = scrollSnapshot.anchorFingerprint && [...conversationScroll.querySelectorAll("[data-message-fingerprint]")]
     .find((message) => message.dataset.messageFingerprint === scrollSnapshot.anchorFingerprint);
-  if (anchor) {
-    const scrollTop = conversationScroll.getBoundingClientRect().top;
-    conversationScroll.scrollTop += anchor.getBoundingClientRect().top - scrollTop - scrollSnapshot.anchorOffset;
-  } else {
-    conversationScroll.scrollTop = Math.min(scrollSnapshot.top, Math.max(0, conversationScroll.scrollHeight - conversationScroll.clientHeight));
-  }
+  conversationController.withProgrammaticScroll(() => {
+    if (anchor) {
+      const scrollTop = conversationScroll.getBoundingClientRect().top;
+      conversationScroll.scrollTop += anchor.getBoundingClientRect().top - scrollTop - scrollSnapshot.anchorOffset;
+    } else {
+      conversationScroll.scrollTop = Math.min(scrollSnapshot.top, Math.max(0, conversationScroll.scrollHeight - conversationScroll.clientHeight));
+    }
+  });
   conversationController.stopAutoFollow();
   return true;
 }
@@ -3914,7 +3925,10 @@ function initializeSessionView({ focus = true, scrollSnapshot = null, findQuery 
     refreshSessionStatus(generation).catch(() => {});
     restoreSessionLiveState();
     scheduleNextEventPoll(0);
-    if (!scrollSnapshot || scrollSnapshot.nearBottom) conversationController.positionInitialAtBottom();
+    // Restored now and again once terminal output has its height, so leaving in between keeps the place too.
+    const scrollRestored = restorePreservedConversationScroll(scrollSnapshot);
+    if (!scrollRestored) conversationController.positionInitialAtBottom();
+    const scrollInputAt = conversationController.scrollInputAt;
     const focusedElement = document.activeElement;
     requestAnimationFrame(async () => {
       await liveMessageRenderer.terminalHydration;
@@ -3924,7 +3938,9 @@ function initializeSessionView({ focus = true, scrollSnapshot = null, findQuery 
       resizePromptTextarea();
       const focusUnchanged = document.activeElement === focusedElement;
       if (focus && focusUnchanged) syncComposerFocus();
-      if (!restorePreservedConversationScroll(scrollSnapshot)) conversationController.forceInitialBottomFollow();
+      if (!scrollRestored) conversationController.forceInitialBottomFollow();
+      // The user's own scroll in between stays, as it does on the way to the bottom.
+      else if (conversationController.scrollInputAt === scrollInputAt) restorePreservedConversationScroll(scrollSnapshot);
       if (findQuery && focusUnchanged) currentSessionFindController.show(findQuery).catch(() => {});
     });
   }

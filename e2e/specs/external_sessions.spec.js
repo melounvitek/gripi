@@ -551,6 +551,41 @@ for (const touch of [false, true]) {
   });
 }
 
+test("returning to a session keeps where it was scrolled to", async ({ page, copiedSession }) => {
+  test.setTimeout(45_000);
+  for (let index = 0; index < 90; index++) await appendCLIReply(copiedSession.file, `Scrolled reply ${index}`);
+  await page.goto(copiedSession.url);
+  const conversation = page.locator("#conversation-scroll");
+  const anchor = message(page, "assistant", "Scrolled reply 75");
+  await expect(anchor).toBeVisible();
+  const anchorOffset = () => anchor.evaluate((element) => element.getBoundingClientRect().top - element.closest("#conversation-scroll").getBoundingClientRect().top);
+  const switchAwayAndBack = async () => {
+    await sessionLink(page, new URL(copiedSession.backgroundURL).searchParams.get("session")).click();
+    await expect(page.getByRole("heading", { level: 1, name: sessions.marker })).toBeVisible();
+    await sessionLink(page, copiedSession.file).click();
+    await expect(page.getByRole("heading", { level: 1, name: copiedSession.title })).toBeVisible();
+  };
+
+  await anchor.evaluate((element) => {
+    const scroll = element.closest("#conversation-scroll");
+    scroll.dispatchEvent(new WheelEvent("wheel", { deltaY: -1000 }));
+    scroll.scrollTop += element.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 100;
+  });
+  const offset = await anchorOffset();
+  await switchAwayAndBack();
+  await expect.poll(async () => Math.abs(await anchorOffset() - offset)).toBeLessThan(2);
+
+  // Older messages loaded by scrolling up are not in the reopened page, so it opens at the latest reply instead.
+  await conversation.evaluate((element) => {
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -1000 }));
+    element.scrollTop = 0;
+  });
+  await expect(conversation).toHaveAttribute("data-has-older-messages", "false");
+  await conversation.evaluate((element) => { element.scrollTop = 0; });
+  await switchAwayAndBack();
+  await expect.poll(() => conversation.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(5);
+});
+
 function sessionLink(page, file) {
   return page.locator(`a.session[data-session-path="${file}"]`);
 }
