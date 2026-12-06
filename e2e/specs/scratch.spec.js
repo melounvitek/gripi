@@ -174,6 +174,28 @@ test("what the composer holds stays as incognito turns on and off", async ({ pag
   await expect(composer).toHaveValue(`${draft} and more`);
 });
 
+test("the window's title stays whole beside a long name, and narrows to its bolt on a phone", async ({ page }) => {
+  await openScratch(page);
+  const frame = scratch(page);
+  await sendPrompt(frame, "Running a DB query on a host far away, capturing the CPU and load averages over the last hours");
+  await expectRunFinished(frame);
+  const heading = frame.getByRole("heading", { name: "Quick session" });
+  await expect(heading).toHaveText("Quick session");
+  expect(await heading.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveAttribute("title", "Quick session");
+  await expect(frame.getByText("Quick session", { exact: true })).toBeHidden();
+
+  // There, the incognito note stays clear of the corner that stop and × take.
+  await frame.getByRole("button", { name: "+ new" }).click();
+  await startIncognito(page);
+  const note = await frame.getByText("incognito · not saved").boundingBox();
+  const title = await frame.locator(".scratch-title").boundingBox();
+  expect(note.x + note.width).toBeLessThanOrEqual(title.x + title.width);
+});
+
 test("a scratch session's first message counts when the page restores it from the gateway after missed events", async ({ page }) => {
   const question = `Scratch question ${Date.now()}`;
   await openScratch(page);
