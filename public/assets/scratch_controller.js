@@ -17,6 +17,7 @@ export class ScratchController {
     this.returnFocus = null;
     this.working = false;
     this.sidebarSession = null;
+    this.draft = "";
   }
 
   initialize() {
@@ -31,6 +32,14 @@ export class ScratchController {
     this.frame.addEventListener("load", () => {
       const source = this.frame.getAttribute("src");
       if (!source || source === "about:blank") return;
+      // The new session's composer takes the text that the last one held, which stays only in memory, and grows to fit
+      // it, as if typed.
+      const composer = this.draft && this.frame.contentDocument?.querySelector(".prompt-form textarea[name='message']");
+      if (composer) {
+        composer.value = this.draft;
+        composer.dispatchEvent(new this.frame.contentWindow.Event("input", { bubbles: true }));
+        this.draft = "";
+      }
       this.overlay.classList.remove("is-loading");
       if (this.shown()) this.focusFrame();
     });
@@ -45,7 +54,10 @@ export class ScratchController {
       if (event.origin !== this.window.location.origin || event.source !== this.frame.contentWindow) return;
       if (event.data === "gripi:scratch-hide") this.hide();
       if (event.data === "gripi:scratch-new-session") this.requestNewSession();
-      if (event.data?.scratchOpen) this.startOver(event.data.scratchOpen).catch(() => this.hide());
+      if (event.data?.scratchOpen) {
+        this.draft = event.data.draft || "";
+        this.startOver(event.data.scratchOpen).catch(() => this.hide());
+      }
       // The frame's page, rather than its src, names the session, which may have started over in it.
       if (event.data === "gripi:scratch-continue") this.continueInProject(new URL(this.frame.contentWindow.location.href).searchParams.get("session"));
       if (event.data === "gripi:scratch-working") this.markWorking(true);
@@ -161,8 +173,9 @@ export class ScratchController {
       if (event.target.closest("[data-scratch-continue]")) this.tellOverlay("gripi:scratch-continue");
       const recent = event.target.closest("[data-scratch-open]");
       if (recent) this.openRecent(recent);
+      // Turning incognito on or off starts another session, which takes what the composer holds.
       const incognito = event.target.closest("[data-scratch-incognito-toggle]");
-      if (incognito) this.tellOverlay({ scratchOpen: incognito.dataset.scratchIncognitoToggle === "leave" ? { new: "1" } : { incognito: "1" } });
+      if (incognito) this.tellOverlay({ scratchOpen: incognito.dataset.scratchIncognitoToggle === "leave" ? { new: "1" } : { incognito: "1" }, draft: this.document.querySelector(".prompt-form textarea[name='message']")?.value });
     });
     this.window.addEventListener("message", (event) => {
       if (event.origin !== this.window.location.origin || event.source !== this.window.parent) return;

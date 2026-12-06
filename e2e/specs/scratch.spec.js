@@ -153,6 +153,27 @@ test("the incognito toggle keeps its size when hovered", async ({ page }) => {
   expect(await toggle.boundingBox()).toEqual(box);
 });
 
+test("what the composer holds stays as incognito turns on and off", async ({ page }) => {
+  const draft = "Half a question\nwith a second line";
+  await openScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  await composer.fill(draft);
+  await startIncognito(page);
+  await expect(composer).toHaveValue(draft);
+  await expect(composer).toBeFocused();
+
+  // The browser keeps nothing of it.
+  const stored = await page.evaluate(() => JSON.stringify({ ...window.localStorage }) + JSON.stringify({ ...window.sessionStorage }));
+  expect(stored).not.toContain("Half a question");
+
+  await composer.press("End");
+  await composer.pressSequentially(" and more");
+  await frame.getByRole("button", { name: "leave incognito" }).click();
+  await expect(frame.getByRole("button", { name: "go incognito" })).toBeVisible();
+  await expect(composer).toHaveValue(`${draft} and more`);
+});
+
 test("a scratch session's first message counts when the page restores it from the gateway after missed events", async ({ page }) => {
   const question = `Scratch question ${Date.now()}`;
   await openScratch(page);
