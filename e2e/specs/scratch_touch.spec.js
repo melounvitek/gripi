@@ -80,14 +80,14 @@ test("on a phone, one tap on a scratch reply's link to a session opens it in the
   await expect(page.locator(".session-header-name")).toHaveText(sessions.history);
 });
 
-test("on a phone, one tap continues a scratch session in a project", async ({ page }) => {
+test("on a phone, one tap moves a scratch session to a project", async ({ page }) => {
   await openScratch(page);
   const frame = scratch(page);
   await sendPrompt(frame, "Scratch question for a project");
   await expectRunFinished(frame);
 
-  await frame.getByRole("button", { name: "continue in project…" }).tap();
-  const dialog = page.getByRole("dialog", { name: "Continue in project" });
+  await frame.getByRole("button", { name: "move to project…" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Move to project" });
   await expect(dialog).toBeVisible();
   const continuation = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/continue");
   await dialog.locator("[data-new-session-project]").first().tap();

@@ -205,7 +205,7 @@ test("a scratch session's first message counts when the page restores it from th
   await expect(message(frame, "assistant", replies.standard)).toBeVisible();
   await expect(frame.locator("[data-scratch-name]")).toHaveText(question);
   await expect(frame.getByRole("button", { name: "go incognito" })).toBeHidden();
-  await expect(frame.getByRole("button", { name: "continue in project…" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "move to project…" })).toBeVisible();
   await page.unroute(/\/events(?:\?|$)/);
 });
 
@@ -271,7 +271,7 @@ test("a scratch reply's link to a session opens it in the page, and the scratch 
   await expect(scratch(page).getByRole("link", { name: "the history session" })).toBeVisible();
 });
 
-test("a scratch session continues in a project, and leaves the scratch sessions", async ({ page }) => {
+test("a scratch session moves to a project, and leaves the scratch sessions", async ({ page }) => {
   const question = `Scratch question for a project ${Date.now()}`;
   await openScratch(page);
   const frame = scratch(page);
@@ -280,17 +280,17 @@ test("a scratch session continues in a project, and leaves the scratch sessions"
   await expectRunFinished(frame);
 
   // The picker opens over the scratch window, and Esc goes back to it.
-  const continueButton = frame.getByRole("button", { name: "continue in project…" });
-  await continueButton.click();
-  const dialog = page.getByRole("dialog", { name: "Continue in project" });
+  const moveButton = frame.getByRole("button", { name: "move to project…" });
+  await moveButton.click();
+  const dialog = page.getByRole("dialog", { name: "Move to project" });
   await expect(dialog).toContainText("Pi copies this quick session into the folder you pick, and Gripi discards it. Files that Pi made in the quick session's folder stay behind.");
-  await expect(dialog.locator("[data-new-session-hint]")).toHaveText("↑↓ navigate · enter continue · ctrl+1…9 continue directly · esc cancel");
+  await expect(dialog.locator("[data-new-session-hint]")).toHaveText("↑↓ navigate · enter move · ctrl+1…9 move directly · esc cancel");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(overlay(page)).toBeVisible();
   await expect(frame.getByLabel(/^Message to Pi$/)).toBeFocused();
 
-  await continueButton.click();
+  await moveButton.click();
   const project = dialog.locator("[data-new-session-project]").first();
   const cwd = await project.getAttribute("data-new-session-project");
   const continuation = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/continue");

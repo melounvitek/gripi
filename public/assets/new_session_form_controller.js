@@ -39,13 +39,13 @@ export class NewSessionFormController {
   }
 
   // fork is the { path, name } of a session whose folder is gone, which moves as Pi's copy of it into the folder picked
-  // here, or the { path, scratch: true } of the user's scratch session, which continues there as Pi's copy of it.
+  // here, or the { path, scratch: true } of the user's scratch session, which moves there as Pi's copy of it too.
   open(form, fork) {
     if (!form?._newSessionFormState) return;
     Object.assign(form._newSessionFormState, { expanded: false, fork });
     form.querySelector("[data-new-session-fork-from]").value = fork?.path || "";
     form.setAttribute("action", fork?.scratch ? "/scratch/continue" : "/sessions/new_at_cwd");
-    form.closest("[data-modal]").querySelector("#new-session-modal-title").textContent = fork?.scratch ? "Continue in project" : fork ? "Move to another folder" : "New session";
+    form.closest("[data-modal]").querySelector("#new-session-modal-title").textContent = fork?.scratch ? "Move to project" : fork ? "Move to another folder" : "New session";
     const note = form.querySelector("[data-new-session-fork-note]");
     if (fork?.scratch) note.textContent = "Pi copies this quick session into the folder you pick, and Gripi discards it. Files that Pi made in the quick session's folder stay behind.";
     else note.textContent = fork ? `Pi copies “${fork.name}” into the folder you pick, and Gripi deletes the original.` : "";
@@ -177,7 +177,7 @@ export class NewSessionFormController {
     projects.forEach((row) => { row.hidden = !visible.includes(row); });
     visible.forEach((row, index) => { row.querySelector(".new-session-key").textContent = index < 9 ? index + 1 : ""; });
     let selected = 0;
-    const start = state.fork?.scratch ? "continue" : state.fork ? "move" : "start";
+    const start = state.fork ? "move" : "start";
     if (browsing) {
       const where = this.displayPath(form, state.folder).replace(/(.)\/+$/, "$1");
       const name = (path) => path.slice(path.lastIndexOf("/") + 1);
@@ -202,7 +202,7 @@ export class NewSessionFormController {
       });
       // Only a folder row is ever preselected, so Enter never starts in the listed folder itself by accident.
       selected = folders.length ? Math.max(0, folders.findIndex((path) => name(path).toLowerCase() === query)) : -1;
-      if (state.listing && !state.listing.error) list.append(this.row("start", "·", `${{ start: "Start in", move: "Move to", continue: "Continue in" }[start]} ${where} itself`, state.folder));
+      if (state.listing && !state.listing.error) list.append(this.row("start", "·", `${start === "move" ? "Move to" : "Start in"} ${where} itself`, state.folder));
       const up = this.parent(state.folder);
       if (up !== state.folder) list.append(this.row("up", "↑", `Up to ${this.displayPath(form, up)}`, up));
       if (projects.length) list.append(this.row("back", "←", "Back to projects"));
