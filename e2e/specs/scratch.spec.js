@@ -153,6 +153,49 @@ test("the incognito toggle keeps its size when hovered", async ({ page }) => {
   expect(await toggle.boundingBox()).toEqual(box);
 });
 
+test("what the composer holds stays as incognito turns on and off", async ({ page }) => {
+  const draft = "Half a question\nwith a second line";
+  await openScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  await composer.fill(draft);
+  await startIncognito(page);
+  await expect(composer).toHaveValue(draft);
+  await expect(composer).toBeFocused();
+
+  // The browser keeps nothing of it.
+  const stored = await page.evaluate(() => JSON.stringify({ ...window.localStorage }) + JSON.stringify({ ...window.sessionStorage }));
+  expect(stored).not.toContain("Half a question");
+
+  await composer.press("End");
+  await composer.pressSequentially(" and more");
+  await frame.getByRole("button", { name: "leave incognito" }).click();
+  await expect(frame.getByRole("button", { name: "go incognito" })).toBeVisible();
+  await expect(composer).toHaveValue(`${draft} and more`);
+});
+
+test("the window's title stays whole beside a long name, and narrows to its bolt on a phone", async ({ page }) => {
+  await openScratch(page);
+  const frame = scratch(page);
+  await sendPrompt(frame, "Running a DB query on a host far away, capturing the CPU and load averages over the last hours");
+  await expectRunFinished(frame);
+  const heading = frame.getByRole("heading", { name: "Quick session" });
+  await expect(heading).toHaveText("Quick session");
+  expect(await heading.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveAttribute("title", "Quick session");
+  await expect(frame.getByText("Quick session", { exact: true })).toBeHidden();
+
+  // There, the incognito note stays clear of the corner that stop and × take.
+  await frame.getByRole("button", { name: "+ new" }).click();
+  await startIncognito(page);
+  const note = await frame.getByText("incognito · not saved").boundingBox();
+  const title = await frame.locator(".scratch-title").boundingBox();
+  expect(note.x + note.width).toBeLessThanOrEqual(title.x + title.width);
+});
+
 test("a scratch session's first message counts when the page restores it from the gateway after missed events", async ({ page }) => {
   const question = `Scratch question ${Date.now()}`;
   await openScratch(page);
@@ -162,7 +205,7 @@ test("a scratch session's first message counts when the page restores it from th
   await expect(message(frame, "assistant", replies.standard)).toBeVisible();
   await expect(frame.locator("[data-scratch-name]")).toHaveText(question);
   await expect(frame.getByRole("button", { name: "go incognito" })).toBeHidden();
-  await expect(frame.getByRole("button", { name: "continue in project…" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "move to project…" })).toBeVisible();
   await page.unroute(/\/events(?:\?|$)/);
 });
 
@@ -228,7 +271,7 @@ test("a scratch reply's link to a session opens it in the page, and the scratch 
   await expect(scratch(page).getByRole("link", { name: "the history session" })).toBeVisible();
 });
 
-test("a scratch session continues in a project, and leaves the scratch sessions", async ({ page }) => {
+test("a scratch session moves to a project, and leaves the scratch sessions", async ({ page }) => {
   const question = `Scratch question for a project ${Date.now()}`;
   await openScratch(page);
   const frame = scratch(page);
@@ -237,17 +280,17 @@ test("a scratch session continues in a project, and leaves the scratch sessions"
   await expectRunFinished(frame);
 
   // The picker opens over the scratch window, and Esc goes back to it.
-  const continueButton = frame.getByRole("button", { name: "continue in project…" });
-  await continueButton.click();
-  const dialog = page.getByRole("dialog", { name: "Continue in project" });
+  const moveButton = frame.getByRole("button", { name: "move to project…" });
+  await moveButton.click();
+  const dialog = page.getByRole("dialog", { name: "Move to project" });
   await expect(dialog).toContainText("Pi copies this quick session into the folder you pick, and Gripi discards it. Files that Pi made in the quick session's folder stay behind.");
-  await expect(dialog.locator("[data-new-session-hint]")).toHaveText("↑↓ navigate · enter continue · ctrl+1…9 continue directly · esc cancel");
+  await expect(dialog.locator("[data-new-session-hint]")).toHaveText("↑↓ navigate · enter move · ctrl+1…9 move directly · esc cancel");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(overlay(page)).toBeVisible();
   await expect(frame.getByLabel(/^Message to Pi$/)).toBeFocused();
 
-  await continueButton.click();
+  await moveButton.click();
   const project = dialog.locator("[data-new-session-project]").first();
   const cwd = await project.getAttribute("data-new-session-project");
   const continuation = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/continue");

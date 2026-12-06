@@ -135,7 +135,10 @@
     .sidebar-scratch-button { position: relative; display: inline-flex; align-items: center; }
     body.scratch-working .sidebar-scratch-button { color: var(--success); animation: progress-blink 1000ms ease-in-out infinite; }
     body.scratch-done:not(.scratch-working) .sidebar-scratch-button::after { content: ""; position: absolute; top: 0; right: 0.15rem; width: 0.7rem; height: 0.7rem; border: 2px solid var(--sidebar); border-radius: 999px; background: var(--success); }
-    .scratch-page-header h1 { display: flex; align-items: center; gap: 0.45rem; }
+    /* The title keeps its words whole, and the session's name gives way. On a phone, the glyph alone says it, with the
+       title on hover. */
+    .scratch-page-header h1 { display: flex; flex: none; align-items: center; gap: 0.45rem; }
+    @media (max-width: 480px) { .scratch-label { display: none; } }
     /* Like a window's title bar, the scratch window stops Pi, hides and closes in its corner, with the whole of each
        control in its header, also on a phone. */
     .session-header.scratch-page-header { min-height: calc(2.75rem + 1px); padding-right: 8.25rem; }
