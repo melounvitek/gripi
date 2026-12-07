@@ -76,7 +76,7 @@ async function settle() {
   for (let round = 0; round < 5; round++) await new Promise(setImmediate);
 }
 
-function setup(t, { holdReplies = false, hostname = "laptop.home.lan", starting = 200, lostResults = false, lostReplies = false } = {}) {
+function setup(t, { holdReplies = false, hostname = "laptop.home.lan", starting = 200, lostResults = false, lostReplies = false, platform = "linux" } = {}) {
   const harness = { polls: [], posts: [], prompts: [], agents: [], spawned: [], time: 0 };
   const warn = t.mock.method(console, "warn", () => {});
   harness.warnings = () => warn.mock.calls.map((call) => call.arguments.join(" "));
@@ -131,7 +131,8 @@ function setup(t, { holdReplies = false, hostname = "laptop.home.lan", starting 
       harness.spawned.push({ command, args, options, child, printed: once(child.stdout, "data"), closed: new Promise((resolve) => child.once("close", resolve)) });
       return child;
     },
-    sshAgentGuard: fakeGuard
+    sshAgentGuard: fakeGuard,
+    platform
   });
   harness.link = () => harness.polls.at(-1).body.link;
   harness.replies = () => harness.posts.filter((post) => post.path === "/pc/link/reply").map((post) => post.body);
@@ -948,27 +949,18 @@ test("a link keeps refusals that don't reach Gripi before the server may have le
   assert.deepEqual(h.polls.map((poll) => poll.body.link), [h.link()]);
 });
 
-// A fake pkexec, first on the PATH, which records its process, folder and arguments, and then waits for the test's
-// answer, as polkit's dialog does. "authorize" runs the command, closing descriptor 3 as pkexec does, and "dismiss",
-// "refuse" and "fail" exit with pkexec's words.
-function fakePkexec(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pc-pkexec-"));
+// A fake of the program that asks for the password of a command as root, first on the PATH, which records its process,
+// folder and arguments, and then waits for the test's answer, as its dialog does, which then runs.
+function fakeRootDialog(t, name, then) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `pc-${name}-`));
   const answer = path.join(dir, "answer");
-  fs.writeFileSync(path.join(dir, "pkexec"), `#!/bin/sh
+  fs.writeFileSync(path.join(dir, name), `#!/bin/sh
 printf '%s\\n' "$(pwd)" "$@" > "${dir}/new.$$"
 mv "${dir}/new.$$" "${dir}/call.$$"
 while [ ! -e "${answer}" ]; do sleep 0.02; done
 answer=$(cat "${answer}")
 rm "${answer}"
-case $answer in
-dismiss) echo "Error executing command as another user: Request dismissed" >&2; exit 126 ;;
-refuse) printf 'Error executing command as another user: Not authorized\\n\\nThis incident has been reported.\\n' >&2; exit 127 ;;
-fail) echo "Error checking for authorization org.freedesktop.policykit.exec: no polkitd" >&2; exit 127 ;;
-esac
-shift 2
-exec 3>&-
-exec "$@"
-`, { mode: 0o755 });
+${then}`, { mode: 0o755 });
   const PATH = process.env.PATH;
   process.env.PATH = `${dir}:${PATH}`;
   t.after(() => {
@@ -988,6 +980,100 @@ exec "$@"
     }
   };
 }
+
+// "authorize" runs the command, closing descriptor 3 as pkexec does, and "dismiss", "refuse" and "fail" exit with
+// pkexec's words.
+function fakePkexec(t) {
+  return fakeRootDialog(t, "pkexec", `case $answer in
+dismiss) echo "Error executing command as another user: Request dismissed" >&2; exit 126 ;;
+refuse) printf 'Error executing command as another user: Not authorized\\n\\nThis incident has been reported.\\n' >&2; exit 127 ;;
+fail) echo "Error checking for authorization org.freedesktop.policykit.exec: no polkitd" >&2; exit 127 ;;
+esac
+shift 2
+exec 3>&-
+exec "$@"
+`);
+}
+
+// "authorize" runs the shell script that do shell script gets, as the user rather than root, keeping descriptor 3 as
+// osascript does, and "dismiss" exits with osascript's words.
+function fakeOsascript(t) {
+  return fakeRootDialog(t, "osascript", `if [ "$answer" = dismiss ]; then echo "0:89: execution error: User canceled. (-128)" >&2; exit 1; fi
+exec /bin/sh -c "$7"
+`);
+}
+
+test("on macOS, asks for the password of a command as root in macOS's dialog, through osascript, and runs it there in its folder without input", async (t) => {
+  const h = setup(t, { platform: "darwin" });
+  const osascript = fakeOsascript(t);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-"));
+  t.after(() => fs.rmSync(folder, { recursive: true }));
+  const script = "pwd; read -r line || echo no input >&2; exit 3";
+
+  await h.deliver(run("1", ["sh", "-c", script], { cwd: folder, root: true }));
+  await h.prompted(1);
+  await h.answer("run");
+  await h.until(() => osascript.asked());
+  const [{ args }] = osascript.calls();
+  assert.deepEqual([...args.slice(0, 6), args[7]], [
+    "-e", "on run argv",
+    "-e", "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
+    "-e", "end run",
+    `Gripi wants to run a command as root: ${SH} -c "${script}"`
+  ]);
+
+  osascript.answer("authorize");
+  assert.deepEqual(await h.replied(1), [{
+    link: h.link(),
+    id: "1",
+    result: { exit_code: 3, stdout: base64(`${folder}\n`), stderr: base64("no input\n"), truncated: false }
+  }]);
+});
+
+test("on macOS, shows the next dialog once macOS's dialog of a command as root has ended, while the command still runs", async (t) => {
+  const h = setup(t, { platform: "darwin" });
+  const osascript = fakeOsascript(t);
+  const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-")), "pid");
+  t.after(() => fs.rmSync(path.dirname(pidFile), { recursive: true }));
+
+  await h.deliver(run("1", ["sh", "-c", `echo $$ > ${pidFile}; exec sleep 30`], { root: true }));
+  await h.prompted(1);
+  await h.answer("run");
+  await h.until(() => osascript.asked());
+  await h.deliver(run("2", ["true"]));
+  await h.waited(300);
+  assert.equal(h.prompts.length, 1);
+
+  osascript.answer("authorize");
+  await h.prompted(2);
+  await h.until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").endsWith("\n"));
+  const sleep = Number(fs.readFileSync(pidFile, "utf8"));
+  t.after(() => process.kill(sleep));
+  assert.equal(ended(sleep), false);
+});
+
+test("on macOS, a cancelled password dialog comes back as an error with osascript's words, unlike the command's own failures", async (t) => {
+  const h = setup(t, { platform: "darwin" });
+  const osascript = fakeOsascript(t);
+  const commands = [
+    ["dismiss", ["true"]],
+    ["authorize", ["sh", "-c", "echo 'execution error: User canceled. (-128)' >&2; exit 1"]]
+  ];
+
+  for (const [index, [answer, argv]] of commands.entries()) {
+    await h.deliver(run(String(index), argv, { root: true }));
+    await h.prompted(index + 1);
+    await h.answer("run");
+    await h.until(() => osascript.asked(index + 1));
+    osascript.answer(answer);
+    await h.replied(index + 1);
+  }
+
+  assert.deepEqual(h.replies().map(({ error, result }) => error ?? result.exit_code), [
+    "not run as root on the PC: osascript: 0:89: execution error: User canceled. (-128)",
+    1
+  ]);
+});
 
 test("asks to run a command as root, saying so, and runs it with pkexec in its folder, whose dialog is the password step, once the server says that it may start", async (t) => {
   const h = setup(t);
@@ -1129,25 +1215,29 @@ const stoppedDialogs = [
   ["a cancel", (_t, h) => h.deliver({ type: "cancel", id: "1" }), []],
   ["the 2 minutes", (t) => t.mock.timers.tick(2 * 60 * 1000), ["denied on the PC: nobody answered there in 2 minutes"]]
 ];
-for (const [stop, act, errors] of stoppedDialogs) {
-  test(`${stop} while polkit's dialog of a command as root is open stops pkexec, and the command never runs`, async (t) => {
+const rootDialogs = [
+  ["polkit's dialog", "pkexec", "linux", fakePkexec],
+  ["macOS's dialog", "osascript", "darwin", fakeOsascript]
+];
+for (const [dialog, program, platform, fake, stop, act, errors] of rootDialogs.flatMap((root) => stoppedDialogs.map((stopped) => [...root, ...stopped]))) {
+  test(`${stop} while ${dialog} of a command as root is open stops ${program}, and the command never runs`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    const h = setup(t);
-    const pkexec = fakePkexec(t);
+    const h = setup(t, { platform });
+    const asker = fake(t);
     const touched = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-")), "ran");
     t.after(() => fs.rmSync(path.dirname(touched), { recursive: true }));
 
     await h.deliver(run("1", ["touch", touched], { root: true }));
     await h.prompted(1);
     await h.answer("run");
-    await h.until(() => pkexec.asked());
+    await h.until(() => asker.asked());
     await act(t, h);
 
-    await h.ended(pkexec.calls()[0].pid);
+    await h.ended(asker.calls()[0].pid);
     await h.spawned[0].closed;
-    await settle();
+    await h.until(() => h.replies().length === errors.length);
     assert.deepEqual(h.replies().map((reply) => reply.error), errors);
-    pkexec.answer("authorize");
+    asker.answer("authorize");
     await h.waited(100);
     assert.equal(fs.existsSync(touched), false);
   });
