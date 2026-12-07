@@ -425,9 +425,10 @@ function createPcAccess({
     // The wrapper may have ended before the app writes to it.
     child.stdin.on("error", () => {});
     const asked = [new Promise((resolve) => child.stdio[3].on("close", resolve).resume()), run.result.catch(() => {})];
-    // osascript keeps descriptor 3 until it exits, so on macOS, the script that it runs as root says so with a file.
+    // osascript keeps descriptor 3 until it exits, so on macOS, the script that it runs as root says so with a folder,
+    // unless the app made it to stop osascript, whose dialog then ends with it.
     let poll;
-    if (mac) asked.push(new Promise((resolve) => { poll = setInterval(() => fs.existsSync(mac.started) && resolve(), 100); }));
+    if (mac) asked.push(new Promise((resolve) => { poll = setInterval(() => !stopped && fs.existsSync(mac.started) && resolve(), 100); }));
     run.asked = Promise.race(asked).then(() => {
       clearInterval(poll);
       if (!stopped) child.stdin.end("\n");
