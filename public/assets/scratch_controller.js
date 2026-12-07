@@ -2,7 +2,8 @@ import { pointPickerCursor } from "./dom.js";
 
 // The scratch overlay shows the page of the user's scratch session, saved or incognito, in a frame over the page, which
 // stays as it is. On that page, the controller passes on to the overlay what the page's buttons, keys and links to
-// sessions ask for.
+// sessions ask for. The page also shows in a window of its own, without the overlay, where it moves the session to a
+// project itself, and its links to sessions open as in any session's window.
 export class ScratchController {
   // continueInProject opens, over the overlay, the picker of the folder that the session, by its key, continues in.
   constructor(documentObject, windowObject, focusConversation, openSessionLink, continueInProject) {
@@ -12,6 +13,7 @@ export class ScratchController {
     this.openSessionLink = openSessionLink;
     this.continueInProject = continueInProject;
     this.page = documentObject.body.classList.contains("scratch-page");
+    this.framed = this.page && windowObject.parent !== windowObject;
     this.overlay = null;
     this.frame = null;
     this.returnFocus = null;
@@ -63,6 +65,7 @@ export class ScratchController {
       if (event.data === "gripi:scratch-working") this.markWorking(true);
       if (event.data === "gripi:scratch-idle") this.markWorking(false);
       if (event.data === "gripi:scratch-gone") this.clearActivity();
+      if (event.data === "gripi:scratch-pop-out") this.handOff();
       // The session opens in the page, and the scratch session waits behind it, as for its next question.
       if (event.data?.openSession) {
         this.hide();
@@ -127,8 +130,8 @@ export class ScratchController {
     await this.load(params);
   }
 
-  // The session continued in a project, which the page opens.
-  continued() {
+  // The session goes on in a project, which the page opens, or in a window of its own, so the overlay stops showing it.
+  handOff() {
     this.frame.src = "about:blank";
     this.clearActivity();
     this.hide();
@@ -167,10 +170,15 @@ export class ScratchController {
   }
 
   initializePage() {
+    this.document.body.classList.toggle("scratch-framed", this.framed);
     this.document.addEventListener("click", (event) => {
       if (event.target.closest("[data-scratch-hide]")) this.tellOverlay("gripi:scratch-hide");
       if (event.target.closest("[data-scratch-new]")) this.tellOverlay("gripi:scratch-new-session");
-      if (event.target.closest("[data-scratch-continue]")) this.tellOverlay("gripi:scratch-continue");
+      if (event.target.closest("[data-scratch-pop-out]")) this.tellOverlay("gripi:scratch-pop-out");
+      if (event.target.closest("[data-scratch-continue]")) {
+        if (this.framed) this.tellOverlay("gripi:scratch-continue");
+        else this.continueInProject(new URL(this.window.location.href).searchParams.get("session"));
+      }
       const recent = event.target.closest("[data-scratch-open]");
       if (recent) this.openRecent(recent);
       // Turning incognito on or off starts another session, which takes what the composer holds.
@@ -256,6 +264,6 @@ export class ScratchController {
   }
 
   tellOverlay(message) {
-    if (this.window.parent !== this.window) this.window.parent.postMessage(message, this.window.location.origin);
+    if (this.framed) this.window.parent.postMessage(message, this.window.location.origin);
   }
 }

@@ -3535,8 +3535,11 @@ document.addEventListener("submit", async (event) => {
       return;
     }
     const payload = await response.json();
-    // The scratch session goes on as the new session.
-    if (form.getAttribute("action") === "/scratch/continue") scratchController.continued();
+    // The scratch session goes on as the new session. Its own window loads that session's page in full, which differs.
+    if (form.getAttribute("action") === "/scratch/continue") {
+      if (scratchController.page) return window.location.assign(payload.redirect);
+      scratchController.handOff();
+    }
     closeModal(modal);
     await switchSession(payload.redirect || `/?session=${encodeURIComponent(payload.session)}`, { push: true, focus: true });
   } catch (_error) {
@@ -3749,7 +3752,7 @@ document.addEventListener("click", (event) => {
   if (!link || !normalLeftClick(event)) return;
 
   // The scratch overlay's page opens it in the page around the overlay.
-  if (scratchController.page) scratchController.tellOverlay({ openSession: link.getAttribute("href") });
+  if (scratchController.framed) scratchController.tellOverlay({ openSession: link.getAttribute("href") });
   else if (new URLSearchParams(window.location.search).get("session_only") === "1") return;
   else openSessionLink(link.getAttribute("href"));
   event.preventDefault();

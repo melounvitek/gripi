@@ -193,8 +193,9 @@ function installAppMenu() {
         {
           label: "New Session…",
           accelerator: "CmdOrCtrl+N",
-          click: () => {
-            if (mainWindow) mainWindow.webContents.send("gateway:new-session-requested");
+          // A popup, such as a quick session's own window, takes it itself, rather than the main window behind it.
+          click: (_menuItem, browserWindow) => {
+            routeGatewayShortcut(browserWindow, "gateway:new-session-requested", "gripi:new-session-requested");
           }
         },
         {
