@@ -315,6 +315,62 @@ test("a scratch session moves to a project, and leaves the scratch sessions", as
   }
 });
 
+test("a scratch session opens in a window of its own, which can move it to a project, and the overlay shows it again", async ({ page }) => {
+  const question = `Scratch question for a window ${Date.now()}`;
+  await openScratch(page);
+  const frame = scratch(page);
+  const popOut = frame.getByRole("link", { name: "Open in new window" });
+  // An empty session has nothing to keep yet.
+  await expect(popOut).toBeHidden();
+  await sendPrompt(frame, question);
+  await expectRunFinished(frame);
+
+  const popup = page.waitForEvent("popup");
+  await popOut.click();
+  const sessionWindow = await popup;
+  await expect(overlay(page)).toBeHidden();
+  await expect(page.locator(".app-shell")).toHaveJSProperty("inert", false);
+  await expect(sessionWindow.getByRole("heading", { name: "Quick session" })).toBeVisible();
+  await expect(message(sessionWindow, "user", question)).toBeVisible();
+  // The window has no overlay to hide or start over.
+  await expect(sessionWindow.getByRole("button", { name: "Close the quick session" })).toBeHidden();
+  await expect(sessionWindow.getByRole("button", { name: "+ new" })).toBeHidden();
+  await expect(sessionWindow.getByRole("link", { name: "Open in new window" })).toBeHidden();
+
+  // The overlay shows the same session, as it showed it last.
+  await openScratch(page);
+  await expect(message(scratch(page), "user", question)).toBeVisible();
+  await page.keyboard.press("Control+Shift+N");
+  await expect(overlay(page)).toBeHidden();
+
+  // The window moves the session to a project, and then shows it there.
+  await sessionWindow.getByRole("button", { name: "move to project…" }).click();
+  const dialog = sessionWindow.getByRole("dialog", { name: "Move to project" });
+  const project = dialog.locator("[data-new-session-project]").first();
+  const cwd = await project.getAttribute("data-new-session-project");
+  await project.click();
+  await expect.poll(() => new URL(sessionWindow.url()).searchParams.get("scratch")).toBeNull();
+  const continued = new URL(sessionWindow.url()).searchParams.get("session");
+  try {
+    expect(new URL(sessionWindow.url()).searchParams.get("session_only")).toBe("1");
+    await expect(sessionWindow.locator(".session-header-project-label")).toHaveText(path.basename(cwd));
+    await expect(message(sessionWindow, "user", question)).toBeVisible();
+  } finally {
+    expect((await page.request.post("/sessions/delete", { form: { session: continued } })).ok()).toBe(true);
+  }
+});
+
+test("a scratch reply's link to a session opens it in the scratch session's own window, as in any session's", async ({ page }) => {
+  await openScratch(page);
+  await sendPrompt(scratch(page), prompts.sessionLink);
+  await expect(scratch(page).getByRole("link", { name: "the history session" })).toBeVisible();
+  const popup = page.waitForEvent("popup");
+  await scratch(page).getByRole("link", { name: "Open in new window" }).click();
+  const sessionWindow = await popup;
+  await sessionWindow.getByRole("link", { name: "the history session" }).click();
+  await expect(sessionWindow.locator(".session-header-name")).toHaveText(sessions.history);
+});
+
 test("a scratch session that works goes on while hidden, and Esc twice stops it, as in any session", async ({ page }) => {
   await openScratch(page);
   const frame = scratch(page);

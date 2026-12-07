@@ -337,6 +337,8 @@ Gripi saves quick sessions as Pi's sessions of the folder `~/.pi/gripi/scratch`,
 
 **move to project…** at the top of the window moves the quick session to a project or folder that you pick, in the picker of **New session**: Pi forks it there, as `pi --fork` does, with the whole conversation, and Gripi removes the quick session and opens the new one. Files that Pi made in the quick session's folder don't come along. While Pi works, the picker refuses, saying that the session is busy.
 
+The arrow in the window's corner, once the quick session has a message, opens it in a window of its own and hides the overlay. That window offers **stop** and **move to project…**, but not **×** or **+ new**. The lightning bolt still shows the same quick session until **+ new** starts another, which also ends an incognito one in that window. As with a session, touch screens and narrow windows don't offer the arrow.
+
 In a browser tab, Ctrl+Shift+N opens the browser's own private window instead; it works in the desktop app.
 
 ### Incognito sessions

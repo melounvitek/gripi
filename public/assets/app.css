@@ -126,15 +126,26 @@
     /* Placed in the title's grid row but positioned against the header's right edge, the controls reach the corner and
        centre on the title. */
     .scratch-window-controls { position: absolute; grid-row: 1 / 2; top: 0; right: 0; bottom: 0; display: flex; align-items: center; }
-    .scratch-window-controls button, .scratch-window-controls button:hover { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+    .scratch-window-controls :is(button, a), .scratch-window-controls button:hover { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
     .scratch-window-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .scratch-window-controls [data-scratch-pop-out] svg { width: 15px; height: 15px; stroke-linejoin: round; }
+    /* The session's own window has no overlay to hide or start over. */
+    body.scratch-page:not(.scratch-framed) :is([data-scratch-hide], [data-scratch-new]) { display: none; }
+    body.scratch-page:not(.scratch-framed) .session-header.scratch-page-header { padding-right: 5.5rem; }
+    /* The overlay opens a session with a message in a window of its own, with room for the button, where a session's
+       header offers it too: not on a touch screen or a phone. */
+    .scratch-window-controls [data-scratch-pop-out] { display: none; }
+    @media (min-width: 761px) and (pointer: fine) {
+      body.scratch-framed:not(.scratch-fresh, .scratch-gone) .scratch-window-controls [data-scratch-pop-out] { display: inline-flex; }
+      body.scratch-framed:not(.scratch-fresh, .scratch-gone) .session-header.scratch-page-header { padding-right: 11rem; }
+    }
     /* The stop buttons, here and in a session's header, say stop, as a square alone reads as a window's maximize button. */
     .scratch-window-controls button.scratch-window-stop, .session-abort-button { width: auto; gap: 0.4rem; padding: 0 0.75rem; color: var(--danger); font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
     .scratch-window-controls .scratch-window-stop:disabled { background: transparent; }
     :is(.scratch-window-controls .scratch-window-stop, .session-abort-button) svg { width: 9px; height: 9px; fill: var(--danger); stroke: none; }
     .scratch-window-controls .scratch-window-stop.is-visible:not(:disabled)::before { inset: 0.5rem 0.25rem; border-radius: 0.3rem; }
     @media (hover: hover) and (pointer: fine) {
-      .scratch-window-controls button:hover { background: #ffffff0f; color: var(--text); }
+      .scratch-window-controls :is(button, a):hover { background: #ffffff0f; color: var(--text); }
       :is(.scratch-window-controls .scratch-window-stop, .session-abort-button):not(:disabled):hover { background: var(--danger-soft); color: var(--danger); }
     }
     .scratch-page-header h1 .scratch-glyph { color: var(--accent); }
