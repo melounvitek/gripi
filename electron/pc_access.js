@@ -645,6 +645,7 @@ async function findExecutable(name, folder) {
 // which only one of them can, so that the command either never runs or runs on.
 function macRoot(osascript, executable, args, folder) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gripi-pc-"));
+  let claimed = false;
   const file = (name) => path.join(dir, name);
   for (const name of ["stdout", "stderr", "code"]) fs.writeFileSync(file(name), "");
   const quote = (word) => `'${word.replaceAll("'", "'\\''")}'`;
@@ -660,12 +661,14 @@ function macRoot(osascript, executable, args, folder) {
       `Gripi wants to run a command as root: ${commandLine([executable, ...args])}`
     ],
     started: file("started"),
-    // Says whether the app took started, which keeps the command from running.
+    // Says whether the app should stop osascript: once it took started, which keeps the command from running, and, at
+    // best, when it couldn't tell whether the script took it.
     claim() {
       try {
         fs.mkdirSync(file("started"));
+        claimed = true;
       } catch (error) {
-        return error.code !== "EEXIST";
+        if (error.code === "EEXIST") return false;
       }
       return true;
     },
@@ -674,15 +677,16 @@ function macRoot(osascript, executable, args, folder) {
     async result(own, stopped) {
       const code = (await fs.promises.readFile(file("code"), "utf8")).trim();
       if (!code) {
-        if (stopped) throw new Error("denied on the PC: nobody answered there in 2 minutes");
-        if (fs.existsSync(file("started"))) throw new Error("the command may have run as root on the PC, but its result was lost");
+        if (claimed) throw new Error("denied on the PC: nobody answered there in 2 minutes");
+        if (stopped || fs.existsSync(file("started"))) throw new Error("the command may have run as root on the PC, but its result was lost");
         const said = Buffer.from(own.stderr, "base64").toString("utf8").trimEnd();
         throw new Error(`not run as root on the PC: osascript: ${said || `exited with ${own.exit_code}`}`);
       }
       const [stdout, stderr] = await Promise.all([file("stdout"), file("stderr")].map(readOutput));
       return { exit_code: Number(code), stdout: stdout.output, stderr: stderr.output, truncated: stdout.truncated || stderr.truncated };
     },
-    remove: () => fs.promises.rm(dir, { recursive: true, force: true })
+    // Moves the folder away first, as a script as root that starts late must not take started meanwhile.
+    remove: () => fs.promises.rename(dir, `${dir}.removed`).then(() => fs.promises.rm(`${dir}.removed`, { recursive: true })).catch(() => {})
   };
 }
 
