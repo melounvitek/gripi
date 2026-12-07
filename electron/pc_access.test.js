@@ -1050,26 +1050,34 @@ test("on macOS, keeps 16 MiB of each output of a command as root and drops the r
   assert.equal(result.truncated, true);
 });
 
-// osascript stays the user's once the command runs, so the wrapper still stops it until the app learns of the start.
-test("on macOS, the 2 minutes that end as a command starts as root lose its result, saying that it may have run", async (t) => {
+// osascript stays the user's once the command runs, unlike pkexec, so the app could still stop it before it learns of
+// the start.
+test("on macOS, a command that starts as root as the 2 minutes end, before the app learns of it, runs on and sends its result", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const h = setup(t, { platform: "darwin" });
   const osascript = fakeOsascript(t);
-  const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-")), "pid");
-  t.after(() => fs.rmSync(path.dirname(pidFile), { recursive: true }));
+  const started = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-")), "started");
+  t.after(() => fs.rmSync(path.dirname(started), { recursive: true }));
 
-  await h.deliver(run("1", ["sh", "-c", `echo $$ > ${pidFile}; exec sleep 30`], { root: true }));
+  await h.deliver(run("1", ["sh", "-c", `touch ${started}; sleep 0.3; echo done`], { root: true }));
   await h.prompted(1);
   await h.answer("run");
   await h.until(() => osascript.asked());
   osascript.answer("authorize");
-  await h.until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").endsWith("\n"));
-  const sleep = Number(fs.readFileSync(pidFile, "utf8"));
-  t.after(() => process.kill(sleep));
+  await h.until(() => fs.existsSync(started));
   t.mock.timers.tick(2 * 60 * 1000);
 
-  assert.deepEqual(await h.replied(1), [{ link: h.link(), id: "1", error: "the command may have run as root on the PC, but its result was lost" }]);
-  assert.equal(ended(sleep), false);
+  assert.deepEqual(await h.replied(1), [{
+    link: h.link(),
+    id: "1",
+    result: { exit_code: 0, stdout: base64("done\n"), stderr: "", truncated: false }
+  }]);
+});
+
+test("on macOS, a command as root whose script something else ends says that it may have run", async (t) => {
+  const { reply } = await runAsRootOnMac(t, ["sh", "-c", "kill -9 $PPID"]);
+
+  assert.equal(reply.error, "the command may have run as root on the PC, but its result was lost");
 });
 
 test("on macOS, shows the next dialog once macOS's dialog of a command as root has ended, while the command still runs", async (t) => {

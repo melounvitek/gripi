@@ -395,7 +395,9 @@ function createPcAccess({
         }
       };
       // The group of a command as the user may outlive its first process, such as one that it started in the background.
+      // On macOS, a command whose script took the started folder first runs on, as one does once polkit authorized it.
       const end = asker ? () => {
+        if (mac && !mac.claim()) return;
         stopped = true;
         child.stdin.destroy();
       } : () => {
@@ -636,17 +638,17 @@ async function findExecutable(name, folder) {
 }
 
 // On macOS, osascript's do shell script asks for an administrator's password in macOS's own dialog, and then runs a
-// shell script as root, which first says that the dialog has ended, and then runs the command in its folder, without
-// input. As do shell script would mangle its outputs, the script keeps them and its exit code in files of a private
-// folder, which the app makes first, so that they are the user's, which root's writes keep. Unlike pkexec, osascript
-// stays the user's once the command runs, so the wrapper may stop it then, before the app learns of the start, which
-// loses the result.
+// shell script as root, which first makes a folder, started, that says that the dialog has ended, and then runs the
+// command in its folder, without input. As do shell script would mangle its outputs, the script keeps them and its exit
+// code in files of a private folder, which the app makes first, so that they are the user's, which root's writes keep.
+// Unlike pkexec, osascript stays the user's once the command runs, so before the app stops it, it makes started itself,
+// which only one of them can, so that the command either never runs or runs on.
 function macRoot(osascript, executable, args, folder) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gripi-pc-"));
   const file = (name) => path.join(dir, name);
   for (const name of ["stdout", "stderr", "code"]) fs.writeFileSync(file(name), "");
   const quote = (word) => `'${word.replaceAll("'", "'\\''")}'`;
-  const script = `: >${quote(file("started"))}; (cd -P ${quote(folder)} && exec ${[executable, ...args].map(quote).join(" ")}) ` +
+  const script = `mkdir ${quote(file("started"))} || exit; (cd -P ${quote(folder)} && exec ${[executable, ...args].map(quote).join(" ")}) ` +
     `</dev/null >${quote(file("stdout"))} 2>${quote(file("stderr"))}; echo $? >${quote(file("code"))}`;
   return {
     argv: [
@@ -658,24 +660,30 @@ function macRoot(osascript, executable, args, folder) {
       `Gripi wants to run a command as root: ${commandLine([executable, ...args])}`
     ],
     started: file("started"),
-    // Returns the command's result from the files, or fails with why it didn't run, given osascript's own result.
+    // Says whether the app took started, which keeps the command from running.
+    claim() {
+      try {
+        fs.mkdirSync(file("started"));
+      } catch (error) {
+        return error.code !== "EEXIST";
+      }
+      return true;
+    },
+    // Returns the command's result from the files, or fails with why it has none, given osascript's own result. Only the
+    // 2 minutes, of what stops osascript, wait for an answer.
     async result(own, stopped) {
       const code = (await fs.promises.readFile(file("code"), "utf8")).trim();
-      if (!code && fs.existsSync(file("started"))) throw new Error("the command may have run as root on the PC, but its result was lost");
-      if (!code) throw new Error(osascriptFailure(own, stopped));
+      if (!code) {
+        if (stopped) throw new Error("denied on the PC: nobody answered there in 2 minutes");
+        if (fs.existsSync(file("started"))) throw new Error("the command may have run as root on the PC, but its result was lost");
+        const said = Buffer.from(own.stderr, "base64").toString("utf8").trimEnd();
+        throw new Error(`not run as root on the PC: osascript: ${said || `exited with ${own.exit_code}`}`);
+      }
       const [stdout, stderr] = await Promise.all([file("stdout"), file("stderr")].map(readOutput));
       return { exit_code: Number(code), stdout: stdout.output, stderr: stderr.output, truncated: stdout.truncated || stderr.truncated };
     },
     remove: () => fs.promises.rm(dir, { recursive: true, force: true })
   };
-}
-
-// Says why osascript didn't run a command as root, such as when macOS's dialog was cancelled, with its words, or that
-// the 2 minutes stopped it.
-function osascriptFailure({ exit_code: code, stderr }, stopped) {
-  const said = Buffer.from(stderr, "base64").toString("utf8").trimEnd();
-  if (stopped && code === 128 + os.constants.signals.SIGTERM && !said) return "denied on the PC: nobody answered there in 2 minutes";
-  return `not run as root on the PC: osascript: ${said || `exited with ${code}`}`;
 }
 
 // Reads the first 16 MiB of an output in a file, as capture keeps of one in a pipe.
