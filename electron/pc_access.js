@@ -286,8 +286,8 @@ function createPcAccess({
       const timeout = new AbortController();
       const timer = setTimeout(() => timeout.abort(), DIALOG_TIMEOUT_MS);
       const approval = AbortSignal.any([signal, timeout.signal]);
-      // Gripi shows that the PC asks on the user's other devices, until the dialog, and polkit's for a command as root,
-      // have ended.
+      // Gripi shows that the PC asks on the user's other devices, until the dialog, and the password dialog of a command
+      // as root, have ended.
       status(entry, link, message.id, { asking: true, summary, expires_in: DIALOG_TIMEOUT_MS / 1000 }, signal);
       try {
         const answer = await confirm({ ...prompt, gateway: entry.gateway, sessionName, signal: approval }).catch((error) => {
@@ -347,8 +347,8 @@ function createPcAccess({
         summary: root ? `run a command as root: ${command}` : command,
         answers: ["run"],
         // Right before the command runs, the server confirms that gripi pc run still waits for it, so Cancel in Gripi
-        // either stopped it or no longer can. A command as root runs once polkit's dialog, which ends the turn, authorizes
-        // it, so the server hears it before that dialog shows.
+        // either stopped it or no longer can. A command as root runs once the password dialog, which ends the turn,
+        // authorizes it, so the server hears it before that dialog shows.
         approved: async (_answer, approval) => {
           starting = true;
           const started = await post(entry, link, "/pc/link/status", { id: message.id, starting: true }, approval);
@@ -383,7 +383,8 @@ function createPcAccess({
     const child = asker
       ? spawn("/bin/sh", ["-c", ROOT_WRAPPER, "sh", ...(mac ? mac.argv : [asker, "--disable-internal-agent", "--keep-cwd", executable, ...args])], { cwd: folder, stdio: ["pipe", "pipe", "pipe", "pipe"], detached: true })
       : spawn(executable, args, { cwd: folder, stdio: ["ignore", "pipe", "pipe"], detached: true });
-    const run = { stopped: false };
+    const run = {};
+    let stopped = false;
     run.result = new Promise((resolve, reject) => {
       const outputs = [child.stdout, child.stderr].map(capture);
       const kill = (name) => {
@@ -395,7 +396,7 @@ function createPcAccess({
       };
       // The group of a command as the user may outlive its first process, such as one that it started in the background.
       const end = asker ? () => {
-        run.stopped = true;
+        stopped = true;
         child.stdin.destroy();
       } : () => {
         kill("SIGTERM");
@@ -427,12 +428,12 @@ function createPcAccess({
     if (mac) asked.push(new Promise((resolve) => { poll = setInterval(() => fs.existsSync(mac.started) && resolve(), 100); }));
     run.asked = Promise.race(asked).then(() => {
       clearInterval(poll);
-      if (!run.stopped) child.stdin.end("\n");
+      if (!stopped) child.stdin.end("\n");
     });
     run.result = mac
-      ? run.result.then((result) => mac.result(result, run.stopped)).finally(mac.remove)
+      ? run.result.then((result) => mac.result(result, stopped)).finally(mac.remove)
       : run.result.then((result) => {
-        const failure = pkexecFailure(result, executable, run.stopped);
+        const failure = pkexecFailure(result, executable, stopped);
         if (failure) throw new Error(failure);
         return result;
       });
@@ -447,7 +448,8 @@ function createPcAccess({
     post(entry, link, "/pc/link/status", { id, ...fields }, signal);
   }
 
-  // Runs one approval at a time, from its dialog to the end of polkit's, if any, so that one never covers the other.
+  // Runs one approval at a time, from its dialog to the end of the password dialog, if any, so that one never covers
+  // the other.
   async function inTurn(approve) {
     waitingApprovals += 1;
     const approval = approvalTurn.then(approve);
@@ -636,13 +638,15 @@ async function findExecutable(name, folder) {
 // On macOS, osascript's do shell script asks for an administrator's password in macOS's own dialog, and then runs a
 // shell script as root, which first says that the dialog has ended, and then runs the command in its folder, without
 // input. As do shell script would mangle its outputs, the script keeps them and its exit code in files of a private
-// folder, which the app makes first, so that they are the user's, which root's writes keep.
+// folder, which the app makes first, so that they are the user's, which root's writes keep. Unlike pkexec, osascript
+// stays the user's once the command runs, so the wrapper may stop it then, before the app learns of the start, which
+// loses the result.
 function macRoot(osascript, executable, args, folder) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gripi-pc-"));
   const file = (name) => path.join(dir, name);
   for (const name of ["stdout", "stderr", "code"]) fs.writeFileSync(file(name), "");
   const quote = (word) => `'${word.replaceAll("'", "'\\''")}'`;
-  const script = `: >${quote(file("started"))}; (cd ${quote(folder)} && exec ${[executable, ...args].map(quote).join(" ")}) ` +
+  const script = `: >${quote(file("started"))}; (cd -P ${quote(folder)} && exec ${[executable, ...args].map(quote).join(" ")}) ` +
     `</dev/null >${quote(file("stdout"))} 2>${quote(file("stderr"))}; echo $? >${quote(file("code"))}`;
   return {
     argv: [
@@ -657,6 +661,7 @@ function macRoot(osascript, executable, args, folder) {
     // Returns the command's result from the files, or fails with why it didn't run, given osascript's own result.
     async result(own, stopped) {
       const code = (await fs.promises.readFile(file("code"), "utf8")).trim();
+      if (!code && fs.existsSync(file("started"))) throw new Error("the command may have run as root on the PC, but its result was lost");
       if (!code) throw new Error(osascriptFailure(own, stopped));
       const [stdout, stderr] = await Promise.all([file("stdout"), file("stderr")].map(readOutput));
       return { exit_code: Number(code), stdout: stdout.output, stderr: stderr.output, truncated: stdout.truncated || stderr.truncated };

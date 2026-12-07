@@ -995,39 +995,81 @@ exec "$@"
 `);
 }
 
-// "authorize" runs the shell script that do shell script gets, as the user rather than root, keeping descriptor 3 as
-// osascript does, and "dismiss" exits with osascript's words.
+// "authorize" runs the shell script that do shell script gets, as the user rather than root, in a process of its own
+// whose outputs it takes, while it keeps descriptor 3 as osascript does, and "dismiss" exits with osascript's words.
 function fakeOsascript(t) {
   return fakeRootDialog(t, "osascript", `if [ "$answer" = dismiss ]; then echo "0:89: execution error: User canceled. (-128)" >&2; exit 1; fi
-exec /bin/sh -c "$7"
+printf '%s\\n' "$(exec /bin/sh -c "$7" 3>&- 2>&1)"
 `);
 }
 
-test("on macOS, asks for the password of a command as root in macOS's dialog, through osascript, and runs it there in its folder without input", async (t) => {
+// Runs a command as root on macOS, which the user approves and authorizes, and returns Gripi's reply.
+async function runAsRootOnMac(t, argv, fields = {}) {
   const h = setup(t, { platform: "darwin" });
   const osascript = fakeOsascript(t);
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-"));
-  t.after(() => fs.rmSync(folder, { recursive: true }));
-  const script = "pwd; read -r line || echo no input >&2; exit 3";
-
-  await h.deliver(run("1", ["sh", "-c", script], { cwd: folder, root: true }));
+  await h.deliver(run("1", argv, { root: true, ...fields }));
   await h.prompted(1);
   await h.answer("run");
   await h.until(() => osascript.asked());
-  const [{ args }] = osascript.calls();
-  assert.deepEqual([...args.slice(0, 6), args[7]], [
-    "-e", "on run argv",
-    "-e", "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
-    "-e", "end run",
-    `Gripi wants to run a command as root: ${SH} -c "${script}"`
-  ]);
-
   osascript.answer("authorize");
-  assert.deepEqual(await h.replied(1), [{
+  const [reply] = await h.replied(1);
+  return { h, osascript, reply };
+}
+
+test("on macOS, asks for the password of a command as root in macOS's dialog, through osascript, and runs it there in its folder without input", async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-"));
+  t.after(() => fs.rmSync(folder, { recursive: true }));
+  // A symbolic link's .. is its target's parent, as for a command as the user.
+  fs.mkdirSync(path.join(folder, "inner", "deep"), { recursive: true });
+  fs.symlinkSync(path.join(folder, "inner", "deep"), path.join(folder, "link"));
+  const script = "pwd -P; read -r line || echo no input >&2; exit 3";
+
+  const { h, osascript, reply } = await runAsRootOnMac(t, ["sh", "-c", script], { cwd: `${folder}/link/..` });
+
+  assert.equal(osascript.calls()[0].args[7], `Gripi wants to run a command as root: ${SH} -c "${script}"`);
+  assert.deepEqual(reply, {
     link: h.link(),
     id: "1",
-    result: { exit_code: 3, stdout: base64(`${folder}\n`), stderr: base64("no input\n"), truncated: false }
-  }]);
+    result: { exit_code: 3, stdout: base64(`${folder}/inner\n`), stderr: base64("no input\n"), truncated: false }
+  });
+});
+
+test("on macOS, passes a command's words to it as root as they are", async (t) => {
+  const words = ["a b", "it's", "\"$HOME\" `id` \\", "line\nbreak", "žluťoučký 🐴", "", "-e"];
+
+  const { reply } = await runAsRootOnMac(t, ["printf", "%s|", ...words]);
+
+  assert.equal(Buffer.from(reply.result.stdout, "base64").toString("utf8"), words.map((word) => `${word}|`).join(""));
+});
+
+test("on macOS, keeps 16 MiB of each output of a command as root and drops the rest", async (t) => {
+  const { reply: { result } } = await runAsRootOnMac(t, ["sh", "-c", "head -c 16777217 /dev/zero; head -c 16777216 /dev/zero >&2"]);
+
+  assert.equal(Buffer.from(result.stdout, "base64").length, 16 * 1024 * 1024);
+  assert.equal(Buffer.from(result.stderr, "base64").length, 16 * 1024 * 1024);
+  assert.equal(result.truncated, true);
+});
+
+// osascript stays the user's once the command runs, so the wrapper still stops it until the app learns of the start.
+test("on macOS, the 2 minutes that end as a command starts as root lose its result, saying that it may have run", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const h = setup(t, { platform: "darwin" });
+  const osascript = fakeOsascript(t);
+  const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-")), "pid");
+  t.after(() => fs.rmSync(path.dirname(pidFile), { recursive: true }));
+
+  await h.deliver(run("1", ["sh", "-c", `echo $$ > ${pidFile}; exec sleep 30`], { root: true }));
+  await h.prompted(1);
+  await h.answer("run");
+  await h.until(() => osascript.asked());
+  osascript.answer("authorize");
+  await h.until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").endsWith("\n"));
+  const sleep = Number(fs.readFileSync(pidFile, "utf8"));
+  t.after(() => process.kill(sleep));
+  t.mock.timers.tick(2 * 60 * 1000);
+
+  assert.deepEqual(await h.replied(1), [{ link: h.link(), id: "1", error: "the command may have run as root on the PC, but its result was lost" }]);
+  assert.equal(ended(sleep), false);
 });
 
 test("on macOS, shows the next dialog once macOS's dialog of a command as root has ended, while the command still runs", async (t) => {
@@ -1219,28 +1261,30 @@ const rootDialogs = [
   ["polkit's dialog", "pkexec", "linux", fakePkexec],
   ["macOS's dialog", "osascript", "darwin", fakeOsascript]
 ];
-for (const [dialog, program, platform, fake, stop, act, errors] of rootDialogs.flatMap((root) => stoppedDialogs.map((stopped) => [...root, ...stopped]))) {
-  test(`${stop} while ${dialog} of a command as root is open stops ${program}, and the command never runs`, async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    const h = setup(t, { platform });
-    const asker = fake(t);
-    const touched = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-")), "ran");
-    t.after(() => fs.rmSync(path.dirname(touched), { recursive: true }));
+for (const [dialog, program, platform, fake] of rootDialogs) {
+  for (const [stop, act, errors] of stoppedDialogs) {
+    test(`${stop} while ${dialog} of a command as root is open stops ${program}, and the command never runs`, async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const h = setup(t, { platform });
+      const asker = fake(t);
+      const touched = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pc-run-")), "ran");
+      t.after(() => fs.rmSync(path.dirname(touched), { recursive: true }));
 
-    await h.deliver(run("1", ["touch", touched], { root: true }));
-    await h.prompted(1);
-    await h.answer("run");
-    await h.until(() => asker.asked());
-    await act(t, h);
+      await h.deliver(run("1", ["touch", touched], { root: true }));
+      await h.prompted(1);
+      await h.answer("run");
+      await h.until(() => asker.asked());
+      await act(t, h);
 
-    await h.ended(asker.calls()[0].pid);
-    await h.spawned[0].closed;
-    await h.until(() => h.replies().length === errors.length);
-    assert.deepEqual(h.replies().map((reply) => reply.error), errors);
-    asker.answer("authorize");
-    await h.waited(100);
-    assert.equal(fs.existsSync(touched), false);
-  });
+      await h.ended(asker.calls()[0].pid);
+      await h.spawned[0].closed;
+      await h.until(() => h.replies().length === errors.length);
+      assert.deepEqual(h.replies().map((reply) => reply.error), errors);
+      asker.answer("authorize");
+      await h.waited(100);
+      assert.equal(fs.existsSync(touched), false);
+    });
+  }
 }
 
 test("stopping all, as the app quits, leaves a command as root to run once polkit authorized it, as the app can't stop it", async (t) => {
