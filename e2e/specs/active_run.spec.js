@@ -179,7 +179,13 @@ test("runs extension commands and queues steering during compaction", async ({ p
   await expect(page.locator(".composer-state")).toContainText("Compacting…");
   // The sidebar marks compaction straight away, before its next refresh, in the time slot that hovering hides.
   await page.mouse.move(900, 400);
-  await expect(page.locator(".session-row", { hasText: sessions.compactionFollowUp }).locator(".session-meta .session-compacting-indicator")).toBeVisible({ timeout: 2_000 });
+  const compactingIndicator = page.locator(".session-row", { hasText: sessions.compactionFollowUp }).locator(".session-meta .session-compacting-indicator");
+  await expect(compactingIndicator).toBeVisible({ timeout: 2_000 });
+  // Compaction shows Pi's turning spinner like the editor, not a dot that reads as done.
+  const rowFrame = () => compactingIndicator.evaluate((element) => getComputedStyle(element, "::before").content);
+  const frame = await rowFrame();
+  expect(frame).toMatch(/^"[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]"/);
+  await expect.poll(rowFrame).not.toBe(frame);
 
   const composer = page.getByLabel("Message to Pi");
   const immediateResponsePromise = page.waitForResponse((response) => response.request().postData()?.includes("/immediate-command"));

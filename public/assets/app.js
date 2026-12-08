@@ -1034,7 +1034,7 @@ function startWaitingForOutput(since = Date.now()) {
 // The editor's spinner and those of working sessions elsewhere share one frame, so they turn together. Those in a closed
 // dialog, such as the Ctrl+K palette's last rows, keep no timer running.
 function syncSpinners() {
-  const spinners = [...document.querySelectorAll(".session-running-indicator:not([hidden] *)")];
+  const spinners = [...document.querySelectorAll(":is(.session-running-indicator, .session-compacting-indicator):not([hidden] *)")];
   if (["running", "bash", "sending", "exporting"].includes(composerState?.dataset.state)) spinners.push(composerState);
   else delete composerState?.dataset.spinner;
   if (!spinners.length) {
