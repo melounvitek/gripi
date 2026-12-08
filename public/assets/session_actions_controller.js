@@ -1,3 +1,5 @@
+const sessionCount = (count) => `${count} ${count === 1 ? "session" : "sessions"}`;
+
 export class SessionActionsController {
   constructor(document, window, callbacks = {}) {
     this.document = document;
@@ -176,7 +178,7 @@ export class SessionActionsController {
       heading.textContent = `${marked.length} sessions`;
       heading.hidden = !multiple;
     }
-    menu.querySelectorAll('[data-session-action="rename"], [data-session-action="delete"], .session-actions-separator').forEach((item) => { item.hidden = multiple; });
+    menu.querySelectorAll('[data-session-action="rename"]').forEach((item) => { item.hidden = multiple; });
     const openWindow = menu.querySelector('[data-session-action="window"]');
     if (openWindow) openWindow.textContent = multiple ? "Open in new windows" : "Open in new window";
     const pin = menu.querySelector("[data-session-action-pin]");
@@ -206,7 +208,12 @@ export class SessionActionsController {
 
   configureDeleteAction(button) {
     if (!button) return;
-    const reason = this.target.current ? "Cannot delete the current session" : this.target.busy ? "Cannot delete a running session" : "";
+    const multiple = !!this.target.targets;
+    button.textContent = multiple ? "Delete sessions…" : "Delete session…";
+    let reason = "";
+    if (this.deletableTargets(this.target).length === 0) {
+      reason = multiple ? "Cannot delete the current session or running sessions" : this.target.current ? "Cannot delete the current session" : "Cannot delete a running session";
+    }
     button.setAttribute("aria-disabled", reason ? "true" : "false");
     button.title = reason;
   }
@@ -246,9 +253,10 @@ export class SessionActionsController {
 
   performAction(action) {
     const target = this.target;
-    if (!target || action === "delete" && (target.current || target.busy)) return;
+    if (!target || action === "delete" && this.deletableTargets(target).length === 0) return;
     this.closeMenu();
-    if (target.targets) this.clearMarks();
+    // Marked sessions stay marked until they are deleted, so cancelling the delete keeps them.
+    if (target.targets && action !== "delete") this.clearMarks();
     if (action === "rename") this.openRename(target);
     if (action === "pin") {
       this.restoreFocus();
@@ -312,10 +320,33 @@ export class SessionActionsController {
     const form = modal?.querySelector("[data-session-delete-form]");
     if (!modal || !form) return;
     this.prepareForm(form);
-    form.querySelector('[name="session"]').value = target.path;
-    form.querySelector('[name="current_session"]').value = this.callbacks.currentSessionPath?.() || "";
-    modal.querySelector("[data-session-delete-name]").textContent = target.name;
+    const multiple = !!target.targets;
+    const deleting = this.deletableTargets(target);
+    const list = form.querySelector("[data-session-delete-list]");
+    list.replaceChildren(...deleting.map((each) => {
+      const item = this.document.createElement("li");
+      item.textContent = each.name;
+      item.dataset.sessionPath = each.path;
+      return item;
+    }));
+    list.hidden = !multiple;
+    modal.querySelector("[data-session-delete-name]").textContent = multiple ? sessionCount(deleting.length) : target.name;
+    const kept = [];
+    if (target.targets?.some((each) => each.current)) kept.push("the current session");
+    const running = (target.targets || []).filter((each) => each.busy && !each.current).length;
+    if (running) kept.push(`${running} running ${running === 1 ? "session" : "sessions"}`);
+    const keptNote = modal.querySelector("[data-session-delete-kept]");
+    keptNote.textContent = `Keeps ${kept.join(" and ")}.`;
+    keptNote.hidden = kept.length === 0;
+    const label = multiple ? "Delete sessions" : "Delete session";
+    modal.querySelector("h2").textContent = label;
+    form.querySelector('[type="submit"]').textContent = label;
     this.callbacks.openModal?.(modal);
+  }
+
+  // The gateway refuses to delete the current session and running ones, so a delete of marked sessions leaves them out.
+  deletableTargets(target) {
+    return (target.targets || [target]).filter((each) => !each.current && !each.busy);
   }
 
   async togglePin(target, { restoreFocus = false } = {}) {
@@ -386,7 +417,6 @@ export class SessionActionsController {
   async submit(form, action) {
     const modal = form.closest("[data-modal]");
     if (modal.dataset.sessionActionPending === "true") return;
-    if (action === "delete") form.querySelector('[name="current_session"]').value = this.callbacks.currentSessionPath?.() || "";
     const body = new FormData(form);
     const renameButton = action === "rename" ? form.querySelector('[type="submit"]') : null;
     if (renameButton) renameButton.textContent = "Renaming…";
@@ -405,18 +435,45 @@ export class SessionActionsController {
 
   async sendMutation(form, action, body) {
     try {
-      const response = await fetch(form.action, { method: "POST", body, headers: { "Accept": "application/json" } });
-      const responseText = await response.text();
-      let payload = null;
-      try { payload = JSON.parse(responseText); } catch (_error) {}
-      if (!response.ok) throw new Error(payload?.error || responseText.trim() || `Could not ${action} session`);
-      if (action === "rename") this.callbacks.renamed?.(payload);
+      if (action === "rename") {
+        const payload = await this.post(form, action, body);
+        this.callbacks.renamed?.(payload);
+      } else {
+        await this.deleteListed(form);
+      }
       delete form.closest("[data-modal]").dataset.sessionActionPending;
       this.callbacks.closeModal?.(form.closest("[data-modal]"));
-      this.callbacks.showStatus?.(action === "delete" ? "Session deleted" : "Session renamed");
+      this.callbacks.showStatus?.(action === "rename" ? "Session renamed" : form.querySelector("[data-session-delete-list]").hidden ? "Session deleted" : "Sessions deleted");
       this.callbacks.refresh?.().catch(() => {});
     } catch (error) {
       this.showError(form, error.message);
+    }
+  }
+
+  async post(form, action, body) {
+    const response = await fetch(form.action, { method: "POST", body, headers: { "Accept": "application/json" } });
+    const responseText = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(responseText); } catch (_error) {}
+    if (!response.ok) throw new Error(payload?.error || responseText.trim() || `Could not ${action} session`);
+    return payload;
+  }
+
+  // One request per listed session, dropping each deleted one, so trying again after a failure skips them.
+  async deleteListed(form) {
+    const list = form.querySelector("[data-session-delete-list]");
+    try {
+      for (const item of Array.from(list.children)) {
+        const session = item.dataset.sessionPath;
+        // Read for every request, as the window can move on to a listed session while they run.
+        await this.post(form, "delete", new URLSearchParams({ session, current_session: this.callbacks.currentSessionPath?.() || "" }));
+        item.remove();
+        this.markedPaths.delete(session);
+      }
+      if (!list.hidden) this.clearMarks();
+    } finally {
+      this.applyMarks();
+      if (!list.hidden) form.querySelector("[data-session-delete-name]").textContent = sessionCount(list.children.length);
     }
   }
 

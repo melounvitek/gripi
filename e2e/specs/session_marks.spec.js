@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { setSessionsPinned } from "../support/ui.mjs";
+import { prompts, sessions } from "../support/contract.mjs";
+import { expectRunFinished, selectSession, sendPrompt, setSessionsPinned, startSession } from "../support/ui.mjs";
 
 const markedPaths = (page) => page.locator(".session-sidebar .session-row.is-marked").evaluateAll((rows) => rows.map((row) => row.dataset.sessionPath));
 const markRow = (row, modifier = "ControlOrMeta") => row.locator("a.session").click({ modifiers: [modifier] });
@@ -75,7 +76,7 @@ test("pin and unpin all marked sessions from the menu of one of them", async ({ 
   await row(paths[1]).locator("a.session").click({ button: "right" });
   const menu = page.getByRole("menu");
   await expect(menu).toContainText("2 sessions");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Pin", "Open in new windows"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pin", "Open in new windows", "Delete sessions…"]);
   await menu.getByRole("menuitem", { name: "Pin" }).click();
   for (const path of paths) await expect(row(path)).toHaveAttribute("data-pinned", "true");
   await expect.poll(() => markedPaths(page)).toEqual([]);
@@ -108,6 +109,49 @@ test("open marked sessions in new windows, moving this window off the current on
   expect(sessionWindows.map((sessionWindow) => new URL(sessionWindow.url()).searchParams.get("session")).sort()).toEqual([...paths].sort());
   await expect(currentRow).toHaveCount(1);
   expect(paths).not.toContain(await currentRow.getAttribute("data-session-path"));
+  await expect.poll(() => markedPaths(page)).toEqual([]);
+});
+
+test("delete marked sessions at once, keeping the current one", async ({ page }) => {
+  await page.goto("/");
+  const created = [];
+  for (let index = 0; index < 3; index += 1) {
+    const previousURL = page.url();
+    await startSession(page, "new-session-desktop");
+    await expect(page).not.toHaveURL(previousURL);
+    await expect(page.getByRole("heading", { level: 1, name: "New session (pending first assistant response)" })).toBeVisible();
+    await sendPrompt(page, prompts.newSession);
+    await expectRunFinished(page);
+    created.push(await page.locator('.session-row[data-current="true"]').getAttribute("data-session-path"));
+  }
+  await selectSession(page, sessions.history);
+  const row = (path) => page.locator(`.session-sidebar .session-row[data-session-path="${path}"]`);
+  const currentRow = page.locator('.session-sidebar .session-row[data-current="true"]');
+  const currentPath = await currentRow.getAttribute("data-session-path");
+  for (const markedRow of [...created.map(row), currentRow]) await markRow(markedRow);
+
+  await row(created[0]).locator("a.session").click({ button: "right" });
+  await expect(page.getByRole("menu")).toContainText("4 sessions");
+  await page.getByRole("menuitem", { name: "Delete sessions…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete sessions" });
+  await expect(dialog).toContainText("Delete 3 sessions?");
+  await expect(dialog.getByRole("listitem")).toHaveText(created.map(() => prompts.newSession));
+  await expect(dialog).toContainText("Keeps the current session.");
+
+  // A failure stops there, and trying again deletes only the sessions that are left.
+  let deletes = 0;
+  await page.route("**/sessions/delete", (route) => (deletes += 1) === 2 ? route.fulfill({ status: 409, json: { error: "Cannot delete a running session" } }) : route.continue());
+  await dialog.getByRole("button", { name: "Delete sessions" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Cannot delete a running session");
+  await expect(dialog).toContainText("Delete 2 sessions?");
+  await expect(dialog.getByRole("listitem")).toHaveCount(2);
+  expect(deletes).toBe(2);
+  await page.unrouteAll({ behavior: "wait" });
+
+  await dialog.getByRole("button", { name: "Delete sessions" }).click();
+  await expect(dialog).toBeHidden();
+  for (const path of created) await expect(row(path)).toHaveCount(0);
+  await expect(currentRow).toHaveAttribute("data-session-path", currentPath);
   await expect.poll(() => markedPaths(page)).toEqual([]);
 });
 
