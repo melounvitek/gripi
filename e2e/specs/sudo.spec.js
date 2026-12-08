@@ -230,7 +230,7 @@ test("a remembered password needs only approval for the session's next command",
   const password = prompt.getByLabel("password");
   await password.fill("remembered password");
   await password.press("Tab");
-  const remember = prompt.getByLabel("remember for 5 minutes");
+  const remember = prompt.getByLabel("remember for 15 minutes");
   await expect(remember).toBeFocused();
   await remember.press("Space");
   await remember.press("Enter");
