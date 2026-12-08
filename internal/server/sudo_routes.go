@@ -27,8 +27,8 @@ import (
 var SudoTimeout = 2 * time.Minute
 
 // SudoRememberFor is how long Gripi remembers a password that the user asked it to remember, from when they entered
-// it. Tests shorten it.
-var SudoRememberFor = 5 * time.Minute
+// it or last approved a command with it, as sudo keeps a login in a terminal. Tests shorten it.
+var SudoRememberFor = 15 * time.Minute
 
 // SudoPath is the sudo that runs the commands. Tests use a fake one.
 var SudoPath = "/usr/bin/sudo"
@@ -91,7 +91,8 @@ func (view sudoRequestView) target() sudoTarget {
 }
 
 // rememberedPassword is a password that the user asked Gripi to remember for a target. Their approval of the target's
-// requests takes it once a command ran with it, until SudoRememberFor has passed since they entered it.
+// requests takes it once a command ran with it, until SudoRememberFor has passed since they entered it or last
+// approved a command with it.
 type rememberedPassword struct {
 	target    sudoTarget
 	password  []byte
@@ -138,7 +139,7 @@ func (requests *sudoRequests) end(run *sudoRun, succeeded bool) {
 	requests.forget(entry)
 }
 
-// remember keeps a copy of a password for a target until SudoRememberFor has passed. Callers hold mu.
+// remember keeps a copy of a password for a target until it goes unused for SudoRememberFor. Callers hold mu.
 func (requests *sudoRequests) remember(target sudoTarget, password []byte) *rememberedPassword {
 	if requests.remembered == nil {
 		requests.remembered = make(map[sudoTarget]*rememberedPassword)
@@ -148,11 +149,18 @@ func (requests *sudoRequests) remember(target sudoTarget, password []byte) *reme
 	}
 	entry := &rememberedPassword{target: target, password: bytes.Clone(password), until: time.Now().Add(SudoRememberFor)}
 	requests.remembered[target] = entry
-	time.AfterFunc(SudoRememberFor, func() {
+	var expire func()
+	expire = func() {
 		requests.mu.Lock()
 		defer requests.mu.Unlock()
+		// approve keeps it longer with each use.
+		if left := time.Until(entry.until); left > 0 {
+			time.AfterFunc(left, expire)
+			return
+		}
 		requests.forget(entry)
-	})
+	}
+	time.AfterFunc(SudoRememberFor, expire)
 	return entry
 }
 
@@ -228,6 +236,7 @@ func (requests *sudoRequests) approve(id string, allowed func(session string) bo
 		if request.remembered = requests.recall(request.view.target()); request.remembered == nil {
 			return http.StatusBadRequest
 		}
+		request.remembered.until = time.Now().Add(SudoRememberFor)
 		password = bytes.Clone(request.remembered.password)
 	case remember:
 		request.remembered = requests.remember(request.view.target(), password)

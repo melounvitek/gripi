@@ -25,9 +25,10 @@ rejects it, as a wrong one, Gripi asks the user again, as sudo would in a
 terminal.
 
 Each command needs the user's approval, and their password again, unless they
-asked Gripi to remember it for 5 minutes for an earlier command of the session
-that succeeded. The command reads no input, and Gripi keeps only the first
-16 MiB of each of its outputs.
+asked Gripi to remember it for an earlier command of the session that
+succeeded. Gripi then forgets it once it goes unused for 15 minutes, as sudo
+forgets a login in a terminal. The command reads no input, and Gripi keeps
+only the first 16 MiB of each of its outputs.
 
 In a session on a worker, the command runs as root on the worker, in the
 session's folders as the session sees them, and sudo there asks for the

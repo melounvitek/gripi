@@ -637,7 +637,8 @@ func TestSudoRemembersThePasswordForTheSessionWhenAsked(t *testing.T) {
 	refusesApproval(beta)
 }
 
-func TestSudoForgetsARememberedPasswordAfterFiveMinutes(t *testing.T) {
+// As sudo keeps a login in a terminal, each use keeps the password for another SudoRememberFor.
+func TestSudoForgetsARememberedPasswordUnusedFor15Minutes(t *testing.T) {
 	fakeSudo(t, "password")
 	alpha, _ := fakePiGateway(t)
 	outsideSessions(t)
@@ -648,25 +649,31 @@ func TestSudoForgetsARememberedPasswordAfterFiveMinutes(t *testing.T) {
 	if answered := sudoAnsweredBy(t, alpha, func(request map[string]any) int { return rememberSudo(request["id"].(string), "secret", "") }, "true"); answered.code != 0 {
 		t.Fatalf("gripi sudo = %+v", answered)
 	}
-	remembered := time.Now()
+	entered := time.Now()
 	approve := func(request map[string]any) int {
 		if request["remembered"] != true {
 			t.Fatalf("the request = %v", request)
 		}
 		return answerSudo(request["id"].(string), "", "")
 	}
+	time.Sleep(time.Until(entered.Add(gateway.SudoRememberFor / 2)))
 	if answered := sudoAnsweredBy(t, alpha, approve, "true"); answered.code != 0 {
 		t.Fatalf("gripi sudo = %+v", answered)
 	}
-	// Using it doesn't keep it longer.
-	time.Sleep(time.Until(remembered.Add(gateway.SudoRememberFor)))
+	time.Sleep(time.Until(entered.Add(gateway.SudoRememberFor)))
+	if answered := sudoAnsweredBy(t, alpha, approve, "true"); answered.code != 0 {
+		t.Fatalf("gripi sudo = %+v", answered)
+	}
+	used := time.Now()
+
+	time.Sleep(time.Until(used.Add(gateway.SudoRememberFor)))
 	result := startCLI("sudo", "--", "true")
 	request := sudoRequestsUntil(t, alpha, "", 1)[0]
 	if _, remembered := request["remembered"]; remembered {
-		t.Fatalf("the request after five minutes = %v", request)
+		t.Fatalf("the request once unused for 15 minutes = %v", request)
 	}
 	if code := answerSudo(request["id"].(string), "", ""); code != http.StatusBadRequest {
-		t.Fatalf("approval after five minutes = %d", code)
+		t.Fatalf("approval once unused for 15 minutes = %d", code)
 	}
 	cancelSudo(request["id"].(string), "")
 	<-result
