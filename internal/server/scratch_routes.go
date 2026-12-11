@@ -479,9 +479,11 @@ func (app *application) newSavedScratchSession(request *http.Request) (string, e
 		return "", err
 	}
 	for _, pending := range app.pendingSessions.Entries() {
-		if pending.CWD == folder && (app.rpcClients.Registered(pending.Path) || app.reservedScratch(pending.Path)) && !app.sessionStore.Exists(pending.Path) &&
+		// Read before the registration, as a start ends only once its client is registered.
+		start := app.scratch.start(pending.Path)
+		if pending.CWD == folder && (start != nil || app.rpcClients.Registered(pending.Path)) && !app.sessionStore.Exists(pending.Path) &&
 			!app.sessionWorking(pending.Path) && (app.ownsSession == nil || app.ownsSession(request, pending.Path)) {
-			if start := app.scratch.start(pending.Path); start == nil {
+			if start == nil {
 				app.chooseScratchModel(request, pending.Path)
 			} else if start.ended() {
 				app.startScratchPi(pending.Path, start)

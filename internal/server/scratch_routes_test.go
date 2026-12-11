@@ -1083,7 +1083,13 @@ func TestAQuickSessionWhosePiCantStartStartsAgainOnItsModel(t *testing.T) {
 	commands := serveLater(handler, getActionRequest("/commands?session="+url.QueryEscape(next.Session)))
 	waitForPiStarts(t, cfg, next.Session, before+1)
 	notAnswered(t, commands)
-	waiting = ready(next.Session)
+	// Not answered once its start runs, which then follows the creation that /commands started.
+	serving := make(chan struct{})
+	waiting = serveLater(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		close(serving)
+		handler.ServeHTTP(response, request)
+	}), formActionRequest("/scratch/ready", map[string]string{"session": next.Session}, true))
+	<-serving
 	notAnswered(t, waiting)
 	release()
 	if response := answeredWithin(t, commands, 5*time.Second); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-command-name="immediate-command"`) {

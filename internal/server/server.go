@@ -149,6 +149,8 @@ func (handler *Handler) Close(ctx context.Context) error {
 	if handler.closed {
 		return nil
 	}
+	// Before anything that may run out of time, so that nothing waits for a new quick session's Pi.
+	handler.app.stop()
 	if handler.app.sessionStore != nil {
 		if err := handler.app.sessionStore.SaveCache(); err != nil {
 			logInternalError("save session metadata cache", err)
@@ -166,7 +168,6 @@ func (handler *Handler) Close(ctx context.Context) error {
 			close(handler.maintenanceDone)
 		}()
 	}
-	handler.app.stop()
 	// Their Pis run in scratch session folders.
 	handler.app.piSearches.stop()
 	if err := handler.app.piSearches.wait(ctx); err != nil {

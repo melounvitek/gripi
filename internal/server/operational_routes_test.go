@@ -28,6 +28,7 @@ type fakeUpdateCoordinator struct {
 	snapshot                            update.Snapshot
 	statusCalls, startCalls, closeCalls int
 	statusContext                       context.Context
+	closeErr                            error
 }
 
 func (fake *fakeUpdateCoordinator) CachedStatus() update.Snapshot { return fake.snapshot }
@@ -39,7 +40,7 @@ func (fake *fakeUpdateCoordinator) Status(ctx context.Context) update.Snapshot {
 func (fake *fakeUpdateCoordinator) Start() update.Snapshot { fake.startCalls++; return fake.snapshot }
 func (fake *fakeUpdateCoordinator) Close(context.Context) error {
 	fake.closeCalls++
-	return nil
+	return fake.closeErr
 }
 
 func TestResourceUsagePreservesFrontendJSONContract(t *testing.T) {

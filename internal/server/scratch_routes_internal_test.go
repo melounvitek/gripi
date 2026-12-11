@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	gripi "github.com/melounvitek/gripi"
+	"github.com/melounvitek/gripi/internal/agent"
 	"github.com/melounvitek/gripi/internal/config"
 )
 
@@ -145,5 +147,23 @@ func TestALateQuickSessionStartStartsNoPi(t *testing.T) {
 	}
 	if contents, _ := os.ReadFile(piLog); strings.Contains(string(contents), key) {
 		t.Fatalf("a Pi started for %s: %s", key, contents)
+	}
+}
+
+// Closing ends the starts of new quick sessions' Pis first, also when other shutdown work runs out of time.
+func TestClosingTheGatewayEndsQuickSessionStartsFirst(t *testing.T) {
+	stopping, stop := context.WithCancel(context.Background())
+	defer stop()
+	handler := &Handler{app: &application{
+		rpcClients:        agent.NewRegistry(func(string) (agent.Client, error) { return nil, os.ErrNotExist }, nil),
+		updateCoordinator: &fakeUpdateCoordinator{closeErr: context.DeadlineExceeded},
+		stopping:          stopping,
+		stop:              stop,
+	}}
+	if err := handler.Close(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("close = %v", err)
+	}
+	if stopping.Err() == nil {
+		t.Fatal("the gateway closed without ending the starts of new quick sessions' Pis")
 	}
 }

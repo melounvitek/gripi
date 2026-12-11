@@ -1001,8 +1001,9 @@ async function refreshSessionStatus(generation = sessionViewGeneration) {
   const statusBar = sessionStatusBar;
   const statusUrl = statusBar?.dataset.statusUrl;
   if (!statusBar || !statusUrl) return;
+  // A new quick session's page asks once its Pi is up.
+  if (liveOutput?.dataset.scratchPending !== undefined) return scratchPiUp();
 
-  await scratchPiUp();
   const requestVersion = ++sessionStatusRequestVersion;
   const response = await fetch(statusUrl);
   if (!response.ok || requestVersion !== sessionStatusRequestVersion || generation !== sessionViewGeneration || statusBar !== sessionStatusBar) return;
@@ -1887,8 +1888,7 @@ function sessionSyncRefreshRequired(sync) {
     (renderedMode === "managed" && sync.mode === "available");
 }
 
-// Unlike switching sessions, this leaves the composer alone, so typing carries on while the conversation catches up. It
-// resolves to false when it leaves the page as it is, for a later poll.
+// Unlike switching sessions, this leaves the composer alone, so typing carries on while the conversation catches up.
 async function refreshSessionInBackground(controller, generation) {
   const session = currentSessionPath();
   const switchGeneration = sessionSwitchGeneration.capture();
@@ -1902,10 +1902,7 @@ async function refreshSessionInBackground(controller, generation) {
   // Whatever supersedes the refresh also aborts its poll, so failing here stays silent unless the poll timed out.
   if (!current()) throw new Error("Session refresh superseded");
   // A new session gets its own path once Pi saves it, which only a full refresh picks up.
-  if (payload.session !== session) {
-    await refreshCurrentSessionPreservingComposer(withReadState(new URL(window.location.href), document, hermesPanelController.lookedAt()).href);
-    return true;
-  }
+  if (payload.session !== session) return refreshCurrentSessionPreservingComposer(withReadState(new URL(window.location.href), document, hermesPanelController.lookedAt()).href);
   const template = document.createElement("template");
   template.innerHTML = payload.conversation_html;
   const snapshot = template.content.querySelector("#conversation-scroll");
@@ -1916,8 +1913,6 @@ async function refreshSessionInBackground(controller, generation) {
   enhanceMessageLinks(snapshot);
   await liveMessageRenderer.hydrateTerminalOutputs(snapshot, { notify: false });
   if (!current()) throw new Error("Session refresh superseded");
-  // A message that the page still holds for a new quick session's Pi keeps its composer; a later poll refreshes.
-  if (heldSubmission?.view === sessionViewGeneration) return false;
 
   // Capture interaction at apply time, not when the background request started.
   const scrollSnapshot = conversationScrollSnapshot();
@@ -1957,7 +1952,6 @@ async function refreshSessionInBackground(controller, generation) {
   conversationController.updateJumpControls();
   currentSessionFindController.historyChanged();
   sidebarController.requestRefresh();
-  return true;
 }
 
 async function pollEvents() {
@@ -1993,18 +1987,16 @@ async function pollEvents() {
     }
     // Polling can resume after sleep without a wake event, and an empty batch then hides what the gap missed.
     const stale = !document.hidden && Date.now() - lastSessionSyncAt >= STALE_SESSION_REFRESH_AFTER_MS;
-    const refreshRequired = stale || sessionSyncRefreshRequired(payload.session_sync) || payload.missed;
+    // Until a new quick session's Pi is up, nothing happens in it but what the page holds for it, which the gateway's
+    // page from then would lack, even once it went.
+    const refreshRequired = liveOutput.dataset.scratchPending === undefined && (stale || sessionSyncRefreshRequired(payload.session_sync) || payload.missed);
     if (refreshRequired) {
       pendingFinalAssistantReply = null;
       // Unlike a failed poll, a failed refresh warns at once: the view may be missing what the refresh was for.
-      const refreshed = await refreshSessionInBackground(controller, generation).catch((error) => {
+      await refreshSessionInBackground(controller, generation).catch((error) => {
         if (!controller.piSuppressedAbort) showReconnectBanner();
         throw error;
       });
-      if (!refreshed) {
-        pollSucceeded = true;
-        return;
-      }
     }
     lastSessionSyncAt = Date.now();
     pollSucceeded = true;
@@ -2076,7 +2068,11 @@ async function scratchPiUp() {
       .then(async (response) => {
         const payload = await response.json().catch(() => null);
         if (!response.ok || payload?.ready !== true) throw new Error(payload?.error || "Pi could not start");
-        if (view === sessionViewGeneration) delete liveOutput.dataset.scratchPending;
+        if (view !== sessionViewGeneration) return;
+        delete liveOutput.dataset.scratchPending;
+        // First, as the gateway takes Pi's turn to check the new session for its status, which what waited needs too,
+        // and not all of it tries again.
+        await refreshSessionStatus(view).catch(() => {});
       });
     start.ready.catch(() => { if (scratchPiStart === start) scratchPiStart = null; });
     scratchPiStart = start;
@@ -2381,8 +2377,8 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
   showStatus(nameCommand ? "Setting session name…" : compactCommand ? "Compacting session…" : reloadCommand ? "Reloading Pi resources…" : cloneCommand ? "Cloning session…" : newCommand ? "Starting new session…" : forkCommand ? "Opening fork picker…" : treeCommand ? "Opening session tree…" : modelCommand ? "Opening model settings…" : authGuidanceCommand ? "Opening authentication instructions…" : compactingQueuedPrompt ? "Queueing for after compaction…" : followUp ? "Queueing follow-up…" : steer ? "Steering Pi…" : "Sending…", true);
   if (cloneCommand || newCommand) showSessionSwitching();
 
-  const restoreSubmittedPromptInput = () => {
-    if (composer) restoreSubmittedComposerInput(message, submittedImageFiles);
+  const restoreSubmittedPromptInput = (text = message) => {
+    if (composer) restoreSubmittedComposerInput(text, submittedImageFiles);
     if (cloneCommand || newCommand) hideSessionSwitching();
   };
 
@@ -2424,7 +2420,8 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
   try {
     const go = await holdForScratchPi(() => {
       liveMessageRenderer.removeOptimisticUserMessage(message);
-      restoreSubmittedPromptInput();
+      // As typed, since it never left.
+      restoreSubmittedPromptInput(rawMessage);
       clearPendingCompaction();
       setComposerState("idle");
     });

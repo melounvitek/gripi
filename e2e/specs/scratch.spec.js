@@ -604,6 +604,8 @@ test("a new scratch session opens while its Pi starts, and takes a message with 
 
 test("Stop or Esc twice takes back a message that waits for a new scratch session's Pi, also when Pi then fails to start", async ({ page }) => {
   const question = `Held question ${Date.now()}`;
+  // As typed, with its indentation and last new line.
+  const draft = `  ${question}\n`;
   await openHeldScratch(page);
   const frame = scratch(page);
   const composer = frame.getByLabel(/^Message to Pi$/);
@@ -611,12 +613,12 @@ test("Stop or Esc twice takes back a message that waits for a new scratch sessio
   const sent = requestPaths(page, ["/prompt", "/abort"]);
 
   await attachImage(page, frame);
-  await composer.fill(question);
+  await composer.fill(draft);
   await composer.press("Enter");
   await expect(message(frame, "user", question)).toBeVisible();
   await frame.getByRole("button", { name: "Abort running Pi" }).click();
   await expect(message(frame, "user", question)).toHaveCount(0);
-  await expect(composer).toHaveValue(question);
+  await expect(composer).toHaveValue(draft);
   await expect(attached).toHaveCount(1);
   await expect(composer).toBeEnabled();
   await expect(composer).toBeFocused();
@@ -625,7 +627,7 @@ test("Stop or Esc twice takes back a message that waits for a new scratch sessio
   const failed = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/ready");
   failPiStart();
   expect((await failed).status()).toBe(502);
-  await expect(composer).toHaveValue(question);
+  await expect(composer).toHaveValue(draft);
   await expect(attached).toHaveCount(1);
   await expect(frame.getByText("Prompt failed to send")).toHaveCount(0);
 
@@ -635,7 +637,7 @@ test("Stop or Esc twice takes back a message that waits for a new scratch sessio
   await expect(message(frame, "user", question)).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
-  await expect(composer).toHaveValue(question);
+  await expect(composer).toHaveValue(draft);
   await expect(message(frame, "user", question)).toHaveCount(0);
   await composer.press("Enter");
   await expect(message(frame, "user", question)).toBeVisible();
@@ -648,7 +650,7 @@ test("Stop or Esc twice takes back a message that waits for a new scratch sessio
   expect(sent).toEqual(["/prompt"]);
 });
 
-test("a shell command waits for a new scratch session's Pi too, and a message that waits stays through a refresh of the page", async ({ page }) => {
+test("a shell command waits for a new scratch session's Pi too, and a refresh from before Pi was up leaves a message that waits as it is", async ({ page }) => {
   const question = `Held question ${Date.now()}`;
   await openHeldScratch(page);
   const frame = scratch(page);
@@ -662,37 +664,44 @@ test("a shell command waits for a new scratch session's Pi too, and a message th
   await expect(composer).toHaveValue("!echo hi");
   await expect(composer).toBeEnabled();
 
-  // A poll that missed events refreshes the page, which gets the conversation from before the message.
-  const ofSession = (pathname) => (url) => url.pathname === pathname && url.searchParams.get("session") === key;
+  // A poll that misses events while Pi starts doesn't refresh the page from then, which would lack the message once it
+  // goes, and say that Pi still starts.
+  const events = (url) => url.pathname === "/events" && url.searchParams.get("session") === key;
   let missed = false;
-  await page.route(ofSession("/events"), (route) => {
+  await page.route(events, (route) => {
     if (missed) return route.continue();
     missed = true;
     return route.fulfill({ json: { events: [], last_seq: 0, missed: true } });
   });
-  let fragmentRequested, releaseFragment;
-  const requested = new Promise((resolve) => { fragmentRequested = resolve; });
+  let releaseFragment, releasePrompt, promptSent;
   const fragmentHeld = new Promise((resolve) => { releaseFragment = resolve; });
-  await page.route(ofSession("/session_fragment"), async (route) => {
+  const promptHeld = new Promise((resolve) => { releasePrompt = resolve; });
+  const sending = new Promise((resolve) => { promptSent = resolve; });
+  await page.route((url) => url.pathname === "/session_fragment" && url.searchParams.get("session") === key, async (route) => {
     const response = await route.fetch();
-    fragmentRequested();
     await fragmentHeld;
     await route.fulfill({ response });
   });
-  await requested;
+  await page.route("**/prompt", async (route) => {
+    promptSent();
+    await promptHeld;
+    await route.continue();
+  });
   await composer.fill(question);
   await composer.press("Enter");
   await expect(message(frame, "user", question)).toBeVisible();
-  const nextPoll = page.waitForRequest((request) => ofSession("/events")(new URL(request.url())));
+  await expect.poll(() => missed).toBe(true);
+  releasePiStart();
+  await sending;
+  const nextPoll = page.waitForRequest((request) => events(new URL(request.url())));
   releaseFragment();
   await nextPoll;
   await expect(frame.locator(".composer-state")).toHaveText("Sending…");
   await expect(frame.getByRole("button", { name: "Abort running Pi" })).toBeVisible();
   await expect(message(frame, "user", question)).toBeVisible();
+  await expect(frame.locator("#live-output")).not.toHaveAttribute("data-scratch-pending");
 
-  await page.unroute(ofSession("/events"));
-  await page.unroute(ofSession("/session_fragment"));
-  releasePiStart();
+  releasePrompt();
   await expect(message(frame, "assistant", replies.standard)).toBeVisible();
   await expect(frame.locator('article[data-role="user"]')).toHaveCount(1);
 });
@@ -728,7 +737,35 @@ test("a message that waits for a new scratch session's Pi, which can't start, co
   await composer.press("Enter");
   await expect(frame.locator(".composer-state")).toHaveText("Exporting…");
   expect(sent).toEqual([]);
-  const download = page.waitForEvent("download");
+  const exported = page.waitForRequest((request) => new URL(request.url()).pathname === "/sessions/export");
   releasePiStart();
-  expect((await download).suggestedFilename()).toBe("held.html");
+  await exported;
+});
+
+test("what waits for a new scratch session's Pi goes once the page has its status, which takes Pi's turn first", async ({ page }) => {
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const key = await scratchKey(page);
+  const sent = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/sessions/cycle_thinking") sent.push("thinking");
+    if (url.pathname === "/status" && url.searchParams.get("session") === key) sent.push("status");
+  });
+  let statusAsked, releaseStatus;
+  const asked = new Promise((resolve) => { statusAsked = resolve; });
+  const statusHeld = new Promise((resolve) => { releaseStatus = resolve; });
+  await page.route((url) => url.pathname === "/status" && url.searchParams.get("session") === key, async (route) => {
+    statusAsked();
+    await statusHeld;
+    await route.continue();
+  });
+
+  await frame.getByLabel(/^Message to Pi$/).press("Shift+Tab");
+  releasePiStart();
+  await asked;
+  await page.waitForTimeout(300);
+  expect(sent).toEqual(["status"]);
+  releaseStatus();
+  await expect.poll(() => sent).toEqual(["status", "thinking"]);
 });
