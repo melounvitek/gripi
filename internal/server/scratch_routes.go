@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/melounvitek/gripi/internal/agent"
 	"github.com/melounvitek/gripi/internal/state"
@@ -38,8 +39,40 @@ type scratchSessions struct {
 	shown map[string]string
 	// ended holds the keys of the incognito sessions that ended or are ending. They stay scratch keys, so that a request
 	// that was already under way can't start a saved session under one.
-	ended  map[string]bool
+	ended map[string]bool
+	// starts hold the starts of the Pis of new saved scratch sessions by key, while they run or after they failed.
+	starts map[string]*scratchStart
 	models scratchModels
+}
+
+// scratchStart is the start of the Pi of a new saved scratch session, which reserves its key until Pi is up. err tells
+// why it failed, once done closes.
+type scratchStart struct {
+	done chan struct{}
+	err  error
+}
+
+func (start *scratchStart) ended() bool {
+	select {
+	case <-start.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// start returns the start of the scratch session key, which /scratch/open reserved, while its Pi starts or after it
+// failed to, and nil otherwise.
+func (scratch *scratchSessions) start(key string) *scratchStart {
+	scratch.mu.Lock()
+	defer scratch.mu.Unlock()
+	return scratch.starts[key]
+}
+
+// reservedScratch tells whether key is such a reserved session that Pi hasn't saved yet.
+func (app *application) reservedScratch(key string) bool {
+	_, pending := app.pendingSessions.CWD(key)
+	return app.scratch.start(key) != nil && pending && !app.sessionStore.Exists(key)
 }
 
 // scratchModels keep the model and thinking level last chosen in each user's scratch session, by the user as in
@@ -323,6 +356,7 @@ func (scratch *scratchSessions) image(owner, token string) (scratchImage, bool) 
 func (app *application) registerScratchRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /scratch/open", app.openScratchSession)
 	mux.HandleFunc("POST /scratch/continue", app.continueScratchSession)
+	mux.HandleFunc("POST /scratch/ready", app.scratchPiReady)
 	mux.HandleFunc("GET /scratch/images/{token}", app.scratchPromptImage)
 }
 
@@ -429,21 +463,137 @@ func (app *application) newSavedScratchSession(request *http.Request) (string, e
 		return "", err
 	}
 	for _, pending := range app.pendingSessions.Entries() {
-		if pending.CWD == folder && app.rpcClients.Registered(pending.Path) && !app.sessionStore.Exists(pending.Path) &&
+		if pending.CWD == folder && (app.rpcClients.Registered(pending.Path) || app.reservedScratch(pending.Path)) && !app.sessionStore.Exists(pending.Path) &&
 			!app.sessionWorking(pending.Path) && (app.ownsSession == nil || app.ownsSession(request, pending.Path)) {
-			app.chooseScratchModel(request, pending.Path)
+			if start := app.scratch.start(pending.Path); start == nil {
+				app.chooseScratchModel(request, pending.Path)
+			} else if start.ended() {
+				app.startScratchPi(pending.Path, start)
+			}
 			return pending.Path, nil
 		}
 	}
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return "", err
 	}
-	key, err := app.startNewSession(request, folder, "", "")
-	if err != nil {
+	raw := app.sessionStore.NewKey(folder)
+	// Pi makes the session's folder only as it saves it, and a new gateway may have no sessions folder yet.
+	if err := os.MkdirAll(filepath.Dir(raw), 0o777); err != nil {
 		return "", err
 	}
-	app.chooseScratchModel(request, key)
+	key, ok := app.sessionStore.Canonical(raw)
+	if !ok {
+		return "", errors.New("the new scratch session's key is outside Pi's sessions folder")
+	}
+	if app.claimSession != nil {
+		if _, err := app.claimSession(request, key); err != nil {
+			return "", err
+		}
+	}
+	app.pendingSessions.Remember(key, folder, "")
+	app.startScratchPi(key, nil)
 	return key, nil
+}
+
+// startScratchPi starts the Pi of the scratch session key in the background: for /scratch/open's new key with failed
+// nil, or again while failed is still the key's start. Otherwise it returns the key's current start, nil once Pi is up,
+// so nothing reserves a key again after its Pi started.
+func (app *application) startScratchPi(key string, failed *scratchStart) *scratchStart {
+	app.scratch.mu.Lock()
+	defer app.scratch.mu.Unlock()
+	if current := app.scratch.starts[key]; current != failed {
+		return current
+	}
+	start := &scratchStart{done: make(chan struct{})}
+	app.scratch.starts[key] = start
+	go func() {
+		// Deletion can't start while a prompt's lease is held, so the session stays as checked while its client is
+		// created.
+		release, err := app.promptAdmissions.tryPrompt(key)
+		if err == nil {
+			// One saved or deleted meanwhile, such as by another client, isn't a new quick session any more. Another
+			// client's request can create the Pi first, through the same factory path, and the start follows that one.
+			for app.reservedScratch(key) {
+				if _, err = app.rpcClients.EnsureClient(key); !errors.Is(err, agent.ErrClientStarting) {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			release()
+		}
+		if err != nil {
+			logInternalError("start a new scratch session's Pi", err)
+		}
+		app.scratch.mu.Lock()
+		// The session is an ordinary unsaved one once its Pi is up.
+		if start.err = err; err == nil {
+			delete(app.scratch.starts, key)
+		}
+		app.scratch.mu.Unlock()
+		close(start.done)
+	}()
+	return start
+}
+
+// bootScratchPi waits until the Pi of a new scratch session is up, and gives it the model and thinking level last
+// chosen in a scratch session. Pi's request timeout bounds each step.
+func (app *application) bootScratchPi(client agent.Client, user string) error {
+	ctx := context.Background()
+	if _, err := client.State(ctx); err != nil {
+		return err
+	}
+	// Read only now, as another quick session may have chosen one while Pi started.
+	model, _ := app.scratch.models.get(user)
+	selector, ok := client.(agent.ModelSelector)
+	if !ok || model.Provider == "" {
+		return nil
+	}
+	_, err := selector.SetModel(ctx, model.Provider, model.ModelID, model.ThinkingLevel)
+	if err == nil {
+		return nil
+	}
+	logInternalError("start a new scratch session on the model last chosen in one", err)
+	// Pi keeps its default model, such as when the chosen one is gone.
+	if refusal(err) != nil {
+		return nil
+	}
+	// A choice that ended Pi would end the next one's too.
+	if errors.Is(err, agent.ErrProcessExited) {
+		if err := app.scratch.models.set(user, scratchModel{}); err != nil {
+			logInternalError("forget the model last chosen in a scratch session", err)
+		}
+	}
+	return err
+}
+
+// scratchPiReady answers once the Pi of a new scratch session is up, or with why it couldn't start, and asking again
+// after a failure starts Pi again.
+func (app *application) scratchPiReady(response http.ResponseWriter, request *http.Request) {
+	if !parseForm(response, request) {
+		return
+	}
+	key, ok := app.requireOwnedSession(response, request, request.FormValue("session"))
+	if !ok {
+		return
+	}
+	start := app.scratch.start(key)
+	if start != nil && start.ended() {
+		start = app.startScratchPi(key, start)
+	}
+	if start == nil {
+		writeJSON(response, map[string]bool{"ready": true})
+		return
+	}
+	select {
+	case <-start.done:
+	case <-request.Context().Done():
+		return
+	}
+	if start.err != nil {
+		writeJSONStatus(response, http.StatusBadGateway, map[string]any{"error": "Pi could not start: " + start.err.Error()})
+		return
+	}
+	writeJSON(response, map[string]bool{"ready": true})
 }
 
 // startIncognitoSession starts an incognito session for the owner, in a temporary folder.

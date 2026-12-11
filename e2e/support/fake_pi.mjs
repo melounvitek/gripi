@@ -44,6 +44,9 @@ else if (forkSource) forkSession(forkSource);
 else prepareNewSession(sessionPath);
 log({ event: "started", sessionPath, cwd: process.cwd(), args: process.argv.slice(2) });
 process.once("exit", () => log({ event: "stopped" }));
+// A test holds the start of a Pi for a new session at a --session key, as a new quick session's, while this file exists.
+const startHold = resumedPath && !sessionPersisted ? process.env.GRIPI_E2E_PI_START_HOLD : undefined;
+while (startHold && existsSync(startHold)) await new Promise((resolve) => setTimeout(resolve, 20));
 
 attachJsonlReader(process.stdin, handleCommand);
 process.on("SIGTERM", shutdown);

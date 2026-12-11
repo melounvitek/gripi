@@ -52,6 +52,21 @@ func (store sessionStore) PendingKey() string {
 	return filepath.Join(store.Root, fmt.Sprintf("pending-%x-%x-%x-%x-%x.jsonl", value[0:4], value[4:6], value[6:8], value[8:10], value[10:16]))
 }
 
+// NewKey names the file as Pi names a new session's, in its folder of the sessions root for cwd.
+func (store sessionStore) NewKey(cwd string) string {
+	now := time.Now().UTC()
+	id := make([]byte, 16)
+	_, _ = rand.Read(id)
+	// A UUIDv7, as Pi's session IDs: the time in milliseconds, then random bits.
+	for index := range 6 {
+		id[index] = byte(uint64(now.UnixMilli()) >> (40 - 8*index))
+	}
+	id[6], id[8] = id[6]&0x0f|0x70, id[8]&0x3f|0x80
+	folder := "--" + strings.NewReplacer("/", "-", `\`, "-", ":", "-").Replace(strings.TrimPrefix(cwd, "/")) + "--"
+	timestamp := strings.NewReplacer(":", "-", ".", "-").Replace(now.Format("2006-01-02T15:04:05.000Z07:00"))
+	return filepath.Join(store.Root, folder, fmt.Sprintf("%s_%x-%x-%x-%x-%x.jsonl", timestamp, id[0:4], id[4:6], id[6:8], id[8:10], id[10:16]))
+}
+
 // FallbackCWD is the folder that holds the session file.
 func (store sessionStore) FallbackCWD(key string) string {
 	return filepath.Dir(key)

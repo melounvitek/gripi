@@ -231,8 +231,10 @@ func (store store) ValidKey(key string) bool {
 	return ok && id != ""
 }
 
-// PendingKey is never asked for: Hermes names a new session as it starts it.
+// PendingKey and NewKey are never asked for: Hermes names a new session as it starts it.
 func (store store) PendingKey() string { return "" }
+
+func (store store) NewKey(string) string { return "" }
 
 func (store store) FallbackCWD(string) string { return store.adapter.home }
 

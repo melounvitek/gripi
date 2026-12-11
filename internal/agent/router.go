@@ -234,6 +234,11 @@ func (store routerStore) PendingKey() string {
 	return store.router.agents[0].Adapter.Store().PendingKey()
 }
 
+// NewKey serves the first agent, as PendingKey does.
+func (store routerStore) NewKey(cwd string) string {
+	return store.router.agents[0].Adapter.Store().NewKey(cwd)
+}
+
 func (store routerStore) FallbackCWD(key string) string {
 	if owner, ok := store.of(key); ok {
 		return owner.FallbackCWD(key)

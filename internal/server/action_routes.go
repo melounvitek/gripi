@@ -947,6 +947,9 @@ func (app *application) deleteSessionBlockReason(currentPath, targetPath string)
 	if app.rpcClients.Busy(targetPath) || app.rpcClients.Compacting(targetPath) {
 		return "Cannot delete a running session"
 	}
+	if app.reservedScratch(targetPath) {
+		return "Cannot delete a new quick session while its Pi starts"
+	}
 	if app.workers != nil && app.agentOf(targetPath) != "hermes" {
 		// Main's copy would come back from the worker without what the gateway keeps about the session.
 		if location, found := app.workers.Location(targetPath); found {

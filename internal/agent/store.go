@@ -35,6 +35,9 @@ type Store interface {
 	ValidKey(key string) bool
 	// PendingKey returns a new key for a session until the agent names it.
 	PendingKey() string
+	// NewKey returns a key for a new session in cwd, which the agent starts under and saves the session at, or "" when
+	// the agent names its new sessions itself.
+	NewKey(cwd string) string
 	// FallbackCWD returns a working directory for a session whose own the gateway cannot find.
 	FallbackCWD(key string) string
 	// ExportName names the page a session exports to, unless the user picks a name.
