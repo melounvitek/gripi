@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/melounvitek/gripi/internal/agent"
@@ -78,6 +79,77 @@ func (state *GatewayState) RememberProject(cwd string) (func() error, error) {
 	}, nil
 }
 
+// RememberWorktreeProjects notes the project of each session's folder that is a linked worktree, and forgets it for a
+// folder that no longer is one, so that its sessions can offer to continue there once the worktree is deleted. Each
+// folder is checked once while the gateway runs.
+func (state *GatewayState) RememberWorktreeProjects(sessions []*agent.Session) error {
+	state.mu.Lock()
+	var folders []string
+	for _, session := range sessions {
+		if !session.FolderMissing && !state.checkedWorktrees[session.CWD] {
+			state.checkedWorktrees[session.CWD] = true
+			folders = append(folders, session.CWD)
+		}
+	}
+	state.mu.Unlock()
+	if len(folders) == 0 {
+		return nil
+	}
+	found := make(map[string]string, len(folders))
+	for _, folder := range folders {
+		project := worktreeProject(folder)
+		// A worktree deleted since the listing keeps what was noted for it.
+		if _, err := os.Stat(folder); project == "" && err != nil {
+			continue
+		}
+		found[folder] = project
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	projects := make(map[string]string)
+	if err := readJSONIfExists(state.worktreesPath, &projects); err != nil {
+		return fmt.Errorf("read worktrees: %w", err)
+	}
+	if projects == nil {
+		projects = make(map[string]string)
+	}
+	changed := false
+	for folder, project := range found {
+		if projects[folder] == project {
+			continue
+		}
+		changed = true
+		if project == "" {
+			delete(projects, folder)
+		} else {
+			projects[folder] = project
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := writeJSON(state.worktreesPath, projects); err != nil {
+		return fmt.Errorf("remember worktrees: %w", err)
+	}
+	return nil
+}
+
+// WorktreeProject is the project that RememberWorktreeProjects noted for cwd, while the project's folder exists.
+func (state *GatewayState) WorktreeProject(cwd string) (string, error) {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	var projects map[string]string
+	if err := readJSONIfExists(state.worktreesPath, &projects); err != nil {
+		return "", fmt.Errorf("read worktrees: %w", err)
+	}
+	project := projects[cwd]
+	if info, err := os.Stat(project); project == "" || err != nil || !info.IsDir() {
+		return "", nil
+	}
+	return project, nil
+}
+
 // linkedWorktree reports whether dir is in a Git worktree other than its
 // repository's main checkout. Such folders usually go once their branch is
 // done, so they stay out of the project list.
@@ -88,4 +160,22 @@ func linkedWorktree(dir string) bool {
 	}
 	gitDir, commonDir, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
 	return gitDir != commonDir
+}
+
+// worktreeProject is the main checkout of the repository that dir is a linked worktree of: the folder that holds its
+// .git folder, unless the repository is bare.
+func worktreeProject(dir string) string {
+	output, err := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").Output()
+	if err != nil {
+		return ""
+	}
+	gitDir, commonDir, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
+	if gitDir == commonDir || filepath.Base(commonDir) != ".git" {
+		return ""
+	}
+	output, err = exec.Command("git", "--git-dir", commonDir, "rev-parse", "--is-bare-repository").Output()
+	if err != nil || strings.TrimSpace(string(output)) != "false" {
+		return ""
+	}
+	return filepath.Dir(commonDir)
 }
