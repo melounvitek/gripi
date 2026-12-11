@@ -44,14 +44,26 @@ else if (forkSource) forkSession(forkSource);
 else prepareNewSession(sessionPath);
 log({ event: "started", sessionPath, cwd: process.cwd(), args: process.argv.slice(2) });
 process.once("exit", () => log({ event: "stopped" }));
-// A test holds the start of a Pi for a new session at a --session key, as a new quick session's, while this file exists.
+// A test holds the start of a Pi for a new session at a --session key, as a new quick session's, while this file exists,
+// and fails it by writing exit there.
 const startHold = resumedPath && !sessionPersisted ? process.env.GRIPI_E2E_PI_START_HOLD : undefined;
-while (startHold && existsSync(startHold)) await new Promise((resolve) => setTimeout(resolve, 20));
+for (let hold = readStartHold(); hold !== null; hold = readStartHold()) {
+  if (hold === "exit") process.exit(1);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
 
 attachJsonlReader(process.stdin, handleCommand);
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 process.stdin.resume();
+
+function readStartHold() {
+  try {
+    return startHold ? readFileSync(startHold, "utf8") : null;
+  } catch {
+    return null;
+  }
+}
 
 function valueAfter(flag) {
   const index = process.argv.indexOf(flag);

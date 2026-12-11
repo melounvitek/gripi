@@ -97,6 +97,10 @@ type application struct {
 	voice   *hermesdashboard.Client
 	hermes  hermesConversation
 	scratch scratchSessions
+	// stopping is done once stop cancels it, as the gateway starts to stop, which ends the starts of new scratch
+	// sessions' Pis.
+	stopping context.Context
+	stop     context.CancelFunc
 	// piSearches are the hidden Pis that the sidebar's search asks for sessions.
 	piSearches piSearches
 	// commandRoutes serve gripi commands, as Local does, and the reports to parent sessions.
@@ -162,6 +166,7 @@ func (handler *Handler) Close(ctx context.Context) error {
 			close(handler.maintenanceDone)
 		}()
 	}
+	handler.app.stop()
 	// Their Pis run in scratch session folders.
 	handler.app.piSearches.stop()
 	if err := handler.app.piSearches.wait(ctx); err != nil {
@@ -255,6 +260,7 @@ func newHandler(cfg config.Config, files fs.FS, adapter agent.Adapter, newBrowse
 		pendingSessions:      agent.NewPendingSessionRegistry(nil),
 		scratch:              scratchSessions{root: scratchRoot(cfg.ScratchRoot), byOwner: make(map[string]*scratchSession), shown: make(map[string]string), ended: make(map[string]bool), starts: make(map[string]*scratchStart), models: scratchModels{file: state.NewFile(cfg.ScratchModelPath)}},
 	}
+	app.stopping, app.stop = context.WithCancel(context.Background())
 	if app.scratch.folders, err = openScratchFolders(os.TempDir()); err != nil {
 		logInternalError("open scratch session folders", err)
 	}

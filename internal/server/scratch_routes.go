@@ -117,6 +117,22 @@ func (models *scratchModels) set(owner string, model scratchModel) error {
 		users = make(map[string]scratchModel)
 	}
 	users[owner] = model
+	return models.write(users)
+}
+
+// forget forgets the owner's model while it is still model.
+func (models *scratchModels) forget(owner string, model scratchModel) error {
+	models.mu.Lock()
+	defer models.mu.Unlock()
+	users, err := models.read()
+	if err != nil || users[owner] != model {
+		return err
+	}
+	delete(users, owner)
+	return models.write(users)
+}
+
+func (models *scratchModels) write(users map[string]scratchModel) error {
 	contents, err := json.Marshal(map[string]any{"users": users})
 	if err != nil {
 		return err
@@ -513,11 +529,18 @@ func (app *application) startScratchPi(key string, failed *scratchStart) *scratc
 		if err == nil {
 			// One saved or deleted meanwhile, such as by another client, isn't a new quick session any more. Another
 			// client's request can create the Pi first, through the same factory path, and the start follows that one.
+			// A stopping gateway starts no Pi.
 			for app.reservedScratch(key) {
+				if err = app.stopping.Err(); err != nil {
+					break
+				}
 				if _, err = app.rpcClients.EnsureClient(key); !errors.Is(err, agent.ErrClientStarting) {
 					break
 				}
-				time.Sleep(50 * time.Millisecond)
+				select {
+				case <-app.stopping.Done():
+				case <-time.After(50 * time.Millisecond):
+				}
 			}
 			release()
 		}
@@ -535,20 +558,27 @@ func (app *application) startScratchPi(key string, failed *scratchStart) *scratc
 	return start
 }
 
+// EndQuickSessionStarts ends the starts of new quick sessions' Pis, and answers the pages that wait for them, so that
+// they don't hold the gateway's shutdown.
+func (handler *Handler) EndQuickSessionStarts() {
+	handler.app.stop()
+}
+
 // bootScratchPi waits until the Pi of a new scratch session is up, and gives it the model and thinking level last
-// chosen in a scratch session. Pi's request timeout bounds each step.
+// chosen in a scratch session. A stopping gateway ends the Pi, since a request that Pi got waits for its answer. Pi's
+// request timeout bounds each step.
 func (app *application) bootScratchPi(client agent.Client, user string) error {
-	ctx := context.Background()
-	if _, err := client.State(ctx); err != nil {
+	defer context.AfterFunc(app.stopping, func() { _ = client.Close() })()
+	if _, err := client.State(app.stopping); err != nil {
 		return err
 	}
-	// Read only now, as another quick session may have chosen one while Pi started.
+	// Read only now, as another scratch session may have chosen one while Pi started.
 	model, _ := app.scratch.models.get(user)
 	selector, ok := client.(agent.ModelSelector)
 	if !ok || model.Provider == "" {
 		return nil
 	}
-	_, err := selector.SetModel(ctx, model.Provider, model.ModelID, model.ThinkingLevel)
+	_, err := selector.SetModel(app.stopping, model.Provider, model.ModelID, model.ThinkingLevel)
 	if err == nil {
 		return nil
 	}
@@ -557,9 +587,10 @@ func (app *application) bootScratchPi(client agent.Client, user string) error {
 	if refusal(err) != nil {
 		return nil
 	}
-	// A choice that ended Pi would end the next one's too.
-	if errors.Is(err, agent.ErrProcessExited) {
-		if err := app.scratch.models.set(user, scratchModel{}); err != nil {
+	// A choice that ended Pi would end the next one's too, unless another was chosen since. A timeout doesn't tell, nor
+	// does a Pi that the stopping gateway ended.
+	if errors.Is(err, agent.ErrProcessExited) && app.stopping.Err() == nil {
+		if err := app.scratch.models.forget(user, model); err != nil {
 			logInternalError("forget the model last chosen in a scratch session", err)
 		}
 	}
@@ -586,6 +617,10 @@ func (app *application) scratchPiReady(response http.ResponseWriter, request *ht
 	}
 	select {
 	case <-start.done:
+	case <-app.stopping.Done():
+		// At once, whatever the start still waits for, so that nothing holds the gateway's HTTP drain.
+		writeJSONStatus(response, http.StatusBadGateway, map[string]any{"error": "Pi could not start: the gateway is stopping"})
+		return
 	case <-request.Context().Done():
 		return
 	}

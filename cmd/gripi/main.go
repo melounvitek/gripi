@@ -103,6 +103,10 @@ func serve() error {
 		if searches, ok := handler.(interface{ EndPiSearches() }); ok {
 			searches.EndPiSearches()
 		}
+		// So would a page that waits for a new quick session's Pi.
+		if starts, ok := handler.(interface{ EndQuickSessionStarts() }); ok {
+			starts.EndQuickSessionStarts()
+		}
 		// Both listeners stop before either drains: a request accepted
 		// during a drain would lose its Pi process moments later.
 		if localServer != nil {
