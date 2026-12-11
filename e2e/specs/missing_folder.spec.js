@@ -1,4 +1,5 @@
 import { expect, test as base } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -24,6 +25,26 @@ const test = base.extend({
       await use({ file, title, folder, seedURL: seedURL.href });
     } finally {
       await rm(file, { force: true });
+    }
+  },
+  // The orphan's folder as a worktree of a project, which Gripi lists before the worktree is deleted.
+  worktreeOrphan: async ({ page, orphan }, use) => {
+    // A name without hyphens, which has nowhere to wrap in the banner's button but anywhere.
+    const project = path.join(path.dirname(orphan.folder), `${path.basename(orphan.folder).replaceAll("-", "_")}_project`);
+    // Run from a Git hook or git rebase --exec, Git's variables would point these commands at that repository.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+    const git = (...args) => execFileSync("git", args, { env, stdio: "ignore" });
+    git("init", "-q", project);
+    git("-C", project, "-c", "user.name=E2E", "-c", "user.email=e2e@example.com", "commit", "-q", "--allow-empty", "-m", "Start");
+    git("-C", project, "worktree", "add", "-q", orphan.folder);
+    try {
+      await page.goto(orphan.seedURL);
+      await expect(page.locator(`.session-row[data-session-path="${orphan.file}"] .session-meta`)).not.toHaveText("no folder");
+      git("-C", project, "worktree", "remove", orphan.folder);
+      await use({ ...orphan, project });
+    } finally {
+      await rm(project, { recursive: true, force: true });
+      await rm(orphan.folder, { recursive: true, force: true });
     }
   },
 });
@@ -85,6 +106,31 @@ for (const touch of [false, true]) {
       } finally {
         // Leftover sessions push seeded ones off the first sidebar page for later tests.
         expect((await page.request.post("/sessions/delete", { form: { session: forked } })).ok()).toBe(true);
+      }
+    });
+
+    test("a session whose worktree is gone continues in the worktree's project", async ({ page, worktreeOrphan: orphan }) => {
+      await page.goto(`/?${new URLSearchParams({ session: orphan.file, show_all_sessions: "1" })}`);
+      const banner = page.locator("[data-session-sync-banner]");
+      await expect(banner).toContainText("This session’s worktree was deleted.");
+      await expect(banner).toContainText(`${orphan.folder} was a worktree of ${orphan.project}. Continue there? Pi will work with the project’s current branch.`);
+      await expect(banner.getByRole("button", { name: "Other folder…" })).toBeVisible();
+      await expectPaused(page);
+
+      const continueButton = banner.getByRole("button", { name: `Continue in ${path.basename(orphan.project)}` });
+      await expect(continueButton).toBeInViewport({ ratio: 1 });
+      await activate(continueButton, touch);
+      await expect(page).not.toHaveURL(new RegExp(encodeURIComponent(orphan.file)));
+      const moved = new URL(page.url()).searchParams.get("session");
+      try {
+        await expect(page.getByRole("heading", { level: 1, name: orphan.title })).toBeVisible();
+        await expect(page.locator(".session-header-project-label")).toHaveText(path.basename(orphan.project));
+        await expect(message(page, "assistant", "The external E2E target is disposable.")).toBeVisible();
+        await expect(banner).toHaveCount(0);
+        await expect(page.getByLabel("Message to Pi")).toBeEnabled();
+        await expect(access(orphan.file)).rejects.toThrow();
+      } finally {
+        expect((await page.request.post("/sessions/delete", { form: { session: moved } })).ok()).toBe(true);
       }
     });
   });

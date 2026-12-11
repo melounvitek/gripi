@@ -1174,6 +1174,10 @@
     .session-sync-banner--conflict strong, .session-sync-banner .session-sync-error { color: var(--danger); }
     .session-sync-error { display: block; margin-top: 0.25rem; }
     .session-sync-banner button { flex-shrink: 0; max-width: 40%; }
+    /* Paths and project names often have nowhere else to wrap on a phone. */
+    .session-sync-banner { overflow-wrap: anywhere; }
+    .session-sync-actions { display: grid; gap: 0.4rem; flex-shrink: 0; max-width: 40%; }
+    .session-sync-actions button { max-width: none; }
     .command-list.is-disabled > summary { opacity: 0.48; cursor: not-allowed; pointer-events: none; }
     .cwd-validation-message { min-height: 1.2rem; color: var(--muted); font-size: 0.85rem; }
     .cwd-validation-message.is-invalid { color: var(--danger); }

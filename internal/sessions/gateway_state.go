@@ -21,6 +21,8 @@ type GatewayState struct {
 	completionsPath        string
 	projectsPath           string
 	projectChanges         map[string]uint64
+	worktreesPath          string
+	checkedWorktrees       map[string]bool
 	externalResponseCounts map[string]int
 	pinnedPath             string
 	parentsPath            string
@@ -42,7 +44,7 @@ type SessionKeys interface {
 // NewGatewayState keeps state under the canonical keys from keys. Without keys, every key is its own session and none
 // is saved.
 func NewGatewayState(readPath, pinnedPath string, keys SessionKeys) *GatewayState {
-	return &GatewayState{readPath: readPath, completionsPath: filepath.Join(filepath.Dir(readPath), "completions.json"), projectsPath: filepath.Join(filepath.Dir(readPath), "projects.json"), parentsPath: filepath.Join(filepath.Dir(readPath), "session-parents.json"), projectChanges: make(map[string]uint64), pinnedPath: pinnedPath, keys: keys, externalResponseCounts: make(map[string]int)}
+	return &GatewayState{readPath: readPath, completionsPath: filepath.Join(filepath.Dir(readPath), "completions.json"), projectsPath: filepath.Join(filepath.Dir(readPath), "projects.json"), parentsPath: filepath.Join(filepath.Dir(readPath), "session-parents.json"), projectChanges: make(map[string]uint64), worktreesPath: filepath.Join(filepath.Dir(readPath), "worktrees.json"), checkedWorktrees: make(map[string]bool), pinnedPath: pinnedPath, keys: keys, externalResponseCounts: make(map[string]int)}
 }
 
 func (state *GatewayState) ReadAndObserve(all []*agent.Session, selected *agent.Session, markSelected bool, externalFollow map[string]bool) (map[string]bool, map[string]bool, error) {
