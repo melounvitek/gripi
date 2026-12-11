@@ -134,6 +134,7 @@ type pageView struct {
 	SessionSyncError          string
 	SessionSyncBlocked        bool
 	SessionSyncGatewayBusy    bool
+	WorktreeProject           string // the project of the deleted worktree that the selected session ran in
 	HideThinkingBlock         bool
 	SidebarMetadataDeferred   bool
 	SidebarActivity           map[string]sidebarActivity
@@ -212,6 +213,9 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	projectCWDs, err := app.gatewayState.ProjectCWDs(all)
 	if err != nil {
 		return nil, err
+	}
+	if err := app.gatewayState.RememberWorktreeProjects(all); err != nil {
+		logInternalError("remember worktree projects", err)
 	}
 	knownPaths := make(map[string]bool, len(all))
 	for _, session := range all {
@@ -445,6 +449,14 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		}
 		if selected.FolderMissing {
 			view.SessionSyncMode, view.SessionSyncBlocked = agent.SyncFolderMissing, true
+			// Hermes's sessions can't move to another folder.
+			if selected.Agent != "hermes" {
+				project, err := app.gatewayState.WorktreeProject(selected.CWD)
+				if err != nil {
+					logInternalError("read worktree project", err)
+				}
+				view.WorktreeProject = project
+			}
 		}
 		view.SessionSyncGatewayBusy = view.SessionSyncBlocked && app.rpcClients.Busy(selected.Path)
 		snapshot := app.rpcClients.LiveSnapshot(selected.Path)

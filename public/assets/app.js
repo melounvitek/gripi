@@ -3413,6 +3413,35 @@ document.addEventListener("click", (event) => {
     return;
   }
 
+  // A session whose worktree was deleted moves to the worktree's project, as Move to another folder moves it.
+  const projectButton = event.target.closest("[data-continue-in-project]");
+  if (projectButton) {
+    event.preventDefault();
+    const errorOutput = projectButton.closest("[data-session-sync-banner]")?.querySelector("[data-session-sync-error]");
+    const formData = new FormData();
+    formData.set("cwd", projectButton.dataset.continueInProject);
+    formData.set("fork_from", currentSessionPath());
+    addSessionViewFormParams(formData);
+    projectButton.disabled = true;
+    if (errorOutput) errorOutput.hidden = true;
+    showSessionSwitching();
+    fetch("/sessions/new_at_cwd", { method: "POST", body: formData, headers: { "Accept": "application/json" } })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || !payload) throw new Error(payload?.error || "Could not move the session. Try again.");
+        await switchSession(payload.redirect || `/?session=${encodeURIComponent(payload.session)}`, { push: true, focus: true });
+      })
+      .catch((error) => {
+        projectButton.disabled = false;
+        if (errorOutput) {
+          errorOutput.textContent = error.message;
+          errorOutput.hidden = false;
+        }
+      })
+      .finally(hideSessionSwitching);
+    return;
+  }
+
   const takeoverButton = event.target.closest("[data-session-takeover]");
   if (takeoverButton) {
     event.preventDefault();
