@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { prompts, replies, sessions } from "../support/contract.mjs";
 import { expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
@@ -9,6 +10,13 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await selectSession(page, sessions.marker);
 });
+
+// While the hold file exists, a new scratch session's Pi doesn't start, and with exit in it, it fails to.
+const piStartHold = process.env.GRIPI_E2E_PI_START_HOLD;
+const holdPiStart = () => writeFileSync(piStartHold, "");
+const failPiStart = () => writeFileSync(piStartHold, "exit");
+const releasePiStart = () => rmSync(piStartHold, { force: true });
+test.afterEach(releasePiStart);
 
 function scratchButton(page) {
   return page.getByRole("button", { name: "Quick session", exact: true });
@@ -537,4 +545,190 @@ test("the desktop app's menu finds in a scratch session and starts a new one whi
   await expect(overlay(page)).not.toHaveClass(/is-loading/);
   await expect(message(scratch(page), "user", question)).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: "New session", exact: true })).toBeHidden();
+});
+
+// Opens a new scratch session whose Pi doesn't start until releasePiStart, and returns the question that the one
+// before it got, so that the new one doesn't reuse that empty one.
+async function openHeldScratch(page) {
+  const earlier = `Scratch question ${Date.now()}`;
+  await openScratch(page);
+  await sendPrompt(scratch(page), earlier);
+  await expectRunFinished(scratch(page));
+  const key = await scratchKey(page);
+  holdPiStart();
+  await scratch(page).getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, key);
+  await expect(overlay(page)).not.toHaveClass(/is-loading/);
+  return earlier;
+}
+
+async function attachImage(page, frame) {
+  await frame.locator("#image-input").setInputFiles({ name: "held.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 40, height: 40 } }) });
+}
+
+// The paths of the requests that the page makes, in order.
+function requestPaths(page, paths) {
+  const sent = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (paths.includes(pathname)) sent.push(pathname);
+  });
+  return sent;
+}
+
+test("a new scratch session opens while its Pi starts, and takes a message with an image, which goes once Pi is up", async ({ page }) => {
+  const question = `Held question ${Date.now()}`;
+  const earlier = await openHeldScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  await expect(composer).toBeFocused();
+  await expect(recentRows(frame).first()).toContainText(earlier);
+  const key = await scratchKey(page);
+  const textarea = await composer.elementHandle();
+  const sent = requestPaths(page, ["/prompt"]);
+
+  await attachImage(page, frame);
+  await composer.fill(question);
+  await composer.press("Enter");
+  await expect(message(frame, "user", question)).toBeVisible();
+  await expect(frame.locator(".composer-state")).toHaveText("Sending…");
+  expect(sent).toEqual([]);
+
+  releasePiStart();
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  await expectLoadedImage(message(frame, "user", question).locator("img"));
+  expect(sent).toEqual(["/prompt"]);
+  expect(await scratchKey(page)).toBe(key);
+  expect(await textarea.evaluate((element) => element.isConnected)).toBe(true);
+});
+
+test("Stop or Esc twice takes back a message that waits for a new scratch session's Pi, also when Pi then fails to start", async ({ page }) => {
+  const question = `Held question ${Date.now()}`;
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  const attached = frame.getByAltText("Attached image preview");
+  const sent = requestPaths(page, ["/prompt", "/abort"]);
+
+  await attachImage(page, frame);
+  await composer.fill(question);
+  await composer.press("Enter");
+  await expect(message(frame, "user", question)).toBeVisible();
+  await frame.getByRole("button", { name: "Abort running Pi" }).click();
+  await expect(message(frame, "user", question)).toHaveCount(0);
+  await expect(composer).toHaveValue(question);
+  await expect(attached).toHaveCount(1);
+  await expect(composer).toBeEnabled();
+  await expect(composer).toBeFocused();
+
+  // Pi's failure doesn't put it back a second time.
+  const failed = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/ready");
+  failPiStart();
+  expect((await failed).status()).toBe(502);
+  await expect(composer).toHaveValue(question);
+  await expect(attached).toHaveCount(1);
+  await expect(frame.getByText("Prompt failed to send")).toHaveCount(0);
+
+  // Sent again, the message waits for Pi's next start. Taken back with Esc twice and sent again, it goes once.
+  holdPiStart();
+  await composer.press("Enter");
+  await expect(message(frame, "user", question)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(composer).toHaveValue(question);
+  await expect(message(frame, "user", question)).toHaveCount(0);
+  await composer.press("Enter");
+  await expect(message(frame, "user", question)).toBeVisible();
+  expect(sent).toEqual([]);
+
+  releasePiStart();
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  await expect(frame.locator('article[data-role="user"]')).toHaveCount(1);
+  await expect(attached).toHaveCount(0);
+  expect(sent).toEqual(["/prompt"]);
+});
+
+test("a shell command waits for a new scratch session's Pi too, and a message that waits stays through a refresh of the page", async ({ page }) => {
+  const question = `Held question ${Date.now()}`;
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  const key = await scratchKey(page);
+
+  await composer.fill("!echo hi");
+  await composer.press("Enter");
+  await expect(frame.locator(".composer-state")).toHaveText("Sending…");
+  await frame.getByRole("button", { name: "Abort running Pi" }).click();
+  await expect(composer).toHaveValue("!echo hi");
+  await expect(composer).toBeEnabled();
+
+  // A poll that missed events refreshes the page, which gets the conversation from before the message.
+  const ofSession = (pathname) => (url) => url.pathname === pathname && url.searchParams.get("session") === key;
+  let missed = false;
+  await page.route(ofSession("/events"), (route) => {
+    if (missed) return route.continue();
+    missed = true;
+    return route.fulfill({ json: { events: [], last_seq: 0, missed: true } });
+  });
+  let fragmentRequested, releaseFragment;
+  const requested = new Promise((resolve) => { fragmentRequested = resolve; });
+  const fragmentHeld = new Promise((resolve) => { releaseFragment = resolve; });
+  await page.route(ofSession("/session_fragment"), async (route) => {
+    const response = await route.fetch();
+    fragmentRequested();
+    await fragmentHeld;
+    await route.fulfill({ response });
+  });
+  await requested;
+  await composer.fill(question);
+  await composer.press("Enter");
+  await expect(message(frame, "user", question)).toBeVisible();
+  const nextPoll = page.waitForRequest((request) => ofSession("/events")(new URL(request.url())));
+  releaseFragment();
+  await nextPoll;
+  await expect(frame.locator(".composer-state")).toHaveText("Sending…");
+  await expect(frame.getByRole("button", { name: "Abort running Pi" })).toBeVisible();
+  await expect(message(frame, "user", question)).toBeVisible();
+
+  await page.unroute(ofSession("/events"));
+  await page.unroute(ofSession("/session_fragment"));
+  releasePiStart();
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  await expect(frame.locator('article[data-role="user"]')).toHaveCount(1);
+});
+
+test("a message that waits for a new scratch session's Pi, which can't start, comes back with its image, and an export waits too", async ({ page }) => {
+  const question = `Held question ${Date.now()}`;
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+
+  await attachImage(page, frame);
+  await composer.fill(question);
+  await composer.press("Enter");
+  await expect(message(frame, "user", question)).toBeVisible();
+  failPiStart();
+  await expect(message(frame, "assistant", "Prompt failed to send")).toBeVisible();
+  await expect(composer).toHaveValue(question);
+  await expect(frame.getByAltText("Attached image preview")).toHaveCount(1);
+
+  // Sent again, it starts Pi again.
+  releasePiStart();
+  await composer.press("Enter");
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  await expectRunFinished(frame);
+
+  const key = await scratchKey(page);
+  holdPiStart();
+  await frame.getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, key);
+  await expect(overlay(page)).not.toHaveClass(/is-loading/);
+  const sent = requestPaths(page, ["/sessions/export"]);
+  await composer.fill("/export held");
+  await composer.press("Enter");
+  await expect(frame.locator(".composer-state")).toHaveText("Exporting…");
+  expect(sent).toEqual([]);
+  const download = page.waitForEvent("download");
+  releasePiStart();
+  expect((await download).suggestedFilename()).toBe("held.html");
 });

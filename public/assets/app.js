@@ -194,6 +194,9 @@ let sessionPreload = null;
 const sessionScrollSnapshots = new Map();
 let sessionNavigationPending = false;
 let promptSubmissionGeneration = 0;
+// The start of a new quick session's Pi, which the page's view waits for, and the message that the page holds for it.
+let scratchPiStart = null;
+let heldSubmission = null;
 let sessionStatusRequestVersion = 0;
 let notificationRegistration = null;
 const notifiedFinalReplyKeys = new Set();
@@ -763,6 +766,7 @@ async function loadModelSettings(modal, operation) {
   syncModelSettingsControls();
   setModelSettingsStatus("Loading models…");
   try {
+    await scratchPiUp();
     const response = await fetch(`/sessions/model_settings?session=${encodeURIComponent(sessionPath)}`, { headers: { "Accept": "application/json" } });
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload) throw new Error(payload?.error || "Could not load models.");
@@ -814,6 +818,7 @@ async function applyModelSettings(model, thinking) {
   syncModelSettingsControls();
   setModelSettingsStatus("Applying settings…");
   try {
+    await scratchPiUp();
     const response = await fetch("/sessions/model_settings", { method: "POST", body: formData, headers: { "Accept": "application/json" } });
     const payload = await response.json().catch(() => null);
     if (!response.ok) throw new Error(payload?.error || "Could not apply model settings.");
@@ -997,6 +1002,7 @@ async function refreshSessionStatus(generation = sessionViewGeneration) {
   const statusUrl = statusBar?.dataset.statusUrl;
   if (!statusBar || !statusUrl) return;
 
+  await scratchPiUp();
   const requestVersion = ++sessionStatusRequestVersion;
   const response = await fetch(statusUrl);
   if (!response.ok || requestVersion !== sessionStatusRequestVersion || generation !== sessionViewGeneration || statusBar !== sessionStatusBar) return;
@@ -1161,6 +1167,7 @@ async function cycleThinking() {
   const formData = new FormData();
   formData.set("session", sessionPath);
   try {
+    await scratchPiUp();
     const response = await fetch("/sessions/cycle_thinking", { method: "POST", body: formData, headers: { "Accept": "application/json" } });
     const payload = await response.json().catch(() => null);
     if (!response.ok) throw new Error(payload?.error || "Could not change thinking level.");
@@ -1880,7 +1887,8 @@ function sessionSyncRefreshRequired(sync) {
     (renderedMode === "managed" && sync.mode === "available");
 }
 
-// Unlike switching sessions, this leaves the composer alone, so typing carries on while the conversation catches up.
+// Unlike switching sessions, this leaves the composer alone, so typing carries on while the conversation catches up. It
+// resolves to false when it leaves the page as it is, for a later poll.
 async function refreshSessionInBackground(controller, generation) {
   const session = currentSessionPath();
   const switchGeneration = sessionSwitchGeneration.capture();
@@ -1894,7 +1902,10 @@ async function refreshSessionInBackground(controller, generation) {
   // Whatever supersedes the refresh also aborts its poll, so failing here stays silent unless the poll timed out.
   if (!current()) throw new Error("Session refresh superseded");
   // A new session gets its own path once Pi saves it, which only a full refresh picks up.
-  if (payload.session !== session) return refreshCurrentSessionPreservingComposer(withReadState(new URL(window.location.href), document, hermesPanelController.lookedAt()).href);
+  if (payload.session !== session) {
+    await refreshCurrentSessionPreservingComposer(withReadState(new URL(window.location.href), document, hermesPanelController.lookedAt()).href);
+    return true;
+  }
   const template = document.createElement("template");
   template.innerHTML = payload.conversation_html;
   const snapshot = template.content.querySelector("#conversation-scroll");
@@ -1905,6 +1916,8 @@ async function refreshSessionInBackground(controller, generation) {
   enhanceMessageLinks(snapshot);
   await liveMessageRenderer.hydrateTerminalOutputs(snapshot, { notify: false });
   if (!current()) throw new Error("Session refresh superseded");
+  // A message that the page still holds for a new quick session's Pi keeps its composer; a later poll refreshes.
+  if (heldSubmission?.view === sessionViewGeneration) return false;
 
   // Capture interaction at apply time, not when the background request started.
   const scrollSnapshot = conversationScrollSnapshot();
@@ -1944,6 +1957,7 @@ async function refreshSessionInBackground(controller, generation) {
   conversationController.updateJumpControls();
   currentSessionFindController.historyChanged();
   sidebarController.requestRefresh();
+  return true;
 }
 
 async function pollEvents() {
@@ -1983,10 +1997,14 @@ async function pollEvents() {
     if (refreshRequired) {
       pendingFinalAssistantReply = null;
       // Unlike a failed poll, a failed refresh warns at once: the view may be missing what the refresh was for.
-      await refreshSessionInBackground(controller, generation).catch((error) => {
+      const refreshed = await refreshSessionInBackground(controller, generation).catch((error) => {
         if (!controller.piSuppressedAbort) showReconnectBanner();
         throw error;
       });
+      if (!refreshed) {
+        pollSucceeded = true;
+        return;
+      }
     }
     lastSessionSyncAt = Date.now();
     pollSucceeded = true;
@@ -2046,6 +2064,54 @@ function restoreSubmittedComposerInput(message, imageFiles) {
   resizePromptTextarea();
 }
 
+// A new quick session's Pi starts as its page opens. Until it is up, the page holds what it would send to Pi. Rejects
+// with Pi's error when Pi couldn't start, after which the next call asks again and so starts Pi again, and when the page
+// shows another session by then, whose requests these aren't.
+async function scratchPiUp() {
+  if (liveOutput?.dataset.scratchPending === undefined) return;
+  const view = sessionViewGeneration;
+  if (scratchPiStart?.view !== view) {
+    const start = { view };
+    start.ready = fetch("/scratch/ready", { method: "POST", body: new URLSearchParams({ session: currentSessionPath() }), headers: { Accept: "application/json" } })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || payload?.ready !== true) throw new Error(payload?.error || "Pi could not start");
+        if (view === sessionViewGeneration) delete liveOutput.dataset.scratchPending;
+      });
+    start.ready.catch(() => { if (scratchPiStart === start) scratchPiStart = null; });
+    scratchPiStart = start;
+  }
+  await scratchPiStart.ready;
+  if (view !== sessionViewGeneration) throw new Error("The page shows another session");
+}
+
+// Holds what the page would send to a new quick session until its Pi is up. Resolves to whether it may go: not once Stop
+// took it back with takeBack, nor in another view. Throws Pi's error when Pi couldn't start and it may still go.
+async function holdForScratchPi(takeBack) {
+  if (liveOutput?.dataset.scratchPending === undefined) return true;
+  const held = { takeBack, view: sessionViewGeneration, takenBack: false };
+  const current = () => !held.takenBack && held.view === sessionViewGeneration;
+  heldSubmission = held;
+  try {
+    await scratchPiUp();
+  } catch (error) {
+    if (current()) throw error;
+  } finally {
+    if (heldSubmission === held) heldSubmission = null;
+  }
+  return current();
+}
+
+// Takes back the message that the page holds for a new quick session's Pi, which never reached the gateway.
+function takeBackHeldSubmission() {
+  const held = heldSubmission;
+  if (held?.view !== sessionViewGeneration) return false;
+  heldSubmission = null;
+  held.takenBack = true;
+  held.takeBack();
+  return true;
+}
+
 async function submitBashPrompt(rawMessage, bashCommand) {
   const generation = sessionViewGeneration;
   const switchGeneration = sessionSwitchGeneration.capture();
@@ -2067,8 +2133,11 @@ async function submitBashPrompt(rawMessage, bashCommand) {
   commandList?.removeAttribute("open");
   resetCommandSelection();
   resizePromptTextarea();
-  // Like Pi CLI, show the command running at once; the running state also polls fast enough to bring its card soon.
-  if (composerState?.dataset.state !== "running") setComposerState("bash", "Shell command running…");
+  // Like Pi CLI, show the command running at once; the running state also polls fast enough to bring its card soon. A new
+  // quick session's page sends it once Pi is up.
+  const held = liveOutput?.dataset.scratchPending !== undefined;
+  if (held) setComposerState("sending", "Sending…");
+  else if (composerState?.dataset.state !== "running") setComposerState("bash", "Shell command running…");
   resetEventPollBackoff();
   scheduleNextEventPoll(0);
 
@@ -2079,6 +2148,19 @@ async function submitBashPrompt(rawMessage, bashCommand) {
     // A prompt sent meanwhile owns the composer state.
     if (!["sending", "exporting"].includes(composerState?.dataset.state)) showCurrentActiveTask("error", errorMessage);
   };
+
+  try {
+    const go = await holdForScratchPi(() => {
+      restoreSubmittedComposerInput(rawMessage, submittedImageFiles);
+      setComposerState("idle");
+    });
+    if (!go) return;
+  } catch (error) {
+    setComposerState("idle");
+    restoreSubmittedBashInput(error.message);
+    return;
+  }
+  if (held) setComposerState("bash", "Shell command running…");
 
   try {
     const result = await sendPromptRequest(promptForm.action, formData, {
@@ -2172,6 +2254,7 @@ async function submitExportPrompt(rawMessage, exportCommand, { composer = true }
 const PROMPT_RETRY_DELAYS = [250, 500, 1_000];
 
 async function sendExportRequest(formData, { retryCancelled, onRetry }) {
+  await scratchPiUp();
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch("/sessions/export", { method: "POST", body: formData, headers: { "Accept": "application/json" } });
     if (response.ok) return { response, payload: null };
@@ -2337,6 +2420,19 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
     showStatus(errorMessage, true);
     liveMessageRenderer.appendMessage("assistant", `Prompt failed to send:\n\n${errorMessage}`, true, true, new Date(), { finalAssistantResponse: true, error: true });
   };
+
+  try {
+    const go = await holdForScratchPi(() => {
+      liveMessageRenderer.removeOptimisticUserMessage(message);
+      restoreSubmittedPromptInput();
+      clearPendingCompaction();
+      setComposerState("idle");
+    });
+    if (!go) return;
+  } catch (error) {
+    showPromptFailure(error.message);
+    return refusal;
+  }
 
   let response;
   let responsePayload;
@@ -2519,6 +2615,8 @@ async function clearQueuedMessages(event) {
 
 async function submitAbort(event) {
   event.preventDefault();
+  // Nothing reached the gateway, which has nothing to stop.
+  if (takeBackHeldSubmission()) return;
   if (!abortForm || abortForm.dataset.submitting === "true") return;
 
   promptSubmissionGeneration += 1;
@@ -2586,7 +2684,7 @@ async function handBackToComposer(text, images = []) {
 }
 
 function confirmOrStopRunningTask(event) {
-  if (!["running", "bash"].includes(composerState?.dataset.state)) return false;
+  if (!["running", "bash"].includes(composerState?.dataset.state) && heldSubmission?.view !== sessionViewGeneration) return false;
 
   event.preventDefault();
   if (event.repeat) return true;
@@ -2671,6 +2769,7 @@ async function ensureCommandsLoaded() {
 
   list.dataset.loading = "true";
   try {
+    await scratchPiUp();
     const response = await fetch(url);
     if (!response.ok || commandList !== list || !list.isConnected || !sessionSwitchGeneration.current(generation) || list.dataset.commandsUrl !== url) return;
     const html = await response.text();
