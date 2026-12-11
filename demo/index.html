@@ -553,17 +553,20 @@
     .session-row.is-worker { min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; }
     .session-row.is-worker :is(.session-project, .session-external-indicator) { display: none; }
     .session-row.is-worker .session-title { color: var(--muted); font-family: var(--mono); font-size: 0.78rem; }
-    .session-row.is-worker > a.session::before, .worker-fold > :is(summary, .worker-fold-hide)::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 0.45rem; border-left: 1px solid var(--border-strong); background: linear-gradient(var(--border-strong), var(--border-strong)) 0 50% / 100% 1px no-repeat; }
-    .session-row.is-worker:not(:has(+ .is-worker, + .worker-fold, + .worker-fold-hide)) > a.session::before, .worker-fold > :is(summary, .worker-fold-hide)::before { bottom: 50%; background-position: 0 100%; }
+    .session-row.is-worker > a.session::before, .worker-fold > :is(summary, .worker-fold-more, .worker-fold-hide)::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 0.45rem; border-left: 1px solid var(--border-strong); background: linear-gradient(var(--border-strong), var(--border-strong)) 0 50% / 100% 1px no-repeat; }
+    .session-row.is-worker:not(:has(+ .is-worker, + .worker-fold, + .worker-fold-more, + .worker-fold-hide)) > a.session::before, .worker-fold > :is(summary, .worker-fold-hide)::before { bottom: 50%; background-position: 0 100%; }
     /* Sub-sessions fold into one quiet line on the same guide, which counts those that run, are unread or are done.
-       Unfolded, that line gives way to their rows, and a hide line after them folds them again. */
-    .worker-fold > :is(summary, .worker-fold-hide) { position: relative; display: flex; align-items: center; gap: 0.4rem; min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; border-radius: 0.25rem; color: var(--muted-soft); font-family: var(--mono); font-size: 0.72rem; list-style: none; cursor: pointer; }
+       Unfolded, that line gives way to their rows, and a hide line after them folds them again. Past the first ten rows,
+       a more line shows the rest. */
+    .worker-fold > :is(summary, .worker-fold-more, .worker-fold-hide) { position: relative; display: flex; align-items: center; gap: 0.4rem; min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; border-radius: 0.25rem; color: var(--muted-soft); font-family: var(--mono); font-size: 0.72rem; list-style: none; cursor: pointer; }
     .worker-fold > summary::-webkit-details-marker { display: none; }
     .worker-fold[open] > summary { display: none; }
-    .worker-fold > .worker-fold-hide { width: calc(100% - 0.95rem); border: 0; background: none; font-weight: 400; letter-spacing: 0; text-transform: none; }
+    .worker-fold:not(.is-expanded) > .worker-fold-more ~ .session-row, .worker-fold.is-expanded > .worker-fold-more { display: none; }
+    .worker-fold > :is(.worker-fold-more, .worker-fold-hide) { width: calc(100% - 0.95rem); border: 0; background: none; font-weight: 400; letter-spacing: 0; text-transform: none; }
     .worker-fold > summary::after { content: "▸"; order: -1; }
+    .worker-fold > .worker-fold-more::after { content: "▾"; order: -1; }
     .worker-fold > .worker-fold-hide::after { content: "▴"; order: -1; }
-    .worker-fold > :is(summary, .worker-fold-hide):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+    .worker-fold > :is(summary, .worker-fold-more, .worker-fold-hide):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
     .worker-fold-unread { color: var(--accent); font-weight: 700; }
     /* The time slot fits "13h" and shows the spinner while Pi works. */
     .session-row .session-meta { flex: none; min-width: 3ch; overflow: visible; text-align: right; }
@@ -573,8 +576,8 @@
     a.session:focus-visible { outline: none; }
     a.session:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
     @media (hover: hover) and (pointer: fine) {
-      .session-row:hover, .worker-fold > :is(summary, .worker-fold-hide):hover { background: #ffffff08; }
-      .worker-fold > :is(summary, .worker-fold-hide):hover { color: var(--muted); }
+      .session-row:hover, .worker-fold > :is(summary, .worker-fold-more, .worker-fold-hide):hover { background: #ffffff08; }
+      .worker-fold > :is(summary, .worker-fold-more, .worker-fold-hide):hover { color: var(--muted); }
     }
     @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
       .session-row:is(:hover, :has(:focus-visible)) .session-meta { visibility: hidden; }
@@ -1209,7 +1212,7 @@
       .session-row.is-worker { min-height: 2.5rem; padding: 0 2.9rem 0 0.7rem; }
       .session-row.is-worker .session-title { font-size: 0.85rem; }
       .session-row.is-worker .session-actions-toggle { height: 2.5rem; }
-      .worker-fold > :is(summary, .worker-fold-hide) { min-height: 2.5rem; font-size: 0.78rem; }
+      .worker-fold > :is(summary, .worker-fold-more, .worker-fold-hide) { min-height: 2.5rem; font-size: 0.78rem; }
       .session-pin-toggle { display: none; }
       .session-actions-toggle { top: 0; right: 0.15rem; width: 2.75rem; height: 2.75rem; opacity: 0.7; transform: none; }
       .session-shortcut { right: calc(0.15rem + (2.75rem - 1.35rem) / 2); }

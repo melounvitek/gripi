@@ -11,9 +11,10 @@ const run = promisify(execFile);
 const gripi = (...args) => run(process.env.GRIPI_E2E_GRIPI, args, { env: { ...process.env, GRIPI_SOCKET_PATH: process.env.GRIPI_E2E_SOCKET_PATH } });
 
 const test = base.extend({
-  // A conversation and three sub-sessions that gripi link put under it, all copies of the seed session. They are
+  subSessionCount: [3, { option: true }],
+  // A conversation and the sub-sessions that gripi link put under it, all copies of the seed session. They are
   // recent, so that the sidebar lists them.
-  linked: async ({ page }, use) => {
+  linked: async ({ page, subSessionCount }, use) => {
     await page.goto("/?show_all_sessions=1");
     const seedLink = page.getByRole("link", { name: new RegExp(sessions.marker) });
     const seedPath = new URL(await seedLink.getAttribute("href"), page.url()).searchParams.get("session");
@@ -23,7 +24,7 @@ const test = base.extend({
       if (typeof entry.message?.timestamp === "number") entry.message.timestamp = Date.now();
     }
     const copies = [];
-    for (const role of ["Parent", "First", "Second", "Third"]) {
+    for (const role of ["Parent", ...Array.from({ length: subSessionCount }, (_, index) => `Sub${index + 1}`)]) {
       const id = randomUUID();
       const file = path.join(path.dirname(seedPath), `${role.toLowerCase()}-${id}.jsonl`);
       const title = `E2E ${role} ${id.slice(0, 8)}`;
@@ -108,6 +109,41 @@ for (const touch of [false, true]) {
       await expect(fold(page, linked.parent)).toHaveAttribute("open", "");
     });
 
+    test.describe("past ten sub-sessions", () => {
+      test.use({ subSessionCount: 12 });
+
+      test("only the first ten unfold, with a more line under them that shows the rest on the first tap until they fold again", async ({ page, linked }) => {
+        await page.clock.install();
+        await openSidebar(page, linked.parent);
+        const parentFold = fold(page, linked.parent);
+        const visibleRows = parentFold.locator(".session-row").filter({ visible: true });
+        const more = parentFold.getByRole("button", { name: "Show 2 more sub-sessions" });
+        const hide = parentFold.getByRole("button", { name: "Hide sub-sessions" });
+        await press(parentFold.locator("summary"));
+        await expect(visibleRows).toHaveCount(10);
+        await expect(more).toHaveText("2 more");
+        expect(await more.evaluate((element) => [element.previousElementSibling.checkVisibility(), element.nextElementSibling.checkVisibility()])).toEqual([true, false]);
+        const [moreBox, rowBox] = await Promise.all([more.boundingBox(), visibleRows.last().boundingBox()]);
+        expect(moreBox.height).toBeCloseTo(rowBox.height, 0);
+        await more.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: test.info().outputPath("more-sub-sessions.png") });
+
+        await press(more);
+        await expect(visibleRows).toHaveCount(12);
+        await expect(more).toBeHidden();
+        // The sidebar redraws itself every ten seconds.
+        await parentFold.evaluate((element) => { element.dataset.drawnBefore = ""; });
+        await page.clock.runFor(11_000);
+        await expect(page.locator("details[data-drawn-before]")).toHaveCount(0);
+        await expect(visibleRows).toHaveCount(12);
+
+        await press(hide);
+        await press(parentFold.locator("summary"));
+        await expect(visibleRows).toHaveCount(10);
+        await expect(more).toBeVisible();
+      });
+    });
+
     test("the open sub-session stays listed though it is done", async ({ page, linked }) => {
       const [open] = linked.workers;
       await openSidebar(page, open);
@@ -185,6 +221,86 @@ test("the keyboard focus stays with sub-sessions as they unfold and fold", async
   await page.keyboard.press("Enter");
   await expect(fold.locator("summary")).toBeFocused();
   await expect(fold).not.toHaveAttribute("open", "");
+});
+
+test.describe("past ten sub-sessions", () => {
+  test.use({ subSessionCount: 12 });
+
+  test("the keyboard focus stays on the more line as the sidebar redraws, and moves to the first sub-session that it shows", async ({ page, linked }) => {
+    await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
+    const fold = page.locator(`details[data-worker-fold="${linked.parent.file}"]`);
+    await fold.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    const more = fold.getByRole("button", { name: "Show 2 more sub-sessions" });
+    await more.focus();
+
+    // Focus redraws the sidebar at once.
+    await fold.evaluate((element) => { element.dataset.drawnBefore = ""; });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator("details[data-drawn-before]")).toHaveCount(0);
+    await expect(more).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(fold.locator(".session-row").nth(10).locator("a.session")).toBeFocused();
+  });
+
+  test("as the sidebar redraws, the focus moves to the more line from a sub-session that went behind it, and to the hide line once the more line goes", async ({ page, linked }) => {
+    await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
+    const fold = page.locator(`details[data-worker-fold="${linked.parent.file}"]`);
+    const rows = fold.locator(".session-row");
+    const more = fold.getByRole("button", { name: "Show 2 more sub-sessions" });
+    // Focus redraws the sidebar at once.
+    const redraw = async () => {
+      await fold.evaluate((element) => { element.dataset.drawnBefore = ""; });
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.locator("details[data-drawn-before]")).toHaveCount(0);
+    };
+    await fold.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await rows.nth(9).locator("a.session").focus();
+
+    // A sub-session behind the more line that starts running moves first, and pushes the tenth behind the line.
+    const running = await rows.nth(10).getAttribute("data-session-path");
+    await gripi("send", running, prompts.extension);
+    try {
+      await expect(async () => {
+        await redraw();
+        await expect(rows.first()).toHaveAttribute("data-session-path", running, { timeout: 0 });
+      }).toPass();
+      await expect(more).toBeFocused();
+    } finally {
+      await gripi("stop", running);
+    }
+
+    // Pinned sub-sessions leave the fold, so the rest fit in ten.
+    const pinned = await rows.evaluateAll((elements) => elements.slice(0, 2).map((element) => element.dataset.sessionPath));
+    for (const path of pinned) await gripi("pin", path);
+    try {
+      await expect(async () => {
+        await redraw();
+        await expect(fold.locator("[data-worker-fold-more]")).toHaveCount(0, { timeout: 0 });
+      }).toPass();
+      await expect(fold.getByRole("button", { name: "Hide sub-sessions" })).toBeFocused();
+    } finally {
+      for (const path of pinned) await gripi("unpin", path);
+    }
+  });
+
+  test("a Shift+click range leaves out the sub-sessions behind the more line", async ({ page, linked }) => {
+    await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
+    const fold = page.locator(`details[data-worker-fold="${linked.parent.file}"]`);
+    await fold.locator("summary").click();
+    const tenth = fold.locator(".session-row").nth(9);
+    const nextPath = await page.evaluate((parentPath) => {
+      const rows = [...document.querySelectorAll(".sessions-list .session-row:not(.is-worker)")];
+      return rows[rows.findIndex((row) => row.dataset.sessionPath === parentPath) + 1].dataset.sessionPath;
+    }, linked.parent.file);
+
+    await tenth.locator("a.session").click({ modifiers: ["ControlOrMeta"] });
+    await page.locator(`.session-row[data-session-path="${nextPath}"] a.session`).click({ modifiers: ["Shift"] });
+    const marked = () => page.locator(".session-sidebar .session-row.is-marked").evaluateAll((elements) => elements.map((element) => element.dataset.sessionPath));
+    await expect.poll(marked).toEqual([await tenth.getAttribute("data-session-path"), nextPath]);
+  });
 });
 
 test("an open sub-session notifies of the user's own turns, not of those that its parent started or joined", async ({ page, linked }) => {
