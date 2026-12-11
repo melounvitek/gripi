@@ -248,7 +248,7 @@ To set it up, on your computer:
    ssh-add
    ```
 
-   Put the `export` line in your shell’s startup file too. The app uses the `SSH_AUTH_SOCK` it was started with, or `$XDG_RUNTIME_DIR/ssh-agent.socket` without one. `ssh-add` loads the keys until the agent stops, such as when you log out.
+   Put the `export` line in your shell’s startup file too. The app uses the `SSH_AUTH_SOCK` it was started with, or `$XDG_RUNTIME_DIR/ssh-agent.socket` without one. `ssh-add` loads the keys until the agent stops, such as when you log out. On macOS, the agent that macOS starts for you works, once `ssh-add` has loaded your keys.
 3. Make sure that the computer knows each server’s host key, in `~/.ssh/known_hosts` or `/etc/ssh/ssh_known_hosts`, such as by connecting once with `ssh` from the computer and checking the fingerprint. It must be a key of the type that the gateway’s `ssh` gets from the server, which follows the gateway’s own `known_hosts`: when the gateway knows a server by its Ed25519 key and the computer only by its RSA key, the login is refused. The refusal names the type and fingerprint of the key to add.
 
 The gateway must run in single-user mode with [access approval](#access-approval) on, and the app must reach it over HTTPS or from the gateway machine itself. A reverse proxy on the gateway machine must say that the request came over HTTPS, with `X-Forwarded-Proto` and [trusted proxy headers](#reverse-proxy): one that passes on plain HTTP without saying so looks local to the gateway. The gateway refuses PC access in [multi-user mode](#multi-user-mode), where all users’ agents run as one OS user, with approval [disabled](#disabling-approval), and over plain HTTP from another machine, even with `GRIPI_ALLOW_INSECURE_REMOTE_HTTP`.
@@ -257,7 +257,7 @@ Plain `ssh` keeps using the gateway’s own keys. `ssh` through `gripi pc ssh` s
 
 Requirements and limits:
 
-- Linux only: the app doesn’t offer it on macOS yet. Logins don’t need polkit, which only [commands as root](#as-root) use.
+- Linux or macOS. Logins don’t need polkit, which only [commands as root](#as-root) on Linux use.
 - A login needs only a click on **Allow once** or **Allow for 5 minutes**, not your password, as a [command as you](#running-commands-on-your-computer) needs only **Run**, though such a command can do more, such as read `~/.ssh` and use your SSH agent. The dialog stops a compromised gateway, which can't click it, but not someone else at your computer while it is unlocked, who could click **Allow**. Lock it when you leave it.
 - The computer signs only SSH logins with Ed25519, ECDSA or RSA keys, to servers whose host key is one of these types. Other key types are refused, and so is signing anything else, such as Git commits with `ssh-keygen -Y sign`, changing the agent’s keys, and logging in through agent forwarding (`ssh -A`) from the gateway, which the computer tells by a mark that OpenSSH's `ssh` sets but that isn't signed, so it stops ordinary forwarding, not a hostile gateway. A server known only through a host certificate (`@cert-authority`) counts as unknown, and a `@revoked` host key is refused.
 - You approve a login, not a command: once logged in, the gateway can do whatever the key may do on that server, such as push to any repository that the key can write to. An SSH connection that stays open, such as a `ControlMaster` one, outlives **Allow once** and the 5 minutes, which only stop new logins.
@@ -295,7 +295,7 @@ Limits:
 
 ### As root
 
-With `--root`, the command runs as root on your computer, through polkit’s `pkexec`:
+With `--root`, the command runs as root on your computer, through polkit’s `pkexec` on Linux, or macOS’s own password dialog:
 
 ```sh
 gripi pc run --root -- systemctl restart sshd
@@ -307,13 +307,17 @@ Because polkit’s dialog runs the command, your computer checks with the gatewa
 
 When `pkexec` doesn’t run the command, such as when you cancel polkit’s dialog or polkit refuses, `gripi pc run` exits with 1 and passes on `pkexec`’s words, such as `gripi pc: … not run as root on the PC: pkexec: Error executing command as another user: Request dismissed`. Otherwise, it gets the command’s output and exit code, as without `--root`. The command runs in the folder, which `pkexec` keeps, but with `pkexec`’s environment, such as root’s home folder and a standard `PATH`, rather than the app’s.
 
-`--root` needs a desktop app that knows it, and a polkit authentication agent, which desktop environments run. An older app gets it refused at once, with a hint to update it.
+`--root` needs a desktop app that knows it, and on Linux, a polkit authentication agent, which desktop environments run. An older app gets it refused at once, with a hint to update it.
+
+On macOS, **Run** hands the command to `osascript`, whose `do shell script … with administrator privileges` asks for an administrator’s password in macOS’s own dialog, which shows "Gripi wants to run a command as root:" and the command, and then runs it as root. It runs in the folder, without input, and with that shell’s environment, such as a standard `PATH`. In Gripi, **cancel** works as with polkit, and the app stops `osascript`, which closes macOS’s dialog without running the command, in the same cases as `pkexec`.
+
+When you cancel macOS’s dialog, `gripi pc run` exits with 1 and passes on `osascript`’s words, such as `gripi pc: … not run as root on the PC: osascript: … User canceled. (-128)`. Unlike `pkexec`, `osascript` can still be stopped as the command starts; the command then either never runs or runs on and sends its result. When its result is lost otherwise, `gripi pc run` says that the command may have run.
 
 Limits:
 
 - Once the command runs as root, nothing in Gripi can stop it: the app runs as you, so **cancel**, `gripi pc run` ending, turning PC access off or quitting the app leave it running. When the app’s link ends while it may run, `gripi pc run` says so. Once the app is gone, the command’s output goes nowhere, so a command that still prints may then fail. Stop it on your computer, such as with `sudo kill`.
-- Stopping `pkexec` when the app crashes is best effort: when the app crashes at the very moment you enter your password in polkit’s dialog, the command can still start.
-- Without a privileged helper, which would need root to install, Gripi tells `pkexec`’s refusals from the command’s own exit codes by their words: a command that exits with 126 or 127 without output and with an error that starts like `pkexec`’s counts as refused.
+- Stopping `pkexec` or `osascript` when the app crashes is best effort: when the app crashes at the very moment you enter your password in the password dialog, the command can still start.
+- On Linux, without a privileged helper, which would need root to install, Gripi tells `pkexec`’s refusals from the command’s own exit codes by their words: a command that exits with 126 or 127 without output and with an error that starts like `pkexec`’s counts as refused.
 - Root is root over your whole computer. Read the command, and the file that runs, before you enter your password.
 
 ## Pinned session directories
