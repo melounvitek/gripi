@@ -33,8 +33,8 @@ const pcHelp = `Usage:
 
 These use the user's computer, where the Gripi desktop app runs with
 File → Allow PC Access for This Server on. The user approves each use there,
-and for a command as root, polkit then checks that it is them, usually with
-their computer's password.
+and for a command as root, polkit on Linux, or macOS, then checks that it is
+them, usually with their computer's password.
 
 gripi pc ssh runs a command on this machine, the gateway, with SSH_AUTH_SOCK
 pointing at the SSH agent of the user's computer. So ssh, and Git through it,
@@ -52,11 +52,12 @@ desktop app's environment, without a shell, so use sh -c for pipes, and with
 no input. Gripi keeps only the first 16 MiB of each output. When gripi pc run
 ends first, the computer stops the command.
 
-With --root, it runs as root there, through polkit's pkexec: after the user
-approves it in the app, polkit checks that it is them, usually with its own
-password dialog, and runs it, in the same folder, but with pkexec's environment, such as root's home
-folder. gripi pc prints pkexec's words when pkexec didn't run the command,
-such as when the user cancelled polkit's dialog. Once the command runs as
+With --root, it runs as root there, through polkit's pkexec on Linux, or
+osascript on macOS: after the user approves it in the app, they check that it
+is them, usually with their own password dialog, and run it, in the same
+folder, but with their environment, such as root's home folder. gripi pc
+prints their words when they didn't run the command, such as when the user
+cancelled the password dialog. Once the command runs as
 root, nothing in Gripi can stop it, also when gripi pc run ends. Use --root
 only for work on the user's computer that needs root.
 

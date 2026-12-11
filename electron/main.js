@@ -21,7 +21,10 @@ const PRELOAD_PATH = path.join(__dirname, "preload.js");
 const GATEWAY_PRELOAD_PATH = path.join(__dirname, "gateway_preload.js");
 const SHELL_PAGE_PATH = path.join(__dirname, "shell.html");
 const WINDOW_ICON_PATH = path.join(__dirname, "assets", "icons", "1024x1024.png");
-const PC_ACCESS_SUPPORTED = process.platform === "linux";
+const PC_ACCESS_SUPPORTED = process.platform === "linux" || process.platform === "darwin";
+// What checks that it is the user before a command runs as root.
+const ROOT_CHECK = process.platform === "darwin" ? "macOS asks for an administrator's password" : "polkit checks that it is you, usually with your password";
+const ROOT_CHECK_THEN = process.platform === "darwin" ? "macOS then asks for an administrator's password" : "polkit then checks that it is you, usually with your password";
 // The commit that the app was built from, which the gateway compares with its latest version. Development runs have none.
 const APP_COMMIT = (app.isPackaged && require("../package.json").gripiCommit) || null;
 const popupWindows = new Set();
@@ -335,7 +338,7 @@ async function confirmPcAccessOptIn(gateway) {
     type: "warning",
     message: `Allow ${gateway.name} to use this computer?`,
     detail: [
-      "Agents on this server can then ask to use this computer's SSH keys, and to run commands here as you or as root. You approve each use here, unless you allow a key for 5 minutes, and for commands as root, polkit then checks that it is you, usually with your password. Anyone at this computer while it is unlocked can approve an SSH login or a command as you.",
+      `Agents on this server can then ask to use this computer's SSH keys, and to run commands here as you or as root. You approve each use here, unless you allow a key for 5 minutes, and for commands as root, ${ROOT_CHECK_THEN}. Anyone at this computer while it is unlocked can approve an SSH login or a command as you.`,
       "The server sees every public key in your SSH agent, with its comment, and the output of the commands that you run for it.",
       "It works only while Gripi is open."
     ].join("\n\n"),
@@ -367,7 +370,7 @@ async function confirmPcAccess({ kind, gateway, sessionName, signal, ...request 
     `Command:  ${command}`,
     `Folder:   ${folder}`,
     `As:       ${root ? "root" : "you"}`,
-    ...(root ? ["", "After Run, polkit checks that it is you, usually with your password, and then runs the command as root, which Gripi can't stop."] : [])
+    ...(root ? ["", `After Run, ${ROOT_CHECK}, and then runs the command as root, which Gripi can't stop.`] : [])
   ] : [
     `Session:  ${sessionName}`,
     `Key:      ${key.type} ${key.fingerprint}${key.comment ? ` (${key.comment})` : ""}`,

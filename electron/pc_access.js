@@ -37,23 +37,22 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
 const LINK_TAKEN_RETRY_MS = 10 * 1000;
 const REFUSED_RETRY_MS = 60 * 1000;
 const AGENT_HINT = 'start one with "systemctl --user enable --now ssh-agent" and load your keys with "ssh-add"';
-// Runs pkexec, whose path comes first, for a command as root, in the folder, which pkexec keeps, and without input. The
-// wrapper runs as the user. When the app's pipe on its input closes, as the app stops the command or ends, also when it
-// crashes, the wrapper stops pkexec, and with it polkit's dialog, which pkexec, being setuid, wouldn't do on its own.
-// That works only while pkexec waits, as it runs as the user until polkit authorizes it, and then runs the command as
-// root. pkexec closes descriptor 3 when it runs the command or exits, which tells the app that polkit's dialog ended,
-// and the app then sends a line, after which the watchdog ends without stopping anything. The wrapper waits for it
-// rather than signal it, as shells reap it meanwhile, so that its process ID may be another's by then.
+// Runs the program that asks for the password of a command as root, pkexec or osascript, which comes with its arguments,
+// without input. The wrapper runs as the user. When the app's pipe on its input closes, as the app stops the command or
+// ends, also when it crashes, the wrapper stops the program, and with it its dialog, which pkexec, being setuid,
+// wouldn't do on its own. That works only while the program waits, as it runs as the user until its dialog authorizes
+// the command, which then runs as root. pkexec closes descriptor 3 when it runs the command or exits, which tells the
+// app that polkit's dialog ended, and the app then sends a line, after which the watchdog ends without stopping
+// anything. The wrapper waits for it rather than signal it, as shells reap it meanwhile, so that its process ID may be
+// another's by then.
 const ROOT_WRAPPER = `exec 4<&0 </dev/null
-pkexec=$1
-shift
-"$pkexec" --disable-internal-agent --keep-cwd "$@" 4<&- &
+"$@" 4<&- &
 pid=$!
 exec 3>&-
 { read -r _ <&4 || kill "$pid"; } >/dev/null 2>&1 &
 watchdog=$!
 exec 4<&-
-# Some shells note there that pkexec was stopped, which isn't the command's output.
+# Some shells note there that the program was stopped, which isn't the command's output.
 wait "$pid" 2>/dev/null
 code=$?
 wait "$watchdog"
@@ -67,7 +66,8 @@ function createPcAccess({
   now = Date.now,
   hostname = os.hostname,
   spawn = childProcess.spawn,
-  sshAgentGuard = require("./ssh_agent_guard")
+  sshAgentGuard = require("./ssh_agent_guard"),
+  platform = process.platform
 }) {
   const { createConnectionGuard, findKnownHost, fingerprint, keyType } = sshAgentGuard;
   const gateways = new Map();
@@ -286,8 +286,8 @@ function createPcAccess({
       const timeout = new AbortController();
       const timer = setTimeout(() => timeout.abort(), DIALOG_TIMEOUT_MS);
       const approval = AbortSignal.any([signal, timeout.signal]);
-      // Gripi shows that the PC asks on the user's other devices, until the dialog, and polkit's for a command as root,
-      // have ended.
+      // Gripi shows that the PC asks on the user's other devices, until the dialog, and the password dialog of a command
+      // as root, have ended.
       status(entry, link, message.id, { asking: true, summary, expires_in: DIALOG_TIMEOUT_MS / 1000 }, signal);
       try {
         const answer = await confirm({ ...prompt, gateway: entry.gateway, sessionName, signal: approval }).catch((error) => {
@@ -337,8 +337,9 @@ function createPcAccess({
       if (!executable) return await answerWith({ error: `the PC has no command ${escapeForDisplay(name)}${name.includes("/") ? "" : " on its PATH"}` });
       const command = commandLine([executable, ...args]);
       if (command.length > MAX_COMMAND_LENGTH) return await answerWith({ error: "the command is too long to show on the PC" });
-      const pkexec = root && await findExecutable("pkexec", folder);
-      if (root && !pkexec) return await answerWith({ error: "running commands as root on the PC needs polkit's pkexec" });
+      const mac = platform === "darwin";
+      const asker = root && await findExecutable(mac ? "osascript" : "pkexec", folder);
+      if (root && !asker) return await answerWith({ error: `running commands as root on the PC needs ${mac ? "osascript" : "polkit's pkexec"}` });
 
       let running;
       const refusal = await approve(entry, link, message, signal, {
@@ -346,15 +347,15 @@ function createPcAccess({
         summary: root ? `run a command as root: ${command}` : command,
         answers: ["run"],
         // Right before the command runs, the server confirms that gripi pc run still waits for it, so Cancel in Gripi
-        // either stopped it or no longer can. A command as root runs once polkit's dialog, which ends the turn, authorizes
-        // it, so the server hears it before that dialog shows.
+        // either stopped it or no longer can. A command as root runs once the password dialog, which ends the turn,
+        // authorizes it, so the server hears it before that dialog shows.
         approved: async (_answer, approval) => {
           starting = true;
           const started = await post(entry, link, "/pc/link/status", { id: message.id, starting: true }, approval);
           if (!answeredWith(started, 200)) return "not run on the PC: Gripi didn't confirm that it may start";
           if (!root) return null;
           if (approval.aborted) return "denied on the PC";
-          running = runCommand(executable, args, folder, approval, pkexec);
+          running = runCommand(executable, args, folder, approval, asker);
           await running.asked;
           return null;
         }
@@ -365,8 +366,6 @@ function createPcAccess({
       const run = running ?? runCommand(executable, args, folder, signal);
       const result = await run.result;
       if (signal.aborted) return;
-      const failure = root && pkexecFailure(result, executable, run.stopped);
-      if (failure) return await answerWith({ error: failure });
       if (answeredWith(await send({ result }), 200)) return;
       await answerWith({ error: "the command ran on the PC, but its result could not reach Gripi" });
     } catch (error) {
@@ -375,15 +374,17 @@ function createPcAccess({
   }
 
   // Runs an approved command without a shell or input, in a process group of its own, which signal ends: as the user,
-  // with the app's environment, or with pkexec as root, once polkit's dialog authorizes it. Returns its result, and for
-  // root, when polkit's dialog has ended, and whether signal stopped pkexec. The app can't stop a command as root, so
-  // signal only closes the wrapper's pipe, which stops pkexec while it waits, and nothing waits to kill it as the app
-  // quits.
-  function runCommand(executable, args, folder, signal, pkexec) {
-    const child = pkexec
-      ? spawn("/bin/sh", ["-c", ROOT_WRAPPER, "sh", pkexec, executable, ...args], { cwd: folder, stdio: ["pipe", "pipe", "pipe", "pipe"], detached: true })
+  // with the app's environment, or as root once asker, pkexec or osascript, has asked for the password in its dialog.
+  // Returns its result, which fails when it didn't run as root, and for root, when the dialog has ended, and whether
+  // signal stopped asker. The app can't stop a command as root, so signal only closes the wrapper's pipe, which stops
+  // asker while it waits, and nothing waits to kill it as the app quits.
+  function runCommand(executable, args, folder, signal, asker) {
+    const mac = asker && platform === "darwin" && macRoot(asker, executable, args, folder);
+    const child = asker
+      ? spawn("/bin/sh", ["-c", ROOT_WRAPPER, "sh", ...(mac ? mac.argv : [asker, "--disable-internal-agent", "--keep-cwd", executable, ...args])], { cwd: folder, stdio: ["pipe", "pipe", "pipe", "pipe"], detached: true })
       : spawn(executable, args, { cwd: folder, stdio: ["ignore", "pipe", "pipe"], detached: true });
-    const run = { stopped: false };
+    const run = {};
+    let stopped = false;
     run.result = new Promise((resolve, reject) => {
       const outputs = [child.stdout, child.stderr].map(capture);
       const kill = (name) => {
@@ -394,8 +395,10 @@ function createPcAccess({
         }
       };
       // The group of a command as the user may outlive its first process, such as one that it started in the background.
-      const end = pkexec ? () => {
-        run.stopped = true;
+      // On macOS, a command whose script took the started folder first runs on, as one does once polkit authorized it.
+      const end = asker ? () => {
+        if (mac && !mac.claim()) return;
+        stopped = true;
         child.stdin.destroy();
       } : () => {
         kill("SIGTERM");
@@ -417,13 +420,28 @@ function createPcAccess({
         resolve({ exit_code: code ?? 128 + os.constants.signals[name], stdout, stderr, truncated: outputs.some((output) => output.truncated) });
       });
     });
-    if (!pkexec) return run;
+    if (!asker) return run;
 
     // The wrapper may have ended before the app writes to it.
     child.stdin.on("error", () => {});
-    run.asked = Promise.race([new Promise((resolve) => child.stdio[3].on("close", resolve).resume()), run.result.catch(() => {})]).then(() => {
-      if (!run.stopped) child.stdin.end("\n");
+    const asked = [new Promise((resolve) => child.stdio[3].on("close", resolve).resume()), run.result.catch(() => {})];
+    // osascript keeps descriptor 3 until it exits, so on macOS, the script that it runs as root says so with a folder,
+    // unless the app made it to stop osascript, whose dialog then ends with it.
+    let poll;
+    if (mac) asked.push(new Promise((resolve) => { poll = setInterval(() => !stopped && fs.existsSync(mac.started) && resolve(), 100); }));
+    run.asked = Promise.race(asked).then(() => {
+      clearInterval(poll);
+      if (!stopped) child.stdin.end("\n");
     });
+    run.result = mac
+      ? run.result.then((result) => mac.result(result, stopped)).finally(mac.remove)
+      : run.result.then((result) => {
+        const failure = pkexecFailure(result, executable, stopped);
+        if (failure) throw new Error(failure);
+        return result;
+      });
+    // Nothing waits for the result of a command that a cancel stopped.
+    run.result.catch(() => {});
     return run;
   }
 
@@ -433,7 +451,8 @@ function createPcAccess({
     post(entry, link, "/pc/link/status", { id, ...fields }, signal);
   }
 
-  // Runs one approval at a time, from its dialog to the end of polkit's, if any, so that one never covers the other.
+  // Runs one approval at a time, from its dialog to the end of the password dialog, if any, so that one never covers
+  // the other.
   async function inTurn(approve) {
     waitingApprovals += 1;
     const approval = approvalTurn.then(approve);
@@ -617,6 +636,72 @@ async function findExecutable(name, folder) {
     if (file && await fs.promises.access(candidate, fs.constants.X_OK).then(() => true, () => false)) return candidate;
   }
   return null;
+}
+
+// On macOS, osascript's do shell script asks for an administrator's password in macOS's own dialog, and then runs a
+// shell script as root, which first makes a folder, started, that says that the dialog has ended, and then runs the
+// command in its folder, without input. As do shell script would mangle its outputs, the script keeps them and its exit
+// code in files of a private folder, which the app makes first, so that they are the user's, which root's writes keep.
+// Unlike pkexec, osascript stays the user's once the command runs, so before the app stops it, it makes started itself,
+// which only one of them can, so that the command either never runs or runs on.
+function macRoot(osascript, executable, args, folder) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gripi-pc-"));
+  let claimed = false;
+  const file = (name) => path.join(dir, name);
+  for (const name of ["stdout", "stderr", "code"]) fs.writeFileSync(file(name), "");
+  const quote = (word) => `'${word.replaceAll("'", "'\\''")}'`;
+  const script = `mkdir ${quote(file("started"))} || exit; (cd -P ${quote(folder)} && exec ${[executable, ...args].map(quote).join(" ")}) ` +
+    `</dev/null >${quote(file("stdout"))} 2>${quote(file("stderr"))}; echo $? >${quote(file("code"))}`;
+  return {
+    argv: [
+      osascript,
+      "-e", "on run argv",
+      "-e", "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
+      "-e", "end run",
+      script,
+      `Gripi wants to run a command as root: ${commandLine([executable, ...args])}`
+    ],
+    started: file("started"),
+    // Says whether the app should stop osascript: once it took started, which keeps the command from running, and, at
+    // best, when it couldn't tell whether the script took it.
+    claim() {
+      try {
+        fs.mkdirSync(file("started"));
+        claimed = true;
+      } catch (error) {
+        if (error.code === "EEXIST") return false;
+      }
+      return true;
+    },
+    // Returns the command's result from the files, or fails with why it has none, given osascript's own result. Only the
+    // 2 minutes, of what stops osascript, wait for an answer.
+    async result(own, stopped) {
+      const code = (await fs.promises.readFile(file("code"), "utf8")).trim();
+      if (!code) {
+        if (claimed) throw new Error("denied on the PC: nobody answered there in 2 minutes");
+        if (stopped || fs.existsSync(file("started"))) throw new Error("the command may have run as root on the PC, but its result was lost");
+        const said = Buffer.from(own.stderr, "base64").toString("utf8").trimEnd();
+        throw new Error(`not run as root on the PC: osascript: ${said || `exited with ${own.exit_code}`}`);
+      }
+      const [stdout, stderr] = await Promise.all([file("stdout"), file("stderr")].map(readOutput));
+      return { exit_code: Number(code), stdout: stdout.output, stderr: stderr.output, truncated: stdout.truncated || stderr.truncated };
+    },
+    // Moves the folder away first, as a script as root that starts late must not take started meanwhile.
+    remove: () => fs.promises.rename(dir, `${dir}.removed`).then(() => fs.promises.rm(`${dir}.removed`, { recursive: true })).catch(() => {})
+  };
+}
+
+// Reads the first 16 MiB of an output in a file, as capture keeps of one in a pipe.
+async function readOutput(file) {
+  const handle = await fs.promises.open(file);
+  try {
+    const { size } = await handle.stat();
+    const length = Math.min(size, MAX_OUTPUT_BYTES);
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, 0);
+    return { output: buffer.subarray(0, bytesRead).toString("base64"), truncated: size > MAX_OUTPUT_BYTES };
+  } finally {
+    await handle.close();
+  }
 }
 
 // Says why pkexec didn't run a command as root: 126 or 127 with its words when polkit's dialog was dismissed, polkit
