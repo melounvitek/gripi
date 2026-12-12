@@ -479,7 +479,7 @@ export default function (pi: ExtensionAPI) {
     };
   });
 
-  registerBridgeCommand(pi, "gripi_save_default", "Save the current model as Pi's global default from Gripi", async (requestPayload, ctx) => {
+  registerBridgeCommand(pi, "gripi_save_default", "Save the current model and thinking level as Pi's global defaults from Gripi", async (requestPayload, ctx) => {
     if (!canSaveDefault) throw new Error("Saving the default explicitly requires Pi 0.84.3 or later");
     const model = ctx.model;
     if (!model || requestPayload.provider !== model.provider || requestPayload.id !== model.id) {
@@ -488,6 +488,7 @@ export default function (pi: ExtensionAPI) {
 
     const settings = globalSettingsManager(ctx.cwd);
     settings.setDefaultModelAndProvider(model.provider, model.id);
+    settings.setDefaultThinkingLevel(pi.getThinkingLevel());
     await settings.flush();
     const [failure] = settings.drainErrors();
     if (failure) throw failure.error;
