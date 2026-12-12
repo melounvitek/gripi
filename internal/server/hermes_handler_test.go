@@ -553,11 +553,12 @@ func TestStopEndsAHermesRunAndRefusesMessagesWhileItRuns(t *testing.T) {
 	if code, payload := postJSON(t, handler, "/abort", url.Values{"session": {key}}); code != http.StatusOK {
 		t.Fatalf("abort = %d %v", code, payload)
 	}
-	eventsUntil(t, handler, key, "agent_settled")
+	_, cursor := eventsAfterUntil(t, handler, key, 0, "agent_settled")
 
 	if code, payload := postJSON(t, handler, "/prompt", url.Values{"session": {key}, "message": {"List the files"}}); code != http.StatusOK {
 		t.Fatalf("prompt after stop = %d %v", code, payload)
 	}
+	eventsAfterUntil(t, handler, key, cursor, "agent_settled")
 }
 
 func TestHermesAsksBeforeADangerousCommandInADialog(t *testing.T) {
