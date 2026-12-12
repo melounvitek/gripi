@@ -106,6 +106,7 @@ test("use slash commands while Pi is running", async ({ page }) => {
   await expect(modelDialog.getByRole("option")).toHaveCount(3);
   await expect(modelDialog.getByRole("button", { name: "scoped" })).toBeHidden();
   await modelDialog.getByRole("option", { name: /contract-model/ }).click();
+  await modelDialog.getByRole("button", { name: "Use for session" }).click();
   await expect(modelDialog).toBeHidden();
   await expect(page.locator(".composer-state")).toHaveAttribute("data-state", "running");
   await expect(abort).toBeVisible();

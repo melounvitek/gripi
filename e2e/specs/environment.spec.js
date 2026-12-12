@@ -323,8 +323,8 @@ test("a new session gets changed variables from its next message and keeps what 
   const picker = page.getByRole("dialog", { name: "Model & thinking" });
   await modelButton.click();
   await picker.getByRole("option", { name: /contract-model/ }).click();
-  await modelButton.click();
   await picker.getByRole("button", { name: "high", exact: true }).click();
+  await picker.getByRole("button", { name: "Use for session" }).click();
   await expect(modelButton).toContainText("e2e/contract-model (high)");
   await sendPrompt(page, "/name Release plan");
   await expect(page.getByRole("heading", { level: 1, name: "Release plan" })).toBeVisible();

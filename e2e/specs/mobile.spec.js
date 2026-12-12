@@ -48,7 +48,7 @@ test("slash commands complete on the first mobile tap without submitting", async
   await expect(page.getByRole("dialog", { name: "Model & thinking" })).toBeHidden();
 });
 
-test("the model picker applies on the first mobile tap without raising the keyboard", async ({ page }) => {
+test("the model picker previews and applies on first taps without raising the keyboard", async ({ page }) => {
   await page.goto(`/?${new URLSearchParams({ session_search: sessions.mobile })}`);
   await page.locator('label[aria-label="Open sessions"]').tap();
   await page.getByRole("link", { name: new RegExp(sessions.mobile) }).tap();
@@ -68,13 +68,17 @@ test("the model picker applies on the first mobile tap without raising the keybo
   expect((await prompt.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await prompt.tap({ position: { x: 4, y: 4 } });
   await expect(search).toBeFocused();
+  // A phone keyboard can shrink only the visual viewport, leaving the layout viewport unchanged.
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, "height", { value: 420 });
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+  await search.fill("contract");
   const model = dialog.getByRole("option", { name: /contract-model/ });
   expect((await model.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await model.tap();
-  await expect(dialog).toBeHidden();
-  await expect(modelButton).toContainText("e2e/contract-model (medium)");
-
-  await modelButton.tap();
+  await expect(model).toHaveAttribute("aria-selected", "true");
+  await expect(modelButton).toContainText("e2e/fixture-model (medium)");
   // Closing and thinking levels are small labels, so they need a full 44px target in both directions.
   const level = dialog.getByRole("button", { name: "off", exact: true });
   for (const control of [level, dialog.getByRole("button", { name: "Close model and thinking settings" })]) {
@@ -83,8 +87,37 @@ test("the model picker applies on the first mobile tap without raising the keybo
     expect(bounds.height).toBeGreaterThanOrEqual(44);
   }
   await level.tap();
+  await expect(level).toHaveAttribute("aria-pressed", "true");
+  const apply = dialog.getByRole("button", { name: "Use for session" });
+  const bounds = await apply.boundingBox();
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(420);
+  await apply.tap();
   await expect(dialog).toBeHidden();
   await expect(modelButton).toContainText("e2e/contract-model (off)");
+});
+
+test("a short screen scrolls the model list independently of preview and actions", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  await page.goto("/");
+  await page.route("**/sessions/model_settings?*", async (route) => {
+    const response = await route.fetch();
+    const settings = await response.json();
+    const extra = Array.from({ length: 20 }, (_, i) => ({ ...settings.models[0], id: `extra-${i}`, name: `Extra ${i}` }));
+    await route.fulfill({ json: { ...settings, models: [...settings.models, ...extra], scopedModels: [] } });
+  });
+  await page.getByRole("button", { name: "Open model and thinking settings" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Model & thinking" });
+  const last = dialog.getByRole("option", { name: /extra-19/ });
+  await last.tap();
+  await expect(dialog.getByRole("status")).toContainText("Extra 19");
+  await expect(dialog.getByRole("combobox")).toBeInViewport({ ratio: 1 });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  for (const name of ["Use for session", "Use & set Pi default"]) {
+    const action = dialog.getByRole("button", { name });
+    await expect(action).toBeInViewport({ ratio: 1 });
+    expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  }
+  await dialog.getByRole("button", { name: "Close model and thinking settings" }).tap();
 });
 
 test("attach images opens the picker on the first mobile tap from the right of the message field", async ({ page }) => {

@@ -573,11 +573,14 @@ func (app *application) modelSettings(response http.ResponseWriter, request *htt
 		writeJSONStatus(response, http.StatusBadGateway, map[string]any{"error": "Could not load model settings"})
 		return
 	}
-	if err != nil {
-		app.writeActionRPCError(response, err)
+	if app.writeSettingError(response, err) {
 		return
 	}
-	writeJSON(response, map[string]any{"state": settings.State, "models": settings.Models, "scopedModels": settings.ScopedModels})
+	worker, _ := app.sessionWorker(path)
+	writeJSON(response, map[string]any{
+		"state": settings.State, "models": settings.Models, "scopedModels": settings.ScopedModels,
+		"defaultModel": settings.DefaultModel, "canSaveDefault": worker == nil, "contextTokens": settings.ContextTokens,
+	})
 }
 
 func (app *application) setModelSettings(response http.ResponseWriter, request *http.Request) {
@@ -609,14 +612,24 @@ func (app *application) setModelSettings(response http.ResponseWriter, request *
 		writeText(response, http.StatusBadRequest, "Invalid thinking level")
 		return
 	}
+	saveDefault := request.FormValue("saveDefault") == "true"
 	var choice agent.ModelChoice
+	var saveErr error
 	err := app.withSynchronizedClient(request, path, func(client agent.Client) error {
+		if saveDefault {
+			if worker, _ := app.sessionWorker(path); worker != nil {
+				return &agent.RequestError{Message: "Set the default model from a session on main"}
+			}
+		}
 		models, err := capability[agent.ModelSelector](client)
 		if err != nil {
 			return err
 		}
 		if choice, err = models.SetModel(request.Context(), provider, modelID, thinking); err == nil {
 			app.rememberScratchModel(request, path, scratchModel{Provider: provider, ModelID: modelID, ThinkingLevel: choice.ThinkingLevel})
+			if saveDefault {
+				saveErr = models.SaveDefaultModel(request.Context(), provider, modelID)
+			}
 		}
 		return err
 	})
@@ -627,7 +640,13 @@ func (app *application) setModelSettings(response http.ResponseWriter, request *
 	if app.writeSettingError(response, err) {
 		return
 	}
-	writeJSON(response, map[string]any{"model": choice.Model, "thinking": choice.ThinkingLevel})
+	result := map[string]any{"model": choice.Model, "thinking": choice.ThinkingLevel}
+	if saveErr != nil {
+		result["error"] = "Session updated, but could not confirm the Pi default: " + saveErr.Error()
+		writeJSONStatus(response, http.StatusUnprocessableEntity, result)
+		return
+	}
+	writeJSON(response, result)
 }
 
 func (app *application) cycleThinking(response http.ResponseWriter, request *http.Request) {

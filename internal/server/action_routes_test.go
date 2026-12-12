@@ -23,6 +23,41 @@ import (
 	"github.com/melounvitek/gripi/internal/sessions"
 )
 
+func TestSavingTheDefaultModelIsExplicitAndOnlyOnMain(t *testing.T) {
+	handler, session, _, project := fakePiGateway(t)
+	settings := func() string {
+		t.Helper()
+		response := serveAction(handler, getActionRequest("/sessions/model_settings?session="+url.QueryEscape(session)))
+		if response.Code != http.StatusOK {
+			t.Fatalf("model settings = %d %s", response.Code, response.Body)
+		}
+		return response.Body.String()
+	}
+	fields := map[string]string{"session": session, "provider": "e2e", "model": "contract-model", "thinking": "high"}
+	apply := func(status int) {
+		t.Helper()
+		response := serveAction(handler, formActionRequest("/sessions/model_settings", fields, true))
+		if response.Code != status {
+			t.Fatalf("apply = %d %s", response.Code, response.Body)
+		}
+	}
+	apply(http.StatusOK)
+	if got := settings(); !strings.Contains(got, `"canSaveDefault":true`) || !strings.Contains(got, `"defaultModel":null`) {
+		t.Fatal(got)
+	}
+	fields["saveDefault"] = "true"
+	apply(http.StatusOK)
+	if got := settings(); !strings.Contains(got, `"defaultModel":{"id":"contract-model","provider":"e2e"}`) {
+		t.Fatal(got)
+	}
+	handler.(interface{ SetWorkers(gateway.Workers) }).SetWorkers(&fakeWorkers{repository: project, placed: map[string]bool{session: true}})
+	fields["model"] = "fixture-model"
+	apply(http.StatusUnprocessableEntity)
+	if got := settings(); !strings.Contains(got, `"canSaveDefault":false`) || !strings.Contains(got, `"defaultModel":{"id":"contract-model","provider":"e2e"}`) {
+		t.Fatal(got)
+	}
+}
+
 func TestGoGatewayMutationRoutesUseNativeFakePiContracts(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")

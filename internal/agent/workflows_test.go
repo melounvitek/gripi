@@ -263,6 +263,22 @@ func TestRestartUnsavedSessionCarriesWhatWasChosenInItToANewClient(t *testing.T)
 	}
 }
 
+func TestRestartUnsavedSessionDoesNotReapplyAnUnchangedModel(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	status := LiveStatus{Provider: "e2e", ModelID: "fixture-model", ThinkingLevel: "medium"}
+	old := newChoicesClient("old", "Release plan", status)
+	replacement := newChoicesClient("new", "", status)
+	replacement.setModelErr = &RequestError{Message: "Session-only changes require a newer Pi"}
+	registry := NewRegistry(func(string) (Client, error) { return replacement, nil }, func() time.Time { return now })
+	if err := registry.Register("/pending", old); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := RestartUnsavedSession(context.Background(), "/pending", now, registry, NewPendingSessionRegistry(nil))
+	if err != nil || !restarted || replacement.state.Name != old.state.Name {
+		t.Fatalf("restart = %v, %v, name = %q", restarted, err, replacement.state.Name)
+	}
+}
+
 func TestRestartUnsavedSessionKeepsTheOldClientWhenTheNewOneRefusesItsModel(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	old := newChoicesClient("old", "", LiveStatus{Provider: "e2e", ModelID: "contract-model", ThinkingLevel: "high"})
@@ -481,6 +497,9 @@ func (client *choicesClient) SetModel(_ context.Context, provider, modelID, thin
 	}
 	client.status = LiveStatus{Provider: provider, ModelID: modelID, ThinkingLevel: thinkingLevel}
 	return ModelChoice{ThinkingLevel: thinkingLevel}, nil
+}
+func (client *choicesClient) SaveDefaultModel(context.Context, string, string) error {
+	panic("restoring a session must not change the default")
 }
 func (client *choicesClient) CycleThinkingLevel(context.Context) (string, error) { return "", nil }
 func (client *choicesClient) Rename(_ context.Context, name string) error {

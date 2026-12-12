@@ -28,18 +28,45 @@ export function scopedPickerModels(models, scopedModels) {
   return scopedModels.map((scoped) => available.get(modelSettingsKey(scoped))).filter(Boolean);
 }
 
-// Pi CLI's /model order: the current model first, then by provider.
-export function sortedPickerModels(models, currentModel) {
+// Pi CLI's /model order: current, default, then by provider.
+export function sortedPickerModels(models, currentModel, defaultModel) {
   const currentKey = modelSettingsKey(currentModel || {});
-  return [...models].sort((a, b) =>
-    (modelSettingsKey(b) === currentKey) - (modelSettingsKey(a) === currentKey)
-      || String(a.provider || "").localeCompare(String(b.provider || "")));
+  const defaultKey = modelSettingsKey(defaultModel || {});
+  const rank = (key) => key === currentKey ? 0 : key === defaultKey ? 1 : 2;
+  return [...models].sort((a, b) => rank(modelSettingsKey(a)) - rank(modelSettingsKey(b))
+    || String(a.provider || "").localeCompare(String(b.provider || "")));
 }
 
-export function matchingPickerModels(models, search) {
+// Prefer contiguous matches, then the fewest skipped characters. Keep Pi's order for ties.
+function searchGaps(text, word) {
+  if (text.includes(word)) return 0;
+  let position = 0;
+  let gaps = 0;
+  for (const char of word) {
+    const next = text.indexOf(char, position);
+    if (next < 0) return Infinity;
+    if (position) gaps += next - position;
+    position = next + char.length;
+  }
+  return gaps;
+}
+
+export function matchingPickerModels(models, search, defaultModel) {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  return models.filter((model) => {
-    const text = `${model.provider}/${model.id} ${model.name}`.toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
+  if (!words.length) return models;
+  const defaultKey = modelSettingsKey(defaultModel || {});
+  const matches = [];
+  for (const model of models) {
+    const reference = `${model.provider}/${model.id}`.toLowerCase();
+    const text = `${reference} ${model.name || ""}`.toLowerCase();
+    const isDefault = modelSettingsKey(model) === defaultKey;
+    // A provider can also be part of a proxy's model ID.
+    let score = words.length === 1 && words[0] === reference ? -1 : 0;
+    for (const word of words) {
+      if (isDefault && "default".startsWith(word)) continue;
+      score += searchGaps(text, word);
+    }
+    if (Number.isFinite(score)) matches.push({ model, score });
+  }
+  return matches.sort((a, b) => a.score - b.score).map(({ model }) => model);
 }

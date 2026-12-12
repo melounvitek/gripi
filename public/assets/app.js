@@ -135,7 +135,10 @@ let modelSettingsScope = "all";
 let modelSettingsActiveIndex = 0;
 let modelSettingsPending = false;
 let modelSettingsCurrentModel = null;
+let modelSettingsDefaultModel = null;
 let modelSettingsCurrentThinking = "off";
+let modelSettingsPreferredThinking = "off";
+let modelSettingsContextTokens = null;
 let modelSettingsOperationGeneration = 0;
 let thinkingCyclePending = false;
 let pendingImages = [];
@@ -655,7 +658,12 @@ function renderModelStatus() {
 
 function syncModelSettingsControls() {
   const controls = document.querySelector("[data-model-picker-controls]");
-  if (controls) controls.disabled = modelSettingsPending || ["sending", "exporting", "stopping"].includes(composerState?.dataset.state);
+  if (!controls) return;
+  controls.disabled = modelSettingsPending || ["sending", "exporting", "stopping"].includes(composerState?.dataset.state);
+  // Allow typing while the initial list loads, but freeze the preview during a save.
+  const applying = modelSettingsPending && modelSettingsVisibleModels.length > 0;
+  document.querySelector("[data-model-search]").readOnly = applying;
+  for (const scope of document.querySelectorAll("[data-model-scope-option]")) scope.disabled = applying;
 }
 
 function setModelSettingsStatus(message, error = false) {
@@ -665,27 +673,45 @@ function setModelSettingsStatus(message, error = false) {
   status.classList.toggle("is-error", error);
 }
 
-function renderThinkingOptions() {
-  const container = document.querySelector("[data-thinking-levels]");
-  const line = document.querySelector("[data-thinking-options]");
-  if (!container || !line) return;
-  const model = modelSettingsCurrentModel;
-  container.replaceChildren();
-  line.hidden = !model;
-  if (!model) return;
-  supportedThinkingLevels(model).forEach((level, index) => {
-    if (index) {
-      const separator = document.createElement("span");
-      separator.className = "picker-separator";
-      separator.setAttribute("aria-hidden", "true");
-      separator.textContent = "|";
-      container.append(separator);
+const contextNumber = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
+
+function renderModelPreview(model) {
+  document.querySelector("[data-model-inputs]").textContent = (model?.input || []).map((type) => type === "image" ? "images" : type).join(" + ");
+  const context = document.querySelector("[data-model-context]");
+  const limit = model?.contextWindow;
+  context.hidden = !(limit > 0);
+  if (!context.hidden) {
+    const format = (value) => contextNumber.format(value).replace("K", "k");
+    const tokens = modelSettingsContextTokens;
+    const known = Number.isFinite(tokens);
+    const meter = context.querySelector("progress");
+    meter.hidden = !known;
+    if (known) {
+      meter.max = limit;
+      meter.value = tokens;
     }
+    context.classList.toggle("is-over", known && tokens > limit);
+    context.querySelector("[data-model-usage]").textContent = known ? `~${format(tokens)} / ${format(limit)}` : `${format(limit)} context`;
+    context.querySelector("[data-model-remaining]").textContent = !known ? "" : tokens > limit ? `~${format(tokens - limit)} over limit` : `~${format(limit - tokens)} left`;
+  }
+
+  const container = document.querySelector("[data-thinking-levels]");
+  container.replaceChildren();
+  document.querySelector("[data-thinking-options]").hidden = !model?.reasoning;
+  document.querySelector("[data-model-actions]").hidden = !model;
+  if (!model?.reasoning) return;
+  // Previewing a less capable model must not forget the user's preferred level.
+  const thinking = selectedThinkingLevel(model, modelSettingsPreferredThinking);
+  supportedThinkingLevels(model).forEach((level) => {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = level;
-    button.setAttribute("aria-pressed", String(level === modelSettingsCurrentThinking));
-    button.addEventListener("click", () => { applyModelSettings(model, level).catch(() => {}); });
+    button.dataset.thinkingLevel = level;
+    button.setAttribute("aria-pressed", String(level === thinking));
+    button.addEventListener("click", () => {
+      modelSettingsPreferredThinking = level;
+      for (const option of container.children) option.setAttribute("aria-pressed", String(option === button));
+    });
     container.append(button);
   });
 }
@@ -700,7 +726,16 @@ function setModelSettingsCursor(index) {
   document.querySelector("[data-model-search]")?.setAttribute("aria-activedescendant", list.children[index].id);
   const count = modelSettingsVisibleModels.length;
   // Like Pi CLI, show the position only once the list is too long to see at a glance.
-  setModelSettingsStatus(`Model Name: ${model.name || model.id}${count > 10 ? ` (${index + 1}/${count})` : ""}`);
+  setModelSettingsStatus(`${model.name || model.id}${count > 10 ? ` (${index + 1}/${count})` : ""}`);
+  renderModelPreview(model);
+}
+
+function markCurrentModel(list) {
+  list.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  const key = modelSettingsKey(modelSettingsCurrentModel || {});
+  const index = modelSettingsVisibleModels.findIndex((model) => modelSettingsKey(model) === key);
+  list.children[index]?.setAttribute("aria-current", "true");
+  return index;
 }
 
 function renderModelSettingsModels() {
@@ -708,8 +743,9 @@ function renderModelSettingsModels() {
   const search = document.querySelector("[data-model-search]");
   if (!list) return;
   const query = search?.value.trim() || "";
-  const currentKey = modelSettingsKey(modelSettingsCurrentModel || {});
-  modelSettingsVisibleModels = matchingPickerModels(modelSettingsScope === "scoped" ? modelSettingsScopedModels : modelSettingsModels, query);
+  const defaultKey = modelSettingsKey(modelSettingsDefaultModel || {});
+  const models = modelSettingsScope === "scoped" ? modelSettingsScopedModels : modelSettingsModels;
+  modelSettingsVisibleModels = matchingPickerModels(models, query, modelSettingsDefaultModel);
   list.replaceChildren(...modelSettingsVisibleModels.map((model, index) => {
     const row = document.createElement("button");
     row.type = "button";
@@ -717,7 +753,6 @@ function renderModelSettingsModels() {
     row.id = `model-picker-option-${index}`;
     row.tabIndex = -1;
     row.setAttribute("role", "option");
-    if (modelSettingsKey(model) === currentKey) row.setAttribute("aria-current", "true");
     const cursor = document.createElement("span");
     cursor.className = "picker-cursor";
     cursor.textContent = "→";
@@ -732,16 +767,24 @@ function renderModelSettingsModels() {
     const label = document.createElement("span");
     label.append(model.id || "Unknown model", " ", provider);
     row.append(cursor, check, label);
-    row.addEventListener("click", () => { applyModelSettings(model, selectedThinkingLevel(model, modelSettingsCurrentThinking)).catch(() => {}); });
+    if (modelSettingsKey(model) === defaultKey) {
+      const marker = document.createElement("span");
+      marker.className = "model-picker-default";
+      marker.textContent = "default";
+      row.append(marker);
+    }
+    row.addEventListener("click", () => setModelSettingsCursor(index));
     return row;
   }));
   search?.removeAttribute("aria-activedescendant");
   if (!modelSettingsVisibleModels.length) {
+    renderModelPreview(null);
     setModelSettingsStatus("No matching models");
     return;
   }
   // Like Pi CLI: a search starts at its first match, otherwise the cursor rests on the current model.
-  setModelSettingsCursor(query ? 0 : Math.max(0, modelSettingsVisibleModels.findIndex((model) => modelSettingsKey(model) === currentKey)));
+  const current = markCurrentModel(list);
+  setModelSettingsCursor(query ? 0 : Math.max(0, current));
 }
 
 function setModelSettingsScope(scope) {
@@ -761,7 +804,6 @@ async function loadModelSettings(modal, operation) {
   modelSettingsScopedModels = [];
   modelSettingsCurrentModel = null;
   setModelSettingsScope("all");
-  renderThinkingOptions();
   modelSettingsPending = true;
   syncModelSettingsControls();
   setModelSettingsStatus("Loading models…");
@@ -773,18 +815,36 @@ async function loadModelSettings(modal, operation) {
     const models = Array.isArray(payload.models) ? payload.models : [];
     modelSettingsCurrentModel = payload.state?.model || null;
     modelSettingsCurrentThinking = payload.state?.thinkingLevel || "off";
-    modelSettingsModels = sortedPickerModels(models, modelSettingsCurrentModel);
+    modelSettingsPreferredThinking = modelSettingsCurrentThinking;
+    modelSettingsContextTokens = payload.contextTokens;
+    document.querySelector("[data-model-save]").hidden = !payload.canSaveDefault;
+    modelSettingsDefaultModel = payload.defaultModel;
+    modelSettingsModels = sortedPickerModels(models, modelSettingsCurrentModel, modelSettingsDefaultModel);
     modelSettingsScopedModels = scopedPickerModels(models, payload.scopedModels);
     modelSettingsPending = false;
     syncModelSettingsControls();
-    setModelSettingsScope(modelSettingsScopedModels.length ? "scoped" : "all");
-    renderThinkingOptions();
+    // A model picked from All may not be in the user's scope. Open on it so a thinking change keeps the model.
+    const currentKey = modelSettingsKey(modelSettingsCurrentModel || {});
+    const scoped = modelSettingsScopedModels.some((model) => modelSettingsKey(model) === currentKey);
+    setModelSettingsScope(scoped ? "scoped" : "all");
   } catch (error) {
     if (operation === modelSettingsOperationGeneration && !modal.hidden && sessionPath === currentSessionPath()) {
       setModelSettingsStatus(error.message || "Could not load models.", true);
     }
   }
 }
+
+// A phone keyboard can cover a bottom sheet without resizing the layout viewport.
+function fitModelPicker() {
+  const modal = document.querySelector('[data-modal="model-settings-modal"]:not([hidden])');
+  const viewport = window.visualViewport;
+  if (!modal || !viewport) return;
+  modal.style.top = `${viewport.offsetTop}px`;
+  modal.style.height = `${viewport.height}px`;
+}
+
+window.visualViewport?.addEventListener("resize", fitModelPicker);
+window.visualViewport?.addEventListener("scroll", fitModelPicker);
 
 function openModelSettingsModal() {
   if (["sending", "exporting", "stopping"].includes(composerState?.dataset.state)) return false;
@@ -793,17 +853,21 @@ function openModelSettingsModal() {
   if (search) search.value = "";
   const operation = ++modelSettingsOperationGeneration;
   openModal(modal);
+  fitModelPicker();
   // On touch screens focusing the search would open the keyboard over the list.
   if (automaticComposerFocusEnabled()) search?.focus();
   loadModelSettings(modal, operation).catch(() => {});
   return !!modal;
 }
 
-async function applyModelSettings(model, thinking) {
+async function applyModelSettings(saveDefault) {
+  const model = modelSettingsVisibleModels[modelSettingsActiveIndex];
+  if (!model || modelSettingsPending) return;
+  const thinking = selectedThinkingLevel(model, modelSettingsPreferredThinking);
   const modal = document.querySelector('[data-modal="model-settings-modal"]');
   const sessionPath = currentSessionPath();
   if (!modal || !sessionPath) return;
-  if (modelSettingsKey(model) === modelSettingsKey(modelSettingsCurrentModel || {}) && thinking === modelSettingsCurrentThinking) {
+  if (!saveDefault && modelSettingsKey(model) === modelSettingsKey(modelSettingsCurrentModel || {}) && thinking === modelSettingsCurrentThinking) {
     closeModal(modal);
     return;
   }
@@ -813,18 +877,24 @@ async function applyModelSettings(model, thinking) {
   formData.set("provider", model.provider || "");
   formData.set("model", model.id || "");
   formData.set("thinking", thinking);
+  if (saveDefault) formData.set("saveDefault", "true");
   modelSettingsPending = true;
   syncModelSettingsControls();
   setModelSettingsStatus("Applying settings…");
   try {
     const response = await scratchPiTurn().then((endTurn) => fetch("/sessions/model_settings", { method: "POST", body: formData, headers: { "Accept": "application/json" } }).finally(endTurn));
     const payload = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(payload?.error || "Could not apply model settings.");
     if (operation !== modelSettingsOperationGeneration || modal.hidden || sessionPath !== currentSessionPath()) return;
-    const effectiveModel = payload?.model;
-    liveStatusModel = [effectiveModel?.provider, effectiveModel?.id].filter(Boolean).join("/");
-    liveStatusThinking = payload?.thinking;
-    renderModelStatus();
+    // Pi may have applied the session change before the global save failed.
+    if (payload?.model) {
+      modelSettingsCurrentModel = payload.model;
+      modelSettingsCurrentThinking = payload.thinking;
+      liveStatusModel = [payload.model.provider, payload.model.id].join("/");
+      liveStatusThinking = payload.thinking;
+      renderModelStatus();
+      if (!response.ok) markCurrentModel(modal.querySelector("[data-model-list]"));
+    }
+    if (!response.ok || !payload?.model) throw new Error(payload?.error || "Could not apply model settings.");
     closeModal(modal);
   } catch (error) {
     if (operation === modelSettingsOperationGeneration && !modal.hidden && sessionPath === currentSessionPath()) {
@@ -837,15 +907,23 @@ async function applyModelSettings(model, thinking) {
 
 function handleModelSettingsKey(event) {
   if (document.querySelector('[data-modal="model-settings-modal"]')?.hidden !== false) return;
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.defaultPrevented || event.isComposing) return;
+  if (isCtrlOrMetaShortcut(event, "s") && !event.shiftKey) {
+    event.preventDefault();
+    if (!event.repeat) document.querySelector("[data-model-save]:not([hidden])")?.click();
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
   const inSearch = event.target.matches?.("[data-model-search]");
   const count = modelSettingsVisibleModels.length;
+  if (modelSettingsPending) return;
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
+    if (!inSearch) document.querySelector("[data-model-search]").focus({ preventScroll: true });
     if (count) setModelSettingsCursor((modelSettingsActiveIndex + (event.key === "ArrowDown" ? 1 : count - 1)) % count);
-  } else if (event.key === "Enter" && inSearch && !event.isComposing) {
+  } else if (event.key === "Enter" && (inSearch || event.target.closest("[data-model-list]"))) {
     event.preventDefault();
-    document.querySelector('[data-model-list] [aria-selected="true"]')?.click();
+    document.querySelector("[data-model-apply]").click();
   } else if (event.key === "Tab" && !event.shiftKey && inSearch && modelSettingsScopedModels.length) {
     // Pi CLI's /model switches scope with Tab; Shift+Tab still moves focus.
     event.preventDefault();
@@ -3642,6 +3720,8 @@ document.addEventListener("input", (event) => {
 });
 
 document.addEventListener("click", (event) => {
+  const action = event.target.closest("[data-model-actions] button");
+  if (action) return applyModelSettings(action.hasAttribute("data-model-save"));
   const scope = event.target.closest("[data-model-scope-option]");
   if (!scope) return;
   setModelSettingsScope(scope.dataset.modelScopeOption);

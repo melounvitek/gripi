@@ -18,6 +18,7 @@ let entries = [];
 let leafId = null;
 let sessionName = null;
 let model = fakeModels()[0];
+let defaultModel = null;
 let thinkingLevel = "medium";
 let busy = false;
 let compacting = false;
@@ -494,7 +495,7 @@ function acceptReloadBridge(command) {
 }
 
 function acceptTreeBridge(command) {
-  const match = command.message?.match(/^\/(gripi_tree_(?:snapshot|navigate|label|leaf)|gripi_scoped_models|gripi_history(?:_image)?|gripi_save_session) ([a-f0-9]+) ([A-Za-z0-9_-]+)$/i);
+  const match = command.message?.match(/^\/(gripi_tree_(?:snapshot|navigate|label|leaf)|gripi_scoped_models|gripi_save_default|gripi_history(?:_image)?|gripi_save_session) ([a-f0-9]+) ([A-Za-z0-9_-]+)$/i);
   if (!match) return false;
   respond(command, true);
   const [, name, requestId, encoded] = match;
@@ -538,7 +539,11 @@ function acceptTreeBridge(command) {
   } else if (name === "gripi_scoped_models") {
     // controls-project stands for Pi without enabledModels, where nothing is scoped.
     const scoped = path.basename(header?.cwd || "") === "controls-project" ? [] : fakeModels().slice(0, 2);
-    emitTreeBridge(name, requestId, { ok: true, models: scoped.map(({ provider, id }) => ({ provider, id })) });
+    emitTreeBridge(name, requestId, { ok: true, models: scoped.map(({ provider, id }) => ({ provider, id })), defaultModel, canSaveDefault: true, contextTokens: sessionStats().contextUsage.tokens });
+  } else if (name === "gripi_save_default") {
+    if (model.provider !== payload.provider || model.id !== payload.id) throw new Error("Not the active model");
+    defaultModel = { provider: model.provider, id: model.id };
+    emitTreeBridge(name, requestId, { ok: true });
   } else if (name === "gripi_tree_navigate") {
     const target = entries.find((entry) => entry.id === payload.entryId);
     if (!target) emitTreeBridge(name, requestId, { ok: false, error: `Tree entry not found: ${payload.entryId}` });

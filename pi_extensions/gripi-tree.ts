@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { closeSync, openSync, writeFileSync } from "node:fs";
 import {
   SettingsManager,
+  VERSION,
   type ExtensionAPI,
   type ExtensionCommandContext,
   type SessionEntry,
@@ -380,8 +381,22 @@ function registerFindTools(pi: ExtensionAPI, gripi: string): void {
   });
 }
 
+function supportsExplicitModelDefault(version: string): boolean {
+  // Before 0.84.3 Pi's session-level model change implicitly saved the global default.
+  const match = /^(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/.exec(version);
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1, 4).map(Number);
+  return major > 0 || minor > 84 || (minor === 84 && (patch > 3 || (patch === 3 && !match[4])));
+}
+
+function globalSettingsManager(cwd: string): SettingsManager {
+  // Ignore project overrides, even when Pi trusts the project for the active session.
+  return SettingsManager.create(cwd, undefined, { projectTrusted: false });
+}
+
 export default function (pi: ExtensionAPI) {
   let settingsManager: SettingsManager;
+  const canSaveDefault = supportsExplicitModelDefault(VERSION);
   if (process.env.GRIPI_FIND_SESSIONS) registerFindTools(pi, process.env.GRIPI_FIND_SESSIONS);
 
   pi.on("session_start", (_event, ctx) => {
@@ -451,9 +466,33 @@ export default function (pi: ExtensionAPI) {
   }));
 
   // Pi resolves `enabledModels` and `--models` itself; reporting its result keeps Gripi from re-implementing the patterns.
-  registerBridgeCommand(pi, "gripi_scoped_models", "Report the session's scoped models to Gripi", (_requestPayload, ctx) => ({
-    models: ctx.scopedModels.map(({ model }) => ({ provider: model.provider, id: model.id })),
-  }));
+  registerBridgeCommand(pi, "gripi_scoped_models", "Report the session's scoped models and Pi's global default to Gripi", (_requestPayload, ctx) => {
+    const settings = globalSettingsManager(ctx.cwd);
+    const provider = settings.getDefaultProvider();
+    const id = settings.getDefaultModel();
+    return {
+      // Omit scope on older Pi releases that do not expose it; an empty list means no scoping.
+      models: ctx.scopedModels?.map(({ model }) => ({ provider: model.provider, id: model.id })),
+      defaultModel: typeof provider === "string" && provider && typeof id === "string" && id ? { provider, id } : null,
+      canSaveDefault,
+      contextTokens: ctx.getContextUsage()?.tokens ?? null,
+    };
+  });
+
+  registerBridgeCommand(pi, "gripi_save_default", "Save the current model as Pi's global default from Gripi", async (requestPayload, ctx) => {
+    if (!canSaveDefault) throw new Error("Saving the default explicitly requires Pi 0.84.3 or later");
+    const model = ctx.model;
+    if (!model || requestPayload.provider !== model.provider || requestPayload.id !== model.id) {
+      throw new Error("Only the current session model can be saved as the default");
+    }
+
+    const settings = globalSettingsManager(ctx.cwd);
+    settings.setDefaultModelAndProvider(model.provider, model.id);
+    await settings.flush();
+    const [failure] = settings.drainErrors();
+    if (failure) throw failure.error;
+    return {};
+  });
 
   // A session that Pi keeps only in memory has no file that Gripi could read its history from.
   registerBridgeCommand(pi, "gripi_history", "Report the current branch's latest entries to Gripi", (_requestPayload, ctx) => ({

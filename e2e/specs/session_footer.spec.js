@@ -149,9 +149,8 @@ test("long provider model names stay contained and settings open on first activa
   await expect(dialog).toBeVisible();
   await activate(dialog.getByRole("button", { name: "all", exact: true }), isMobile);
   await activate(dialog.getByRole("option", { name: new RegExp(footerModel.id) }), isMobile);
-  await expect(dialog).toBeHidden();
-  await activate(chip, isMobile);
   await activate(dialog.getByRole("button", { name: "high", exact: true }), isMobile);
+  await activate(dialog.getByRole("button", { name: "Use for session" }), isMobile);
   await expect(dialog).toBeHidden();
   await expect(chip).toContainText(`${footerModel.provider}/${footerModel.id} (high)`);
 

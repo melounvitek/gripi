@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/melounvitek/gripi/internal/agent"
 	"github.com/melounvitek/gripi/internal/agent/pi/rpc"
@@ -20,6 +21,8 @@ type Client struct {
 	*rpc.Client
 	// home is the user's home folder, which rendered history shortens to ~.
 	home string
+	// A Pi process's version cannot change while it runs.
+	sessionOnlyModels atomic.Bool
 }
 
 // The gateway finds the optional interfaces by type assertion and falls back without them, so check them at compile
@@ -417,20 +420,46 @@ func (client *Client) ModelSettings(ctx context.Context) (agent.ModelSettings, e
 	if err != nil {
 		return agent.ModelSettings{}, err
 	}
-	scopedResponse, _ := client.ScopedModels(ctx)
 	state := successfulData(stateResponse)
 	models, valid := successfulData(modelsResponse)["models"].([]any)
 	if state == nil || !valid {
 		return agent.ModelSettings{}, agent.ErrInvalidResponse
 	}
-	scoped, _ := successfulData(scopedResponse)["models"].([]any)
+	data, err := client.pickerSettings(ctx)
+	if err != nil {
+		return agent.ModelSettings{}, err
+	}
+	scoped, _ := data["models"].([]any)
 	if scoped == nil {
 		scoped = []any{}
 	}
-	return agent.ModelSettings{State: encoded(state), Models: encoded(models), ScopedModels: encoded(scoped)}, nil
+	return agent.ModelSettings{
+		State: encoded(state), Models: encoded(models), ScopedModels: encoded(scoped),
+		DefaultModel: encoded(data["defaultModel"]), ContextTokens: encoded(data["contextTokens"]),
+	}, nil
+}
+
+// Older Pi versions write global defaults on ordinary RPC model and thinking changes.
+func (client *Client) pickerSettings(ctx context.Context) (map[string]any, error) {
+	response, err := client.ScopedModels(ctx)
+	if err := answer(response, err); err != nil {
+		return nil, err
+	}
+	data := responseData(response)
+	if data["canSaveDefault"] != true {
+		return nil, &agent.RequestError{Message: "Changing models without overwriting defaults requires Pi 0.84.3 or later"}
+	}
+	client.sessionOnlyModels.Store(true)
+	return data, nil
 }
 
 func (client *Client) SetModel(ctx context.Context, provider, modelID, thinkingLevel string) (agent.ModelChoice, error) {
+	// Pi may have restarted since the picker opened.
+	if !client.sessionOnlyModels.Load() {
+		if _, err := client.pickerSettings(ctx); err != nil {
+			return agent.ModelChoice{}, err
+		}
+	}
 	if err := answer(client.Client.SetModel(ctx, provider, modelID)); err != nil {
 		return agent.ModelChoice{}, err
 	}
@@ -448,6 +477,10 @@ func (client *Client) SetModel(ctx context.Context, provider, modelID, thinkingL
 		return agent.ModelChoice{}, agent.ErrInvalidResponse
 	}
 	return agent.ModelChoice{Model: encoded(model), ThinkingLevel: thinking}, nil
+}
+
+func (client *Client) SaveDefaultModel(ctx context.Context, provider, modelID string) error {
+	return answer(client.Client.SaveDefaultModel(ctx, provider, modelID))
 }
 
 func (client *Client) CycleThinkingLevel(ctx context.Context) (string, error) {
