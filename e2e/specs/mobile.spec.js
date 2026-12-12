@@ -87,6 +87,30 @@ test("the model picker previews and applies on first taps without raising the ke
   await expect(modelButton).toContainText("e2e/contract-model (off)");
 });
 
+test("a short screen scrolls the model list independently of preview and actions", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  await page.goto("/");
+  await page.route("**/sessions/model_settings?*", async (route) => {
+    const response = await route.fetch();
+    const settings = await response.json();
+    const extra = Array.from({ length: 20 }, (_, i) => ({ ...settings.models[0], id: `extra-${i}`, name: `Extra ${i}` }));
+    await route.fulfill({ json: { ...settings, models: [...settings.models, ...extra], scopedModels: [] } });
+  });
+  await page.getByRole("button", { name: "Open model and thinking settings" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Model & thinking" });
+  const last = dialog.getByRole("option", { name: /extra-19/ });
+  await last.tap();
+  await expect(dialog.getByRole("status")).toContainText("Extra 19");
+  await expect(dialog.getByRole("combobox")).toBeInViewport({ ratio: 1 });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  for (const name of ["Use for session", "Use & set Pi default"]) {
+    const action = dialog.getByRole("button", { name });
+    await expect(action).toBeInViewport({ ratio: 1 });
+    expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  }
+  await dialog.getByRole("button", { name: "Close model and thinking settings" }).tap();
+});
+
 test("attach images opens the picker on the first mobile tap from the right of the message field", async ({ page }) => {
   await page.goto(`/?${new URLSearchParams({ session_search: sessions.mobile })}`);
   await page.locator('label[aria-label="Open sessions"]').tap();

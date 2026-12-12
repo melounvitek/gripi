@@ -23,6 +23,44 @@ test("preview warns about a smaller context and doesn't assume unknown usage is 
   await expect(dialog.getByRole("progressbar")).toBeHidden();
 });
 
+test("open on an unscoped current model and preserve the preferred thinking level across previews", async ({ page }) => {
+  await page.goto("/");
+  await selectSession(page, sessions.settings);
+  await page.route("**/sessions/model_settings?*", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.scopedModels = [data.models[1]];
+    data.models[1].reasoning = false;
+    await route.fulfill({ json: data });
+  });
+  await page.getByRole("button", { name: "Open model and thinking settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Model & thinking" });
+  await expect(dialog.getByRole("option", { selected: true })).toHaveAttribute("aria-current", "true");
+  const high = dialog.getByRole("button", { name: "high", exact: true });
+  await high.click();
+  await dialog.getByRole("option", { name: /contract-model/ }).click();
+  await expect(high).toBeHidden();
+  await dialog.getByRole("option", { name: /fixture-model/ }).click();
+  await expect(high).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a failed default save keeps the applied model visible and selected for retry", async ({ page }) => {
+  await page.goto("/");
+  await selectSession(page, sessions.settings);
+  const dialog = page.getByRole("dialog", { name: "Model & thinking" });
+  const open = page.getByRole("button", { name: "Open model and thinking settings" });
+  await open.click();
+  await dialog.getByRole("combobox").fill("model");
+  await dialog.getByRole("option", { name: /contract-model/ }).click();
+  await page.route("**/sessions/model_settings", (route) => route.fulfill({ status: 422, json: {
+    model: { provider: "e2e", id: "contract-model" }, thinking: "medium", error: "Could not save default",
+  } }));
+  await dialog.getByRole("button", { name: "Use & set Pi default" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Could not save default");
+  await expect(open).toContainText("contract-model");
+  await expect(dialog.getByRole("option", { selected: true })).toHaveAttribute("aria-current", "true");
+});
+
 test("change the model and thinking level", async ({ page }) => {
   await page.goto("/");
   await selectSession(page, sessions.settings);

@@ -725,7 +725,7 @@ function setModelSettingsCursor(index) {
   renderModelPreview(model);
 }
 
-function renderModelSettingsModels() {
+function renderModelSettingsModels(preferCurrent = false) {
   const list = document.querySelector("[data-model-list]");
   const search = document.querySelector("[data-model-search]");
   if (!list) return;
@@ -772,7 +772,7 @@ function renderModelSettingsModels() {
     return;
   }
   // Like Pi CLI: a search starts at its first match, otherwise the cursor rests on the current model.
-  setModelSettingsCursor(query ? 0 : Math.max(0, modelSettingsVisibleModels.findIndex((model) => modelSettingsKey(model) === currentKey)));
+  setModelSettingsCursor(query && !preferCurrent ? 0 : Math.max(0, modelSettingsVisibleModels.findIndex((model) => modelSettingsKey(model) === currentKey)));
 }
 
 function setModelSettingsScope(scope) {
@@ -814,7 +814,10 @@ async function loadModelSettings(modal, operation) {
     modelSettingsScopedModels = scopedPickerModels(models, payload.scopedModels);
     modelSettingsPending = false;
     syncModelSettingsControls();
-    setModelSettingsScope(modelSettingsScopedModels.length ? "scoped" : "all");
+    // A model picked from All may not be in the user's scope. Open on it so a thinking change keeps the model.
+    const currentKey = modelSettingsKey(modelSettingsCurrentModel || {});
+    const scoped = modelSettingsScopedModels.some((model) => modelSettingsKey(model) === currentKey);
+    setModelSettingsScope(scoped ? "scoped" : "all");
   } catch (error) {
     if (operation === modelSettingsOperationGeneration && !modal.hidden && sessionPath === currentSessionPath()) {
       setModelSettingsStatus(error.message || "Could not load models.", true);
@@ -867,7 +870,7 @@ async function applyModelSettings(saveDefault) {
       liveStatusModel = [payload.model.provider, payload.model.id].join("/");
       liveStatusThinking = payload.thinking;
       renderModelStatus();
-      if (!response.ok) renderModelSettingsModels();
+      if (!response.ok) renderModelSettingsModels(true);
     }
     if (!response.ok || !payload?.model) throw new Error(payload?.error || "Could not apply model settings.");
     closeModal(modal);
