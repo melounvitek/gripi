@@ -1089,9 +1089,14 @@
       [data-modal="model-settings-modal"] .model-picker-card { max-height: min(82dvh, 100%); }
       .model-preview { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
       .model-preview > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 0 1ch; }
-      .model-picker-thinking, .model-picker-thinking .picker-line { gap: 0; justify-content: space-between; }
-      .model-picker-thinking .picker-line { flex: 1 1 auto; }
+      .model-picker-thinking .picker-line { flex-basis: 100%; gap: 0; justify-content: space-between; }
       .model-picker-thinking .picker-line button { padding-inline: 0.125rem; }
+      @media (max-width: 22rem) {
+        .model-picker-thinking .picker-line:has(:nth-child(6):last-child) { display: grid; grid-template-columns: repeat(3, 1fr); }
+      }
+      @media (max-width: 25rem) {
+        .model-picker-thinking .picker-line:has(:nth-child(7)) { display: grid; grid-template-columns: repeat(4, 1fr); }
+      }
       .model-picker-actions { gap: 0; padding-top: 0.25rem; }
       .tree-session-browser .picker-separator, .picker-hint { display: none; }
       /* Widens the tap target without moving the glyph out of the connector column. */
