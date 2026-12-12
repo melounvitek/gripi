@@ -573,15 +573,13 @@ func (app *application) modelSettings(response http.ResponseWriter, request *htt
 		writeJSONStatus(response, http.StatusBadGateway, map[string]any{"error": "Could not load model settings"})
 		return
 	}
-	if err != nil {
-		app.writeActionRPCError(response, err)
+	if app.writeSettingError(response, err) {
 		return
 	}
 	worker, _ := app.sessionWorker(path)
 	writeJSON(response, map[string]any{
 		"state": settings.State, "models": settings.Models, "scopedModels": settings.ScopedModels,
-		"defaultModel": settings.DefaultModel, "canSaveDefault": settings.CanSaveDefault && worker == nil,
-		"sessionOnly": settings.CanSaveDefault, "contextTokens": settings.ContextTokens,
+		"defaultModel": settings.DefaultModel, "canSaveDefault": worker == nil, "contextTokens": settings.ContextTokens,
 	})
 }
 

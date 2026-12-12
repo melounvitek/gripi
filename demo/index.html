@@ -1049,7 +1049,7 @@
     .model-picker-default { padding-left: 1ch; font-size: 0.8rem; color: var(--muted); }
     .model-picker-row[aria-selected="true"], .picker-option[aria-selected="true"] { color: var(--accent); }
     .model-picker-provider { color: var(--muted); }
-    .model-picker-status, .model-picker-legacy { margin: 0; overflow-wrap: anywhere; }
+    .model-picker-status { margin: 0; overflow-wrap: anywhere; }
     .model-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border); line-height: 1.6; }
     .model-preview:has([data-model-context][hidden]) { grid-template-columns: minmax(0, 1fr); }
     .model-context, [data-model-inputs] { font-size: 0.8rem; color: var(--muted); }
@@ -1060,7 +1060,6 @@
     .model-context progress::-moz-progress-bar { background: var(--meter, var(--link)); }
     .model-context.is-over { color: var(--danger); --meter: var(--danger); }
     .model-picker-status.is-error { color: var(--danger); }
-    .model-picker-legacy { color: var(--gold); }
     .model-picker-thinking button, .model-picker-actions button { color: var(--text); }
     .model-picker-thinking button[aria-pressed="true"] { color: var(--editor-border, var(--text)); box-shadow: inset 0 -2px currentColor; border-radius: 0; }
     .model-picker-actions { justify-content: space-between; padding-top: 0.6rem; border-top: 1px solid var(--border); }
@@ -1079,6 +1078,7 @@
       .picker-card .modal-close-button { width: 2.75rem; height: 2.75rem; }
       .model-picker-card .modal-header .tree-session-input { min-height: 2.75rem; }
       .model-picker-card { font-size: 0.875rem; gap: 0.25rem; }
+      [data-modal="model-settings-modal"] .model-picker-card { max-height: min(82dvh, 100%); }
       .model-preview { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
       .model-preview > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 0 1ch; }
       .model-picker-thinking, .model-picker-thinking .picker-line { gap: 0; justify-content: space-between; }

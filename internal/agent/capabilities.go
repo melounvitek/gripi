@@ -158,12 +158,11 @@ type ModelSelector interface {
 // ModelSettings is the session's state, the models it can use and those the user scoped the picker to, in the
 // agent's format for the browser.
 type ModelSettings struct {
-	State          json.RawMessage
-	Models         json.RawMessage
-	ScopedModels   json.RawMessage
-	DefaultModel   json.RawMessage
-	CanSaveDefault bool
-	ContextTokens  json.RawMessage
+	State         json.RawMessage
+	Models        json.RawMessage
+	ScopedModels  json.RawMessage
+	DefaultModel  json.RawMessage
+	ContextTokens json.RawMessage
 }
 
 type ModelChoice struct {

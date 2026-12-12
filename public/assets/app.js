@@ -658,7 +658,12 @@ function renderModelStatus() {
 
 function syncModelSettingsControls() {
   const controls = document.querySelector("[data-model-picker-controls]");
-  if (controls) controls.disabled = modelSettingsPending || ["sending", "exporting", "stopping"].includes(composerState?.dataset.state);
+  if (!controls) return;
+  controls.disabled = modelSettingsPending || ["sending", "exporting", "stopping"].includes(composerState?.dataset.state);
+  // Allow typing while the initial list loads, but freeze the preview during a save.
+  const applying = modelSettingsPending && modelSettingsVisibleModels.length > 0;
+  document.querySelector("[data-model-search]").readOnly = applying;
+  for (const scope of document.querySelectorAll("[data-model-scope-option]")) scope.disabled = applying;
 }
 
 function setModelSettingsStatus(message, error = false) {
@@ -725,7 +730,7 @@ function setModelSettingsCursor(index) {
   renderModelPreview(model);
 }
 
-function renderModelSettingsModels(preferCurrent = false) {
+function renderModelSettingsModels() {
   const list = document.querySelector("[data-model-list]");
   const search = document.querySelector("[data-model-search]");
   if (!list) return;
@@ -772,7 +777,7 @@ function renderModelSettingsModels(preferCurrent = false) {
     return;
   }
   // Like Pi CLI: a search starts at its first match, otherwise the cursor rests on the current model.
-  setModelSettingsCursor(query && !preferCurrent ? 0 : Math.max(0, modelSettingsVisibleModels.findIndex((model) => modelSettingsKey(model) === currentKey)));
+  setModelSettingsCursor(query ? 0 : Math.max(0, modelSettingsVisibleModels.findIndex((model) => modelSettingsKey(model) === currentKey)));
 }
 
 function setModelSettingsScope(scope) {
@@ -792,7 +797,6 @@ async function loadModelSettings(modal, operation) {
   modelSettingsScopedModels = [];
   modelSettingsCurrentModel = null;
   setModelSettingsScope("all");
-  document.querySelector("[data-model-legacy]").hidden = true;
   modelSettingsPending = true;
   syncModelSettingsControls();
   setModelSettingsStatus("Loading models…");
@@ -807,8 +811,6 @@ async function loadModelSettings(modal, operation) {
     modelSettingsPreferredThinking = modelSettingsCurrentThinking;
     modelSettingsContextTokens = payload.contextTokens;
     document.querySelector("[data-model-save]").hidden = !payload.canSaveDefault;
-    document.querySelector("[data-model-legacy]").hidden = payload.sessionOnly;
-    document.querySelector("[data-model-apply] span").textContent = payload.sessionOnly ? "Use for session" : "Apply";
     modelSettingsDefaultModel = payload.defaultModel;
     modelSettingsModels = sortedPickerModels(models, modelSettingsCurrentModel, modelSettingsDefaultModel);
     modelSettingsScopedModels = scopedPickerModels(models, payload.scopedModels);
@@ -825,6 +827,18 @@ async function loadModelSettings(modal, operation) {
   }
 }
 
+// A phone keyboard can cover a bottom sheet without resizing the layout viewport.
+function fitModelPicker() {
+  const modal = document.querySelector('[data-modal="model-settings-modal"]:not([hidden])');
+  const viewport = window.visualViewport;
+  if (!modal || !viewport) return;
+  modal.style.top = `${viewport.offsetTop}px`;
+  modal.style.height = `${viewport.height}px`;
+}
+
+window.visualViewport?.addEventListener("resize", fitModelPicker);
+window.visualViewport?.addEventListener("scroll", fitModelPicker);
+
 function openModelSettingsModal() {
   if (["sending", "exporting", "stopping"].includes(composerState?.dataset.state)) return false;
   const modal = document.querySelector('[data-modal="model-settings-modal"]');
@@ -832,6 +846,7 @@ function openModelSettingsModal() {
   if (search) search.value = "";
   const operation = ++modelSettingsOperationGeneration;
   openModal(modal);
+  fitModelPicker();
   // On touch screens focusing the search would open the keyboard over the list.
   if (automaticComposerFocusEnabled()) search?.focus();
   loadModelSettings(modal, operation).catch(() => {});
@@ -870,7 +885,10 @@ async function applyModelSettings(saveDefault) {
       liveStatusModel = [payload.model.provider, payload.model.id].join("/");
       liveStatusThinking = payload.thinking;
       renderModelStatus();
-      if (!response.ok) renderModelSettingsModels(true);
+      if (!response.ok) {
+        modal.querySelector('[data-model-list] [aria-current]')?.removeAttribute("aria-current");
+        modal.querySelector('[data-model-list] [aria-selected="true"]')?.setAttribute("aria-current", "true");
+      }
     }
     if (!response.ok || !payload?.model) throw new Error(payload?.error || "Could not apply model settings.");
     closeModal(modal);

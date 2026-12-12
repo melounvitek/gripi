@@ -52,10 +52,18 @@ test("a failed default save keeps the applied model visible and selected for ret
   await open.click();
   await dialog.getByRole("combobox").fill("model");
   await dialog.getByRole("option", { name: /contract-model/ }).click();
-  await page.route("**/sessions/model_settings", (route) => route.fulfill({ status: 422, json: {
-    model: { provider: "e2e", id: "contract-model" }, thinking: "medium", error: "Could not save default",
-  } }));
+  let release;
+  const saving = new Promise((resolve) => { release = resolve; });
+  await page.route("**/sessions/model_settings", async (route) => {
+    await saving;
+    await route.fulfill({ status: 422, json: {
+      model: { provider: "e2e", id: "contract-model" }, thinking: "medium", error: "Could not save default",
+    } });
+  });
   await dialog.getByRole("button", { name: "Use & set Pi default" }).click();
+  await expect(dialog.getByRole("combobox")).not.toBeEditable();
+  await expect(dialog.getByRole("button", { name: "all" })).toBeDisabled();
+  release();
   await expect(dialog.getByRole("status")).toHaveText("Could not save default");
   await expect(open).toContainText("contract-model");
   await expect(dialog.getByRole("option", { selected: true })).toHaveAttribute("aria-current", "true");

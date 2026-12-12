@@ -57,9 +57,11 @@ export function matchingPickerModels(models, search, defaultModel) {
   const defaultKey = modelSettingsKey(defaultModel || {});
   const matches = [];
   for (const model of models) {
-    const text = `${model.provider}/${model.id} ${model.name || ""}`.toLowerCase();
+    const reference = `${model.provider}/${model.id}`.toLowerCase();
+    const text = `${reference} ${model.name || ""}`.toLowerCase();
     const isDefault = modelSettingsKey(model) === defaultKey;
-    let score = 0;
+    // A provider can also be part of a proxy's model ID.
+    let score = words.length === 1 && words[0] === reference ? -1 : 0;
     for (const word of words) {
       if (isDefault && "default".startsWith(word)) continue;
       score += searchGaps(text, word);

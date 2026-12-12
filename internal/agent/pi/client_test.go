@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,6 +86,16 @@ func TestPassedOnAnswersEncodeAsTheServerEncodedThem(t *testing.T) {
 	}
 }
 
+func TestOldPiCannotApplyAModelEvenWithoutOpeningThePicker(t *testing.T) {
+	client := scriptedClient(t, map[string]map[string]any{
+		"gripi_scoped_models": {"ok": true, "canSaveDefault": false},
+		"get_state":           {"success": true, "data": map[string]any{"model": map[string]any{"id": "fixture"}, "thinkingLevel": "high"}},
+	})
+	if _, err := client.SetModel(context.Background(), "e2e", "fixture", "high"); err == nil || !strings.Contains(err.Error(), "0.84.3") {
+		t.Fatalf("old Pi model change = %v", err)
+	}
+}
+
 func TestModelAnswersThatPiCannotConfirmAreInvalid(t *testing.T) {
 	model := map[string]any{"provider": "e2e", "id": "fixture"}
 	for _, test := range []struct {
@@ -142,7 +153,7 @@ func TestModelAnswersPassPiFormatsToTheBrowser(t *testing.T) {
 }
 
 // scriptedClient serves a session through a Pi that answers each command with its answer in answers, or else with
-// success. It refuses prompts, so that requests to the extension fail at once.
+// success. It reports a current Pi for the picker and refuses other prompts.
 func scriptedClient(t *testing.T, answers map[string]map[string]any) *Client {
 	t.Helper()
 	stdinReader, stdinWriter := io.Pipe()
@@ -157,6 +168,17 @@ func scriptedClient(t *testing.T, answers map[string]map[string]any) *Client {
 				return
 			}
 			answer := map[string]any{"success": command["type"] != "prompt"}
+			if parts := strings.Fields(stringValue(command["message"])); len(parts) == 3 && parts[0] == "/gripi_scoped_models" {
+				data := answers["gripi_scoped_models"]
+				if data == nil {
+					data = map[string]any{"ok": true, "canSaveDefault": true}
+				}
+				status := map[string]any{"type": "extension_ui_request", "method": "setStatus", "statusKey": "gripi_scoped_models:" + parts[1], "statusText": string(encoded(data))}
+				if json.NewEncoder(stdoutWriter).Encode(status) != nil {
+					return
+				}
+				answer["success"] = true
+			}
 			if scripted, ok := answers[stringValue(command["type"])]; ok {
 				answer = maps.Clone(scripted)
 			}

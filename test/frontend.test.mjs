@@ -247,6 +247,9 @@ test("model picker lists follow Pi CLI's scope, order, and search", () => {
   assert.deepEqual(ids(sortedPickerModels(models, models[2], models[0])), ["gpt-6.1-sol", "gpt-6-astra", "claude-opus-5-5"]);
   assert.deepEqual(ids(matchingPickerModels(models, "default", models[1])), ["claude-opus-5-5"]);
   assert.deepEqual(ids(matchingPickerModels(models, "cdx gp61")), ["gpt-6.1-sol"]);
+  const proxy = { provider: "openrouter", id: "openai/gpt-5" };
+  const direct = { provider: "openai", id: "gpt-5" };
+  assert.deepEqual(matchingPickerModels([proxy, direct], "OpenAI/GPT-5"), [direct, proxy]);
   assert.deepEqual(ids(matchingPickerModels([...models, { id: "op5", provider: "local" }], "op5")), ["op5", "claude-opus-5-5"]);
 });
 

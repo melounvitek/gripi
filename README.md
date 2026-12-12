@@ -25,7 +25,7 @@
 - Steer Pi or queue follow-ups while it is running.
 - A [quick session](docs/configuration.md#quick-sessions) for a question to Pi outside any project, which stays out of the sidebar, in a window over the page that lists the earlier ones, or incognito, which Gripi never saves.
 - Tool calls, results, and thinking collapsed into summaries, each of which opens to show them in full.
-- Find in conversation, model and thinking settings, and context usage. With Pi 0.84.3 or later, **Use for session** changes just the session. **Use & set Pi default** also saves the model (not the thinking level) for new sessions in Gripi and Pi CLI. This default is shared by all users of the same Pi configuration. Set it from a session on main, not a worker. Older Pi versions may save ordinary model changes as defaults.
+- Find in conversation, model and thinking settings, and context usage. **Use for session** changes just the session. **Use & set Pi default** also saves the model (not the thinking level) for new sessions in Gripi and Pi CLI. This default is shared by all users of the same Pi configuration. Set it from a session on main, not a worker. The picker requires Pi 0.84.3 or later because older versions save ordinary model changes as defaults.
 - Notifications when replies finish, including Web Push on phones.
 - A [`gripi` command](#command-line) that lets scripts and agents list sessions, send messages, and wait for replies.
 - Saved [environment variables](docs/configuration.md#environment-variables) for Pi and every command it runs, such as your own GitHub token on a shared gateway.

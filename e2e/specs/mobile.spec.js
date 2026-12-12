@@ -68,6 +68,12 @@ test("the model picker previews and applies on first taps without raising the ke
   expect((await prompt.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await prompt.tap({ position: { x: 4, y: 4 } });
   await expect(search).toBeFocused();
+  // A phone keyboard can shrink only the visual viewport, leaving the layout viewport unchanged.
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, "height", { value: 420 });
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+  await search.fill("contract");
   const model = dialog.getByRole("option", { name: /contract-model/ });
   expect((await model.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await model.tap();
@@ -82,7 +88,10 @@ test("the model picker previews and applies on first taps without raising the ke
   }
   await level.tap();
   await expect(level).toHaveAttribute("aria-pressed", "true");
-  await dialog.getByRole("button", { name: "Use for session" }).tap();
+  const apply = dialog.getByRole("button", { name: "Use for session" });
+  const bounds = await apply.boundingBox();
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(420);
+  await apply.tap();
   await expect(dialog).toBeHidden();
   await expect(modelButton).toContainText("e2e/contract-model (off)");
 });
