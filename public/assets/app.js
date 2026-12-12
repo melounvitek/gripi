@@ -1075,6 +1075,9 @@ function showCurrentActiveTask(idleState = "done", idleLabel = "Done") {
 }
 
 function setComposerState(state, label = "", { since = null, focus = true } = {}) {
+  // A message that waits for a new quick session's Pi keeps the editor as it is, with Stop to take it back, such as while
+  // another tab's run starts and ends. Taking it back, or sending it, ends the wait first.
+  if (heldSubmission?.view === sessionViewGeneration) return;
   const previousState = composerState?.dataset.state;
   const sessionPath = currentSessionPath();
   if (state === "stopping") stoppingSessionPaths.add(sessionPath);
@@ -2328,8 +2331,6 @@ async function submitPrompt(event) {
   event.preventDefault();
 
   if (promptTextarea?.disabled) return;
-  // Stop takes back the one message that waits for a new quick session's Pi, so another waits in the editor meanwhile.
-  if (heldSubmission?.view === sessionViewGeneration) return;
 
   const rawMessage = promptTextarea.value;
   // Hermes reads ! and / itself.
