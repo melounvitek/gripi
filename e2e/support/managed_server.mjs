@@ -35,6 +35,8 @@ const fakeHermesStatePath = path.join(runtimeRoot, "fake-hermes-state.json");
 const fakeSudoPath = path.join(repoRoot, "e2e", "support", "fake_sudo", "sudo");
 const sudoHashesPath = path.join(runtimeRoot, "sudo-password-hashes");
 const socketPath = path.join(runtimeRoot, "gripi.sock");
+// While this file exists, the fake Pi holds the start of a new quick session's Pi, and with exit in it, fails it.
+const piStartHoldPath = path.join(runtimeRoot, "pi-start-hold");
 // The gateway's temporary files land in the runtime too, where the sudo spec looks for a leaked password.
 const temporaryRoot = path.join(runtimeRoot, "tmp");
 await mkdir(temporaryRoot);
@@ -88,6 +90,7 @@ const serverEnv = {
   } : {}),
   GRIPI_E2E_SESSIONS_ROOT: fixture.sessionsRoot,
   GRIPI_E2E_FAKE_PI_LOG: fakeLogPath,
+  GRIPI_E2E_PI_START_HOLD: piStartHoldPath,
   ...(realPi ? {
     PI_CODING_AGENT_DIR: realAgentDir,
     PI_CODING_AGENT_SESSION_DIR: fixture.sessionsRoot
@@ -132,6 +135,7 @@ try {
       GRIPI_E2E_EXPECT_ACCESS: realPi ? "" : "1",
       GRIPI_E2E_REAL_PI: realPi ? "1" : "",
       GRIPI_E2E_FAKE_PI_LOG: fakeLogPath,
+      GRIPI_E2E_PI_START_HOLD: piStartHoldPath,
       GRIPI_E2E_FAKE_MICROPHONE: withHermes ? microphonePath : "",
       GRIPI_E2E_RUNTIME_ROOT: runtimeRoot,
       GRIPI_E2E_GRIPI: serverBinary,

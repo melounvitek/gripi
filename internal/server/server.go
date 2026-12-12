@@ -97,6 +97,10 @@ type application struct {
 	voice   *hermesdashboard.Client
 	hermes  hermesConversation
 	scratch scratchSessions
+	// stopping is done once stop cancels it, as the gateway starts to stop, which ends the starts of new scratch
+	// sessions' Pis.
+	stopping context.Context
+	stop     context.CancelFunc
 	// piSearches are the hidden Pis that the sidebar's search asks for sessions.
 	piSearches piSearches
 	// commandRoutes serve gripi commands, as Local does, and the reports to parent sessions.
@@ -145,6 +149,8 @@ func (handler *Handler) Close(ctx context.Context) error {
 	if handler.closed {
 		return nil
 	}
+	// Before anything that may run out of time, so that nothing waits for a new quick session's Pi.
+	handler.app.stop()
 	if handler.app.sessionStore != nil {
 		if err := handler.app.sessionStore.SaveCache(); err != nil {
 			logInternalError("save session metadata cache", err)
@@ -253,8 +259,9 @@ func newHandler(cfg config.Config, files fs.FS, adapter agent.Adapter, newBrowse
 		unknownBodySpools:    make(chan struct{}, unknownBodySpoolLimit),
 		knownSessionHashes:   make(map[string]bool),
 		pendingSessions:      agent.NewPendingSessionRegistry(nil),
-		scratch:              scratchSessions{root: scratchRoot(cfg.ScratchRoot), byOwner: make(map[string]*scratchSession), shown: make(map[string]string), ended: make(map[string]bool), models: scratchModels{file: state.NewFile(cfg.ScratchModelPath)}},
+		scratch:              scratchSessions{root: scratchRoot(cfg.ScratchRoot), byOwner: make(map[string]*scratchSession), shown: make(map[string]string), ended: make(map[string]bool), starts: make(map[string]*scratchStart), models: scratchModels{file: state.NewFile(cfg.ScratchModelPath)}},
 	}
+	app.stopping, app.stop = context.WithCancel(context.Background())
 	if app.scratch.folders, err = openScratchFolders(os.TempDir()); err != nil {
 		logInternalError("open scratch session folders", err)
 	}
@@ -312,7 +319,16 @@ func newHandler(cfg config.Config, files fs.FS, adapter agent.Adapter, newBrowse
 			return nil, err
 		}
 		cwd, _ := app.pendingSessions.CWD(sessionPath)
-		return adapter.Start(sessionPath, agent.StartOptions{CWD: cwd, Env: variables, Diagnostics: diagnostics, Observe: observe})
+		client, err := adapter.Start(sessionPath, agent.StartOptions{CWD: cwd, Env: variables, Diagnostics: diagnostics, Observe: observe})
+		// A new scratch session's Pi starts on the model last chosen in one, before anyone reaches it.
+		if err != nil || !app.reservedScratch(sessionPath) {
+			return client, err
+		}
+		if err := app.bootScratchPi(client, owner); err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+		return client, nil
 	}, nil)
 	app.rpcClients.SetDiagnostics(diagnostics)
 	app.newRPCClient = func(cwd, userID, forkFrom, agentName string) (agent.Client, error) {

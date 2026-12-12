@@ -472,6 +472,7 @@ func newEnvironmentFixture(t *testing.T, multiUser bool) *environmentFixture {
 	cfg := multiUserConfig(root)
 	cfg.MultiUserMode = multiUser
 	cfg.EnvironmentPath = filepath.Join(root, "environment.json")
+	cfg.ScratchRoot, cfg.ScratchModelPath = filepath.Join(root, "scratch"), filepath.Join(root, "scratch-model.json")
 	for _, directory := range []string{cfg.SessionsRoot, cfg.AttachmentsRoot, fixture.project} {
 		if err := os.MkdirAll(directory, 0700); err != nil {
 			t.Fatal(err)
@@ -621,6 +622,61 @@ func (fixture *environmentFixture) piStarts(t *testing.T) []piStart {
 		}
 	}
 	return starts
+}
+
+// A new quick session's Pi, which starts as its window opens, gets its user's variables.
+func TestANewQuickSessionsPiGetsItsUsersVariables(t *testing.T) {
+	fixture := newEnvironmentFixture(t, true)
+	fixture.save(t, "gripi_workspace=workspace-a", "ENVTEST_TOKEN", "a token")
+	fixture.save(t, "gripi_workspace=workspace-b", "ENVTEST_TOKEN", "b token")
+	created := fixture.post("/scratch/open", url.Values{"new": {"1"}}, "gripi_workspace=workspace-a")
+	var payload struct {
+		Session string `json:"session"`
+	}
+	if created.Code != http.StatusOK || json.Unmarshal(created.Body.Bytes(), &payload) != nil || payload.Session == "" {
+		t.Fatalf("new quick session = %d %s", created.Code, created.Body.String())
+	}
+	if ready := fixture.post("/scratch/ready", url.Values{"session": {payload.Session}}, "gripi_workspace=workspace-a"); ready.Code != http.StatusOK || strings.TrimSpace(ready.Body.String()) != `{"ready":true}` {
+		t.Fatalf("ready = %d %s", ready.Code, ready.Body.String())
+	}
+	starts := fixture.piStarts(t)
+	if len(starts) != 1 || !strings.Contains(starts[0].arguments, "--session "+payload.Session) || starts[0].environment["ENVTEST_TOKEN"] != "a token" {
+		t.Fatalf("Pi starts = %+v", starts)
+	}
+}
+
+// Variables changed while a new quick session's Pi starts reach its first message, which a new Pi with what was
+// chosen in the session gets.
+func TestVariablesChangedWhileAQuickSessionStartsReachItsFirstMessage(t *testing.T) {
+	fixture := newEnvironmentFixture(t, false)
+	if err := os.WriteFile(fixture.cfg.ScratchModelPath, []byte(`{"users":{"":{"provider":"e2e","modelId":"contract-model","thinkingLevel":"high"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixture.save(t, "", "ENVTEST_TOKEN", "first")
+	release, _ := holdPiStart(t)
+	defer release()
+	created := fixture.post("/scratch/open", url.Values{"new": {"1"}}, "")
+	var payload struct {
+		Session string `json:"session"`
+	}
+	if created.Code != http.StatusOK || json.Unmarshal(created.Body.Bytes(), &payload) != nil || payload.Session == "" {
+		t.Fatalf("new quick session = %d %s", created.Code, created.Body.String())
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(fixture.piStarts(t)) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the quick session's Pi didn't start")
+		}
+	}
+	fixture.save(t, "", "ENVTEST_TOKEN", "second")
+	release()
+	scratchReady(t, fixture.handler, payload.Session, "")
+
+	fixture.prompt(t, payload.Session, "Hello", "")
+	fixture.assertTokens(t, payload.Session, "first", "second")
+	waitForSessionFile(t, payload.Session)
+	if types, _ := entriesBeforeFirstUser(t, payload.Session); !slices.Equal(types, []string{"model_change", "thinking_level_change"}) {
+		t.Fatalf("entries before the first message = %v", types)
+	}
 }
 
 // An incognito scratch session lives only in its Pi, so changed variables don't start it again, which would lose it.

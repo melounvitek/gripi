@@ -15,12 +15,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/melounvitek/gripi/internal/access"
+	"github.com/melounvitek/gripi/internal/config"
 	"github.com/melounvitek/gripi/internal/sessions"
 )
 
@@ -69,6 +71,129 @@ func scratchPage(session string) string {
 	return "/?" + url.Values{"scratch": {"1"}, "session": {session}, "session_only": {"1"}}.Encode()
 }
 
+// scratchReady waits until the Pi of the new quick session is up, as its page does before it sends anything.
+func scratchReady(t *testing.T, handler http.Handler, session, cookie string) {
+	t.Helper()
+	request := formActionRequest("/scratch/ready", map[string]string{"session": session}, true)
+	if cookie != "" {
+		request.Header.Set("Cookie", cookie)
+	}
+	response := serveAction(handler, request)
+	var payload struct {
+		Ready bool `json:"ready"`
+	}
+	decodeActionJSON(t, response, &payload)
+	if response.Code != http.StatusOK || !payload.Ready {
+		t.Fatalf("ready = %d %+v", response.Code, payload)
+	}
+}
+
+// holdPiStart holds each Pi that starts a new session at a key that the gateway named, as a new quick session's,
+// until release, and fail makes such Pis exit instead, until release.
+func holdPiStart(t *testing.T) (release, fail func()) {
+	t.Helper()
+	hold := filepath.Join(t.TempDir(), "pi-start-hold")
+	if err := os.WriteFile(hold, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GRIPI_E2E_PI_START_HOLD", hold)
+	return func() { _ = os.Remove(hold) }, func() { _ = os.WriteFile(hold, []byte("exit"), 0600) }
+}
+
+// serveLater serves the request in the background, and sends its answer to the channel.
+func serveLater(handler http.Handler, request *http.Request) <-chan *httptest.ResponseRecorder {
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answered <- serveAction(handler, request) }()
+	return answered
+}
+
+func answeredWithin(t *testing.T, answered <-chan *httptest.ResponseRecorder, limit time.Duration) *httptest.ResponseRecorder {
+	t.Helper()
+	select {
+	case response := <-answered:
+		return response
+	case <-time.After(limit):
+		t.Fatalf("no answer within %s", limit)
+		return nil
+	}
+}
+
+// serveSoon serves a request that must not wait for a Pi that starts.
+func serveSoon(t *testing.T, handler http.Handler, request *http.Request) *httptest.ResponseRecorder {
+	t.Helper()
+	return answeredWithin(t, serveLater(handler, request), 2*time.Second)
+}
+
+func notAnswered(t *testing.T, answered <-chan *httptest.ResponseRecorder) {
+	t.Helper()
+	select {
+	case response := <-answered:
+		t.Fatalf("answered = %d %s", response.Code, response.Body.String())
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// entriesBeforeFirstUser returns the types of the saved session's entries before its first user message, and that
+// message's line.
+func entriesBeforeFirstUser(t *testing.T, path string) (types []string, user string) {
+	t.Helper()
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(contents)), "\n")[1:] {
+		var entry struct {
+			Type    string `json:"type"`
+			Message struct {
+				Role string `json:"role"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if entry.Message.Role == "user" {
+			return types, line
+		}
+		types = append(types, entry.Type)
+	}
+	t.Fatalf("%s has no user message: %s", path, contents)
+	return nil, ""
+}
+
+// piStarts returns the process IDs of the fake Pis that started for the session at path.
+func piStarts(t *testing.T, cfg config.Config, path string) []int {
+	t.Helper()
+	contents, err := os.ReadFile(filepath.Join(filepath.Dir(cfg.ReadStatePath), "fake-pi.log"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var starts []int
+	for _, line := range strings.Split(string(contents), "\n") {
+		var record struct {
+			PID         int    `json:"pid"`
+			Event       string `json:"event"`
+			SessionPath string `json:"sessionPath"`
+		}
+		if json.Unmarshal([]byte(line), &record) == nil && record.Event == "started" && record.SessionPath == path {
+			starts = append(starts, record.PID)
+		}
+	}
+	return starts
+}
+
+// waitForPiStarts waits until count fake Pis started for the session at path, and returns their process IDs.
+func waitForPiStarts(t *testing.T, cfg config.Config, path string, count int) []int {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if starts := piStarts(t, cfg, path); len(starts) >= count {
+			return starts
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d Pis didn't start for %s", count, path)
+		}
+	}
+}
+
 // A scratch session is saved by default, in the scratch folder, and only the scratch window lists it.
 func TestScratchSessionsAreSavedAndListedOnlyInTheScratchWindow(t *testing.T) {
 	cfg, alpha, _, _ := fakePiConfig(t)
@@ -87,6 +212,7 @@ func TestScratchSessionsAreSavedAndListedOnlyInTheScratchWindow(t *testing.T) {
 	if page := serveAction(handler, getActionRequest(first.Redirect)).Body.String(); !strings.Contains(page, "/events?session="+url.QueryEscape(first.Session)) || !strings.Contains(page, "scratch-fresh") {
 		t.Fatalf("the empty scratch session's page = %s", page)
 	}
+	scratchReady(t, handler, first.Session, "")
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": first.Session, "message": "Remember scratchpad"}, true)); prompt.Code != http.StatusOK {
 		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
 	}
@@ -177,6 +303,7 @@ func TestSavedScratchSessionsBelongToTheirWorkspace(t *testing.T) {
 			t.Fatalf("%s got no scratch session: %d %s", workspace, response.Code, response.Body.String())
 		}
 		scratch[workspace] = payload
+		scratchReady(t, handler, payload.Session, "gripi_workspace="+workspace)
 		if prompt := as(workspace, formActionRequest("/prompt", map[string]string{"session": payload.Session, "message": "Note of " + workspace}, true)); prompt.Code != http.StatusOK {
 			t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
 		}
@@ -218,6 +345,7 @@ func TestASavedScratchSessionContinuesInAFolder(t *testing.T) {
 	if !sidebarShowsScratch(handler, scratch.Session) {
 		t.Fatal("the sidebar's button doesn't name the scratch session")
 	}
+	scratchReady(t, handler, scratch.Session, "")
 	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Remember scratchpad"}, true)); prompt.Code != http.StatusOK {
 		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
 	}
@@ -712,6 +840,7 @@ func TestAScratchSessionStartsOnTheModelLastChosenInOne(t *testing.T) {
 	choose(first.Session)
 	// A saved scratch session starts on what was chosen in an incognito one, and the other way round.
 	second := openScratch(t, handler, map[string]string{"new": "1"})
+	scratchReady(t, handler, second.Session, "")
 	if model := scratchModel(t, handler, "", second.Session); model != "e2e/contract-model high" {
 		t.Fatalf("the next scratch session runs %s", model)
 	}
@@ -744,6 +873,7 @@ func TestAScratchSessionStartsWithoutAModelThatPiCantChoose(t *testing.T) {
 			scratch := startIncognito(t, handler)
 			if test.model == "fatal-model" {
 				scratch = openScratch(t, handler, nil)
+				scratchReady(t, handler, scratch.Session, "")
 			}
 			if model := scratchModel(t, handler, "", scratch.Session); model != "e2e/fixture-model medium" {
 				t.Fatalf("the scratch session runs %s", model)
@@ -764,5 +894,283 @@ func TestScratchRefusalsKeepRefusingMalformedRequests(t *testing.T) {
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if response := serveAction(handler, request); response.Code != http.StatusBadRequest {
 		t.Fatalf("malformed rename = %d %s", response.Code, response.Body.String())
+	}
+}
+
+// A new quick session opens at once, while its Pi starts on the model last chosen in a quick session, which its first
+// message reaches.
+func TestANewQuickSessionOpensWhileItsPiStarts(t *testing.T) {
+	cfg, _, _, _ := fakePiConfig(t)
+	// A new gateway may have no sessions folder yet.
+	if err := os.RemoveAll(cfg.SessionsRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg.ScratchModelPath, []byte(`{"users":{"":{"provider":"e2e","modelId":"contract-model","thinkingLevel":"high"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	release, _ := holdPiStart(t)
+	handler := startGateway(t, cfg)
+	open := func() scratchPayload {
+		t.Helper()
+		response := serveSoon(t, handler, formActionRequest("/scratch/open", map[string]string{"new": "1"}, true))
+		var payload scratchPayload
+		decodeActionJSON(t, response, &payload)
+		if response.Code != http.StatusOK || payload.Session == "" {
+			t.Fatalf("open a new quick session = %d %s", response.Code, response.Body.String())
+		}
+		return payload
+	}
+
+	scratch := open()
+	// Named as Pi names a new session's file, in its folder of the quick sessions' folder.
+	folder := filepath.Join(cfg.SessionsRoot, "--"+strings.ReplaceAll(strings.TrimPrefix(cfg.ScratchRoot, "/"), "/", "-")+"--")
+	name := regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.jsonl$`)
+	if filepath.Dir(scratch.Session) != folder || !name.MatchString(filepath.Base(scratch.Session)) {
+		t.Fatalf("the new quick session's key = %s", scratch.Session)
+	}
+	if _, err := os.Stat(scratch.Session); !os.IsNotExist(err) {
+		t.Fatalf("the new quick session's file: %v", err)
+	}
+	page := serveSoon(t, handler, getActionRequest(scratch.Redirect)).Body.String()
+	for _, shown := range []string{`name="message"`, "data-scratch-gone hidden", "data-scratch-pending", "e2e/contract-model (high)", `data-thinking-level="high"`} {
+		if !strings.Contains(page, shown) {
+			t.Fatalf("the page of the quick session whose Pi starts lacks %s: %s", shown, page)
+		}
+	}
+	if events := serveSoon(t, handler, getActionRequest("/events?session="+url.QueryEscape(scratch.Session))); events.Code != http.StatusOK || strings.Contains(events.Body.String(), `"gone"`) {
+		t.Fatalf("events = %d %s", events.Code, events.Body.String())
+	}
+	if again := open(); again.Session != scratch.Session {
+		t.Fatalf("a new quick session started beside the one whose Pi starts: %s, then %s", scratch.Session, again.Session)
+	}
+	for _, target := range []string{"/sidebar", "/sessions/palette"} {
+		if body := serveSoon(t, handler, getActionRequest(target)).Body.String(); strings.Contains(body, scratch.Session) {
+			t.Fatalf("%s lists the quick session: %s", target, body)
+		}
+	}
+	waitForPiStarts(t, cfg, scratch.Session, 1)
+	if deleted := serveSoon(t, handler, formActionRequest("/sessions/delete", map[string]string{"session": scratch.Session}, true)); deleted.Code != http.StatusConflict {
+		t.Fatalf("delete while Pi starts = %d %s", deleted.Code, deleted.Body.String())
+	}
+
+	ready := serveLater(handler, formActionRequest("/scratch/ready", map[string]string{"session": scratch.Session}, true))
+	notAnswered(t, ready)
+	release()
+	if response := answeredWithin(t, ready, 5*time.Second); response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"ready":true}` {
+		t.Fatalf("ready = %d %s", response.Code, response.Body.String())
+	}
+	if page := serveAction(handler, getActionRequest(scratch.Redirect)).Body.String(); strings.Contains(page, "data-scratch-pending") {
+		t.Fatalf("the page after Pi started = %s", page)
+	}
+
+	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 64)...)
+	request := multipartRequest(t, "/prompt", map[string]string{"session": scratch.Session, "message": "Look"}, "images", "image.png", "image/png", png)
+	request.Header.Set("Accept", "application/json")
+	if prompt := serveAction(handler, request); prompt.Code != http.StatusOK {
+		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
+	}
+	waitForSessionFile(t, scratch.Session)
+	if types, user := entriesBeforeFirstUser(t, scratch.Session); !slices.Equal(types, []string{"model_change", "thinking_level_change"}) || !strings.Contains(user, `"type":"image"`) {
+		t.Fatalf("entries before the first message = %v, then %s", types, user)
+	}
+	contents, _ := os.ReadFile(scratch.Session)
+	var header struct {
+		CWD string `json:"cwd"`
+	}
+	if err := json.Unmarshal(bytes.SplitN(contents, []byte("\n"), 2)[0], &header); err != nil || header.CWD != cfg.ScratchRoot {
+		t.Fatalf("the quick session's file = %s", contents)
+	}
+	if starts := piStarts(t, cfg, scratch.Session); len(starts) != 1 {
+		t.Fatalf("the quick session's Pi started %d times", len(starts))
+	}
+
+	// The next one's page lists this one while its Pi starts.
+	release, _ = holdPiStart(t)
+	defer release()
+	next := open()
+	if page := serveSoon(t, handler, getActionRequest(next.Redirect)).Body.String(); next.Session == scratch.Session || !strings.Contains(page, "data-scratch-pending") ||
+		!strings.Contains(page, "data-scratch-recent") || !strings.Contains(page, `data-scratch-open="`+html.EscapeString(scratch.Session)+`"`) {
+		t.Fatalf("the page of the next quick session, %s: %s", next.Session, page)
+	}
+}
+
+// Quick sessions that open while their Pi starts change nothing for other sessions, also in the quick sessions' folder.
+func TestQuickSessionStartsLeaveNormalSessionsAlone(t *testing.T) {
+	cfg, alpha, _, _ := fakePiConfig(t)
+	if err := os.WriteFile(cfg.ScratchModelPath, []byte(`{"users":{"":{"provider":"e2e","modelId":"contract-model","thinkingLevel":"high"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	release, _ := holdPiStart(t)
+	defer release()
+	handler := startGateway(t, cfg)
+
+	if prompt := serveSoon(t, handler, formActionRequest("/prompt", map[string]string{"session": alpha, "message": "Hello"}, true)); prompt.Code != http.StatusOK {
+		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
+	}
+	waitForFakePiSettled(t, handler, alpha, 0)
+	if status := serveSoon(t, handler, getActionRequest("/status?session="+url.QueryEscape(alpha))); !strings.Contains(status.Body.String(), `"model":"e2e/fixture-model"`) {
+		t.Fatalf("status = %d %s", status.Code, status.Body.String())
+	}
+	if ready := serveSoon(t, handler, formActionRequest("/scratch/ready", map[string]string{"session": alpha}, true)); ready.Code != http.StatusOK || strings.TrimSpace(ready.Body.String()) != `{"ready":true}` {
+		t.Fatalf("ready = %d %s", ready.Code, ready.Body.String())
+	}
+
+	created := serveSoon(t, handler, formActionRequest("/sessions/new_at_cwd", map[string]string{"cwd": cfg.ScratchRoot}, true))
+	var session scratchPayload
+	decodeActionJSON(t, created, &session)
+	if created.Code != http.StatusOK || session.Session == "" {
+		t.Fatalf("new session in the quick sessions' folder = %d %s", created.Code, created.Body.String())
+	}
+	if model := scratchModel(t, handler, "", session.Session); model != "e2e/fixture-model medium" {
+		t.Fatalf("the new session runs %s", model)
+	}
+	if page := serveSoon(t, handler, getActionRequest(scratchPage(session.Session))).Body.String(); strings.Contains(page, "data-scratch-pending") {
+		t.Fatalf("the new session's page = %s", page)
+	}
+	if deleted := serveSoon(t, handler, formActionRequest("/sessions/delete", map[string]string{"session": session.Session}, true)); deleted.Code != http.StatusOK {
+		t.Fatalf("delete = %d %s", deleted.Code, deleted.Body.String())
+	}
+}
+
+// A new quick session whose Pi couldn't start says why, and starts its Pi again on the model last chosen in a quick
+// session, also when another request started it first.
+func TestAQuickSessionWhosePiCantStartStartsAgainOnItsModel(t *testing.T) {
+	cfg, _, _, _ := fakePiConfig(t)
+	if err := os.WriteFile(cfg.ScratchModelPath, []byte(`{"users":{"":{"provider":"e2e","modelId":"contract-model","thinkingLevel":"high"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	release, fail := holdPiStart(t)
+	handler := startGateway(t, cfg)
+	ready := func(session string) <-chan *httptest.ResponseRecorder {
+		return serveLater(handler, formActionRequest("/scratch/ready", map[string]string{"session": session}, true))
+	}
+	failed := func(answered <-chan *httptest.ResponseRecorder) {
+		t.Helper()
+		if response := answeredWithin(t, answered, 5*time.Second); response.Code != http.StatusBadGateway || !strings.Contains(response.Body.String(), `"error":"Pi could not start: `) {
+			t.Fatalf("ready = %d %s", response.Code, response.Body.String())
+		}
+	}
+
+	scratch := openScratch(t, handler, map[string]string{"new": "1"})
+	waiting := ready(scratch.Session)
+	notAnswered(t, waiting)
+	fail()
+	failed(waiting)
+	if saved, _ := os.ReadFile(cfg.ScratchModelPath); !strings.Contains(string(saved), "contract-model") {
+		t.Fatalf("the remembered model = %s", saved)
+	}
+	release()
+	scratchReady(t, handler, scratch.Session, "")
+	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 64)...)
+	request := multipartRequest(t, "/prompt", map[string]string{"session": scratch.Session, "message": "Look"}, "images", "image.png", "image/png", png)
+	request.Header.Set("Accept", "application/json")
+	if prompt := serveAction(handler, request); prompt.Code != http.StatusOK {
+		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
+	}
+	waitForSessionFile(t, scratch.Session)
+	if types, user := entriesBeforeFirstUser(t, scratch.Session); !slices.Equal(types, []string{"model_change", "thinking_level_change"}) || !strings.Contains(user, `"type":"image"`) {
+		t.Fatalf("entries before the first message = %v, then %s", types, user)
+	}
+
+	// Each start fails while Pi can't start.
+	fail()
+	next := openScratch(t, handler, map[string]string{"new": "1"})
+	failed(ready(next.Session))
+	// A request that doesn't wait for the page starts the Pi, and the next start follows it.
+	release, _ = holdPiStart(t)
+	defer release()
+	before := len(piStarts(t, cfg, next.Session))
+	commands := serveLater(handler, getActionRequest("/commands?session="+url.QueryEscape(next.Session)))
+	waitForPiStarts(t, cfg, next.Session, before+1)
+	notAnswered(t, commands)
+	// Not answered once its start runs, which then follows the creation that /commands started.
+	serving := make(chan struct{})
+	waiting = serveLater(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		close(serving)
+		handler.ServeHTTP(response, request)
+	}), formActionRequest("/scratch/ready", map[string]string{"session": next.Session}, true))
+	<-serving
+	notAnswered(t, waiting)
+	release()
+	if response := answeredWithin(t, commands, 5*time.Second); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-command-name="immediate-command"`) {
+		t.Fatalf("commands = %d %s", response.Code, response.Body.String())
+	}
+	if response := answeredWithin(t, waiting, 5*time.Second); response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"ready":true}` {
+		t.Fatalf("ready = %d %s", response.Code, response.Body.String())
+	}
+	if starts := len(piStarts(t, cfg, next.Session)); starts != before+1 {
+		t.Fatalf("%d Pis started, want %d", starts, before+1)
+	}
+}
+
+// A model that ends Pi as it is chosen is forgotten, and the new quick session starts again on Pi's default model.
+func TestASavedQuickSessionWithAModelThatEndsPiStartsOnPisDefault(t *testing.T) {
+	cfg, _, _, _ := fakePiConfig(t)
+	if err := os.WriteFile(cfg.ScratchModelPath, []byte(`{"users":{"":{"provider":"e2e","modelId":"fatal-model","thinkingLevel":"high"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	handler := startGateway(t, cfg)
+	scratch := openScratch(t, handler, map[string]string{"new": "1"})
+	// Joining the start that chose the model fails, and asking again starts Pi without it.
+	for attempt := 1; ; attempt++ {
+		response := serveAction(handler, formActionRequest("/scratch/ready", map[string]string{"session": scratch.Session}, true))
+		if response.Code == http.StatusOK {
+			break
+		}
+		if attempt == 2 || response.Code != http.StatusBadGateway {
+			t.Fatalf("ready, attempt %d = %d %s", attempt, response.Code, response.Body.String())
+		}
+	}
+	if saved, _ := os.ReadFile(cfg.ScratchModelPath); strings.Contains(string(saved), "fatal-model") {
+		t.Fatalf("the remembered model = %s", saved)
+	}
+	if model := scratchModel(t, handler, "", scratch.Session); model != "e2e/fixture-model medium" {
+		t.Fatalf("the quick session runs %s", model)
+	}
+	if prompt := serveAction(handler, formActionRequest("/prompt", map[string]string{"session": scratch.Session, "message": "Hello"}, true)); prompt.Code != http.StatusOK {
+		t.Fatalf("prompt = %d %s", prompt.Code, prompt.Body.String())
+	}
+}
+
+// A gateway that stops while a new quick session's Pi starts answers the page that waits for it at once, and stops
+// that Pi.
+func TestAGatewayThatStopsWhileAQuickSessionStartsLeavesNoPi(t *testing.T) {
+	cfg, _, _, _ := fakePiConfig(t)
+	model := []byte(`{"users":{"":{"provider":"e2e","modelId":"contract-model","thinkingLevel":"high"}}}`)
+	if err := os.WriteFile(cfg.ScratchModelPath, model, 0600); err != nil {
+		t.Fatal(err)
+	}
+	holdPiStart(t)
+	handler := startGateway(t, cfg)
+	scratch := openScratch(t, handler, map[string]string{"new": "1"})
+	pid := waitForPiStarts(t, cfg, scratch.Session, 1)[0]
+	waiting := serveLater(handler, formActionRequest("/scratch/ready", map[string]string{"session": scratch.Session}, true))
+	notAnswered(t, waiting)
+
+	handler.(interface{ EndQuickSessionStarts() }).EndQuickSessionStarts()
+	if response := answeredWithin(t, waiting, time.Second); response.Code != http.StatusBadGateway || !strings.Contains(response.Body.String(), `"error":`) {
+		t.Fatalf("ready = %d %s", response.Code, response.Body.String())
+	}
+	closed := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		closed <- handler.(interface{ Close(context.Context) error }).Close(ctx)
+	}()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the gateway didn't stop")
+	}
+	for deadline := time.Now().Add(3 * time.Second); syscall.Kill(pid, 0) != syscall.ESRCH; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("Pi %d still runs", pid)
+		}
+	}
+	if saved, _ := os.ReadFile(cfg.ScratchModelPath); !bytes.Equal(saved, model) {
+		t.Fatalf("the remembered model = %s", saved)
 	}
 }

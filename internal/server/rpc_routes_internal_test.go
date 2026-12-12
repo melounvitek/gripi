@@ -1297,6 +1297,7 @@ func TestHandlerCloseStopsUpdateCoordinator(t *testing.T) {
 	handler := &Handler{app: &application{
 		rpcClients:        agent.NewRegistry(func(string) (agent.Client, error) { return nil, os.ErrNotExist }, nil),
 		updateCoordinator: coordinator,
+		stop:              func() {},
 	}}
 	if err := handler.Close(context.Background()); err != nil {
 		t.Fatal(err)
@@ -1321,7 +1322,7 @@ func TestHandlerCloseHonorsContextWhileMaintenanceFinishes(t *testing.T) {
 	}
 	maintenance.Start(context.Background())
 	<-started
-	handler := &Handler{app: &application{rpcClients: agent.NewRegistry(func(string) (agent.Client, error) { return nil, os.ErrNotExist }, nil), rpcMaintenance: maintenance}}
+	handler := &Handler{app: &application{rpcClients: agent.NewRegistry(func(string) (agent.Client, error) { return nil, os.ErrNotExist }, nil), rpcMaintenance: maintenance, stop: func() {}}}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	if err := handler.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {

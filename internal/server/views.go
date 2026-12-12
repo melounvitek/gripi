@@ -153,6 +153,8 @@ type pageView struct {
 	ScratchIncognito bool
 	ScratchFresh     bool
 	ScratchRecent    []*agent.Session
+	// ScratchPending tells that the Pi of the new saved scratch session starts, with the model that its page shows.
+	ScratchPending bool
 	// ScratchSession is the hash of the scratch session that the user's scratch overlay would show, which pages don't
 	// name, and ScratchWorking tells that Pi works in it.
 	ScratchSession string
@@ -496,6 +498,10 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 			}
 		}
 		view.Window = window
+		if view.ScratchPending = scratchPage && app.reservedScratch(selected.Path); view.ScratchPending {
+			model, _ := app.scratch.models.get(app.environmentUser(request))
+			view.Window.Status = agent.Status{Provider: model.Provider, ModelID: model.ModelID, ThinkingLevel: model.ThinkingLevel}
+		}
 		view.ScratchFresh = scratchPage && selected.Path != "" && len(window.Messages) == 0 && !snapshot.AgentRunning
 		view.Attachments = make(map[*agent.Message]sessions.AttachmentMatch)
 		if saved {
