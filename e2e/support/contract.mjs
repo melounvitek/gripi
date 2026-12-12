@@ -21,6 +21,7 @@ export const sessions = {
   markdownFenceDesktop: "E2E Markdown Fence Desktop",
   markdownFenceMobile: "E2E Markdown Fence Mobile",
   markdownHeadings: "E2E Markdown Headings Desktop",
+  answers: "E2E Clickable Answers",
   toolSummary: "E2E Tool Summary Desktop",
   toolReload: "E2E Tool Reload Desktop",
   markRead: "E2E Mark Read Desktop",
@@ -123,6 +124,8 @@ export const prompts = {
   markdownRaw: "Show raw HTML with application classes",
   markdownFence: "Show code fences with application class languages",
   markdownHeadings: "Show headings named like application elements",
+  choices: "Offer rollout choices",
+  unfinishedChoices: "Continue after offering rollout choices",
   extension: "Ask me for release approval",
   extensionRace: "Exercise queued extension requests",
   extensionKinds: "Ask with every extension dialog",
@@ -236,6 +239,7 @@ export const tool = {
 
 export const replies = {
   standard: "Deterministic browser response complete.",
+  choices: "How should we roll this out?\n\n**A. Run a pilot** — Start with a small group.\n\n**B. Launch for all** — Everyone gets the feature.\n\n[A. Run a pilot](#gripi-reply) [B. Launch for all](#gripi-reply)",
   deltaThinking: "Reasoning paragraph one.",
   deltaThinkingMore: "Reasoning paragraph two.",
   deltaTextStart: "Answer started.",

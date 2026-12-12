@@ -47,7 +47,7 @@ import { CurrentSessionFindController } from "./current_session_find_controller.
 import { LiveMessageParser } from "./live_message_parser.js";
 import { LiveMessageRenderer } from "./live_message_renderer.js";
 import { ServerMarkdownRenderer } from "./server_markdown_renderer.js";
-import { activateToolOutputRegion, enhanceMarkdownCodeBlocks, enhanceMessageLinks, movePickerCursor } from "./dom.js";
+import { activateToolOutputRegion, enhanceMarkdown, enhanceMessageLinks, movePickerCursor } from "./dom.js";
 import { eventPollCurrent, eventPollingDelay } from "./polling.js";
 import { extensionUiRequestExpired, extensionUiResponseDisposition } from "./extension_ui.js";
 import { TreeSessionController } from "./tree_session_controller.js";
@@ -397,7 +397,7 @@ function handleSessionSearchShortcut(event) {
 function commandPaletteCommands() {
   const row = sidebarController.element?.querySelector('.session-row[data-current="true"]');
   const target = row && sessionActionsController.targetFor(row);
-  const writable = promptTextarea && !promptTextarea.disabled;
+  const writable = canSubmitPrompt();
   const running = composerState?.dataset.state === "running";
   const working = ["running", "bash", "sending", "stopping"].includes(composerState?.dataset.state);
   // Hermes has none of Pi's session commands, and Gripi cannot rename its sessions.
@@ -458,7 +458,7 @@ function commandPaletteCommands() {
 // Pi's skills, prompt templates and extension commands, from the list the composer shows under "/".
 async function piPaletteCommands() {
   const url = commandList?.dataset.commandsUrl;
-  if (!url || !promptTextarea || promptTextarea.disabled) return [];
+  if (!url || !canSubmitPrompt()) return [];
   const response = await fetch(url);
   if (!response.ok) return [];
   const list = document.createElement("template");
@@ -473,7 +473,7 @@ async function piPaletteCommands() {
 
 // As Pi CLI runs a command entered on its own: with no arguments, steered in while Pi works.
 function runPaletteCommand(command) {
-  if (!promptTextarea || promptTextarea.disabled) return;
+  if (!canSubmitPrompt()) return;
   sendPrompt(command, composerState?.dataset.state === "running" ? "steer" : null, { composer: false });
 }
 
@@ -1074,7 +1074,7 @@ function showCurrentActiveTask(idleState = "done", idleLabel = "Done") {
   }
 }
 
-function setComposerState(state, label = "", { since = null, focus = true } = {}) {
+function setComposerState(state, label = "", { since = null, focus = true, keepDraftEditable = false } = {}) {
   // A message that waits for a new quick session's Pi keeps the editor as it is, with Stop to take it back, such as while
   // another tab's run starts and ends. Taking it back, or sending it, ends the wait first.
   if (heldSubmission?.view === sessionViewGeneration) return;
@@ -1119,7 +1119,7 @@ function setComposerState(state, label = "", { since = null, focus = true } = {}
     composerStopButton.classList.toggle("is-visible", taskBusy);
   }
   scratchController.reportWorking(taskBusy);
-  if (promptTextarea) promptTextarea.disabled = submitting || stopping || waitingForHermes || sessionSyncBlocked();
+  if (promptTextarea) promptTextarea.disabled = (submitting && !keepDraftEditable) || stopping || waitingForHermes || sessionSyncBlocked();
   if (focus && state !== previousState) syncComposerFocus(state);
   const modelButton = sessionStatusBar?.querySelector('[data-status-key="model"]');
   // Gripi doesn't choose Hermes's model yet.
@@ -1712,7 +1712,7 @@ function renderEvent(event) {
     liveAgentRunning = event.agentRunning === true;
     liveMessageRenderer.markOptimisticUserMessageFailed(event.editorText);
     renderErrorEvent(event);
-    handBackToComposer(event.editorText, event.images);
+    if (!event.keepDraft) handBackToComposer(event.editorText, event.images);
     return;
   }
 
@@ -1914,7 +1914,7 @@ async function refreshSessionInBackground(controller, generation) {
   const incomingOutput = snapshot?.querySelector("#live-output");
   if (!incomingOutput) throw new Error("Missing conversation snapshot");
   conversationController.rememberMessageSources(snapshot);
-  enhanceMarkdownCodeBlocks(snapshot);
+  enhanceMarkdown(snapshot);
   enhanceMessageLinks(snapshot);
   await liveMessageRenderer.hydrateTerminalOutputs(snapshot, { notify: false });
   if (!current()) throw new Error("Session refresh superseded");
@@ -2327,10 +2327,14 @@ async function sendPromptRequest(action, formData, { retryCancelled, onRetry }) 
   }
 }
 
+function canSubmitPrompt() {
+  return promptTextarea && !promptTextarea.disabled && composerState?.dataset.state !== "sending";
+}
+
 async function submitPrompt(event) {
   event.preventDefault();
 
-  if (promptTextarea?.disabled) return;
+  if (!canSubmitPrompt()) return;
 
   const rawMessage = promptTextarea.value;
   // Hermes reads ! and / itself.
@@ -2342,7 +2346,7 @@ async function submitPrompt(event) {
 // Without the composer, the message goes alone: the draft and attachments are neither sent, cleared nor restored.
 // It resolves to true once the gateway takes the message, to the error it shows when the gateway refuses it, and to
 // nothing when the message is abandoned, such as for another view.
-async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {}) {
+async function sendPrompt(rawMessage, streamingBehavior, { composer = true, keepDraftEditable = false } = {}) {
   const handleBuiltinCommand = streamingBehavior !== "follow_up" && !hermesSession();
   const exportCommand = handleBuiltinCommand ? sessionExportSlashCommand(rawMessage) : null;
   if (exportCommand) return submitExportPrompt(rawMessage, exportCommand, { composer });
@@ -2374,6 +2378,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
   const formData = new FormData(promptForm);
   addSessionViewFormParams(formData);
   formData.set("message", message);
+  if (keepDraftEditable) formData.set("keep_draft", "1");
   formData.set("bash_mode", "prompt");
   formData.delete("streaming_behavior");
   submittedImageFiles.forEach((file) => formData.append("images[]", file, file.name || "image"));
@@ -2414,7 +2419,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
     resetCommandSelection();
     resizePromptTextarea();
   }
-  setComposerState("sending", nameCommand ? "Naming…" : compactCommand ? "Compacting…" : reloadCommand ? "Reloading…" : cloneCommand ? "Cloning…" : newCommand ? "Starting…" : forkCommand ? "Opening fork…" : treeCommand ? "Opening tree…" : modelCommand ? "Opening model settings…" : authGuidanceCommand ? "Opening instructions…" : compactingQueuedPrompt ? "Queueing for after compaction…" : followUp ? "Queueing follow-up…" : steer ? "Steering…" : "Sending…");
+  setComposerState("sending", nameCommand ? "Naming…" : compactCommand ? "Compacting…" : reloadCommand ? "Reloading…" : cloneCommand ? "Cloning…" : newCommand ? "Starting…" : forkCommand ? "Opening fork…" : treeCommand ? "Opening tree…" : modelCommand ? "Opening model settings…" : authGuidanceCommand ? "Opening instructions…" : compactingQueuedPrompt ? "Queueing for after compaction…" : followUp ? "Queueing follow-up…" : steer ? "Steering…" : "Sending…", { keepDraftEditable });
   showStatus(nameCommand ? "Setting session name…" : compactCommand ? "Compacting session…" : reloadCommand ? "Reloading Pi resources…" : cloneCommand ? "Cloning session…" : newCommand ? "Starting new session…" : forkCommand ? "Opening fork picker…" : treeCommand ? "Opening session tree…" : modelCommand ? "Opening model settings…" : authGuidanceCommand ? "Opening authentication instructions…" : compactingQueuedPrompt ? "Queueing for after compaction…" : followUp ? "Queueing follow-up…" : steer ? "Steering Pi…" : "Sending…", true);
 
   const restoreSubmittedPromptInput = (text = message) => {
@@ -2481,7 +2486,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
     const result = await sendPromptRequest(promptForm.action, formData, {
       retryCancelled: () => stopHandlingChangedSubmittedView() || submittedPromptSuperseded(),
       onRetry: () => {
-        setComposerState("sending", "Waiting to send…");
+        setComposerState("sending", "Waiting to send…", { keepDraftEditable });
         showStatus("Waiting to send…", true);
       }
     });
@@ -3915,6 +3920,11 @@ document.addEventListener("click", async (event) => {
 
 // An agent's link to another session, which the gripi skill tells it how to write, opens the session in place.
 document.addEventListener("click", (event) => {
+  const answer = event.target.closest(".reply-choices button");
+  if (answer && answer.getClientRects().length && canSubmitPrompt()) {
+    sendPrompt(answer.textContent, null, { composer: false, keepDraftEditable: true });
+    return;
+  }
   const link = event.target.closest('.message-body--markdown a[href^="/sessions/"]');
   if (!link || !normalLeftClick(event)) return;
 
@@ -4089,7 +4099,7 @@ function initializeSessionView({ focus = true, scrollSnapshot = null, findQuery 
   workspaceAccessController.resume();
   if (liveOutput) {
     lastSessionSyncAt = Date.now();
-    enhanceMarkdownCodeBlocks(conversationScroll);
+    enhanceMarkdown(conversationScroll);
     enhanceMessageLinks(conversationScroll);
     resetEventCursor();
     // A new quick session's page asks for its status once its Pi is up.

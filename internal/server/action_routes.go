@@ -229,7 +229,7 @@ func (app *application) prompt(response http.ResponseWriter, request *http.Reque
 		keepImages = true
 		return attachmentStore.RecordPrompt(path, message, len(promptImages), submittedAt, attachmentPaths, mimeTypes)
 	}
-	prompt := agent.Prompt{Text: message}
+	prompt := agent.Prompt{Text: message, KeepDraft: request.FormValue("keep_draft") == "1"}
 	switch behavior {
 	case "steer":
 		prompt.Delivery = agent.Steer

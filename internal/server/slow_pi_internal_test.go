@@ -73,9 +73,11 @@ func TestPiKeepsRunningWhenItAnswersLate(t *testing.T) {
 func TestAPromptThatPiAnswersLateCountsAsSent(t *testing.T) {
 	for _, test := range []struct {
 		name, behavior string
+		keepDraft      bool
 		late           map[string]any
 	}{
 		{name: "refused prompt", late: map[string]any{"success": false, "error": "No API key found for e2e."}},
+		{name: "refused answer", keepDraft: true, late: map[string]any{"success": false, "error": "No API key found for e2e."}},
 		{name: "refused follow-up", behavior: "follow_up", late: map[string]any{"success": false, "error": "No API key found for e2e."}},
 		{name: "taken prompt", late: map[string]any{"success": true, "data": map[string]any{"disposition": "started"}}},
 	} {
@@ -83,7 +85,11 @@ func TestAPromptThatPiAnswersLateCountsAsSent(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				pi := newSlowPi(t, "prompt")
 				cursor := pi.client.EventSequence()
-				response := pi.postImage(url.Values{"message": {"Summarise the logs"}, "streaming_behavior": {test.behavior}})
+				fields := url.Values{"message": {"Summarise the logs"}, "streaming_behavior": {test.behavior}}
+				if test.keepDraft {
+					fields.Set("keep_draft", "1")
+				}
+				response := pi.postImage(fields)
 				if response.Code != http.StatusOK {
 					t.Fatalf("response = %d %s", response.Code, response.Body.String())
 				}
@@ -109,7 +115,7 @@ func TestAPromptThatPiAnswersLateCountsAsSent(t *testing.T) {
 					}
 					return
 				}
-				if len(refused) != 1 || refused[0].EditorText != "Summarise the logs" || refused[0].Error != "Prompt failed to send: No API key found for e2e." || len(refused[0].Images) != 1 {
+				if len(refused) != 1 || refused[0].KeepDraft != test.keepDraft || refused[0].EditorText != "Summarise the logs" || refused[0].Error != "Prompt failed to send: No API key found for e2e." || len(refused[0].Images) != 1 {
 					t.Fatalf("refused prompts = %#v", refused)
 				}
 				// The browser loads the image from the attachments that the gateway keeps.
@@ -179,6 +185,7 @@ func TestAPromptThatPiHandlesLateOwesNoReport(t *testing.T) {
 type refusedPrompt struct {
 	Error      string `json:"error"`
 	EditorText string `json:"editorText"`
+	KeepDraft  bool   `json:"keepDraft"`
 	Images     []struct {
 		Src      string `json:"src"`
 		MIMEType string `json:"mimeType"`

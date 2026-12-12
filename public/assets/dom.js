@@ -81,7 +81,29 @@ export function deactivateToolOutputRegion(body) {
   body.removeAttribute("aria-label");
 }
 
-export function enhanceMarkdownCodeBlocks(root, document = root?.ownerDocument || globalThis.document) {
+export function enhanceMarkdown(root, document = root?.ownerDocument || globalThis.document) {
+  root?.querySelectorAll?.('.message--assistant > .message-body--markdown > p:last-child:has(a[href="#gripi-reply"])').forEach((row) => {
+    const links = [...row.children];
+    if ([...row.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim())) return;
+    if (!links.every((link) => link.matches('a[href="#gripi-reply"]') && !link.childElementCount && /^[\p{L}\p{N}].{0,79}$/u.test(link.textContent))) return;
+
+    row.className = "reply-choices";
+    for (const link of links) {
+      const button = document.createElement("button");
+      button.type = "button";
+      const label = link.textContent;
+      const prefix = label.match(/^[A-Z]\. /)?.[0];
+      if (prefix) {
+        const letter = document.createElement("b");
+        letter.textContent = prefix;
+        button.append(letter, label.slice(prefix.length));
+      } else {
+        button.textContent = label;
+      }
+      link.replaceWith(button);
+    }
+  });
+
   root?.querySelectorAll?.(".message-body--markdown pre:not([data-copy-enhanced])").forEach((pre) => {
     pre.dataset.copyEnhanced = "true";
     const wrapper = document.createElement("div");

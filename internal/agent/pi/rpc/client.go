@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -464,7 +465,7 @@ func (client *Client) SetThinkingLevel(ctx context.Context, level string) (map[s
 func (client *Client) CycleThinkingLevel(ctx context.Context) (map[string]any, error) {
 	return client.request(ctx, "cycle_thinking_level", client.nextID("cycle_thinking_level"), nil, client.requestTimeout, nil)
 }
-func (client *Client) Prompt(ctx context.Context, message string, images []agent.PromptImage) (map[string]any, error) {
+func (client *Client) Prompt(ctx context.Context, message string, images []agent.PromptImage, keepDraft bool) (map[string]any, error) {
 	deadline := client.now().Add(client.requestTimeout)
 	if err := client.waitForCompactionFlush(ctx, deadline); err != nil {
 		return nil, err
@@ -474,22 +475,28 @@ func (client *Client) Prompt(ctx context.Context, message string, images []agent
 	if remaining <= 0 {
 		return nil, &agent.RequestTimeoutError{Command: "prompt"}
 	}
-	return taken(client.promptRequest(ctx, "prompt", payload, remaining))
+	return taken(client.promptRequest(ctx, "prompt", payload, remaining, keepDraft))
 }
 func (client *Client) PromptWithBehavior(ctx context.Context, message string, images []agent.PromptImage, behavior string) (map[string]any, error) {
 	payload := promptPayload(message, images)
 	payload["streamingBehavior"] = behavior
-	return taken(client.promptRequest(ctx, "prompt", payload, client.requestTimeout))
+	return taken(client.promptRequest(ctx, "prompt", payload, client.requestTimeout, false))
 }
 
 // promptRequest sends a prompt, a steer or a follow-up. Pi answers a prompt only once an extension's command or a
 // compaction before it is over, which may wait on the user to answer a dialog, so the answer may come after the
 // gateway stops waiting. storeResponse then puts a prompt that Pi refuses back in the editor.
-func (client *Client) promptRequest(ctx context.Context, command string, payload map[string]any, timeout time.Duration) (map[string]any, error) {
+func (client *Client) promptRequest(ctx context.Context, command string, payload map[string]any, timeout time.Duration, keepDraft bool) (map[string]any, error) {
 	id := client.nextID(command)
+	// Keep the browser's draft preference out of Pi's RPC request.
+	pending := payload
+	if keepDraft {
+		pending = maps.Clone(payload)
+		pending["keepDraft"] = true
+	}
 	// Before the request, so that an answer that comes as it times out is not missed.
 	client.mu.Lock()
-	client.unansweredPrompts[id] = payload
+	client.unansweredPrompts[id] = pending
 	client.mu.Unlock()
 	response, err := client.request(ctx, command, id, payload, timeout, nil)
 	var timedOut *agent.RequestTimeoutError
@@ -2455,7 +2462,7 @@ func (client *Client) handBackLocked(payload map[string]any, message string) {
 			images = append(images, map[string]any{"src": image.Src, "mimeType": image.MIMEType})
 		}
 	}
-	client.appendGatewayEventLocked(map[string]any{"type": "prompt_refused", "error": message, "editorText": payload["message"], "images": images, "agentRunning": client.agentRunning, "gatewayTimestamp": client.clock().UnixMilli()})
+	client.appendGatewayEventLocked(map[string]any{"type": "prompt_refused", "error": message, "editorText": payload["message"], "keepDraft": payload["keepDraft"] == true, "images": images, "agentRunning": client.agentRunning, "gatewayTimestamp": client.clock().UnixMilli()})
 }
 
 func (client *Client) waitForCompactionFlush(ctx context.Context, deadline time.Time) error {
@@ -2540,7 +2547,7 @@ func (client *Client) flushCompactionPrompts(compactionWillRetry bool) {
 		var response map[string]any
 		var err error
 		if remaining := deadline.Sub(client.now()); remaining > 0 {
-			response, err = client.promptRequest(context.Background(), command, value, remaining)
+			response, err = client.promptRequest(context.Background(), command, value, remaining, false)
 		} else {
 			err = &agent.RequestTimeoutError{Command: command}
 		}
