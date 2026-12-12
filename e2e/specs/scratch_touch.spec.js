@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 
 // While the hold file exists, a new scratch session's Pi doesn't start.
 const piStartHold = process.env.GRIPI_E2E_PI_START_HOLD;
-test.afterEach(() => rmSync(piStartHold, { force: true }));
+test.afterEach(() => piStartHold && rmSync(piStartHold, { force: true }));
 
 function overlay(page) {
   return page.locator("[data-scratch-overlay]");
@@ -120,6 +120,7 @@ test("on a phone, one tap anywhere on the scratch window's stop button stops Pi"
 });
 
 test("on a phone, a new scratch session takes a draft, an image and a message while its Pi starts, and one tap on stop takes the message back", async ({ page }) => {
+  test.skip(!piStartHold, "Only the managed runner can hold Pi's start.");
   const question = `Held question on a phone ${Date.now()}`;
   await openScratch(page);
   const frame = scratch(page);

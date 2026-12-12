@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
 const piStartHold = process.env.GRIPI_E2E_PI_START_HOLD;
 const holdPiStart = () => writeFileSync(piStartHold, "");
 const failPiStart = () => writeFileSync(piStartHold, "exit");
-const releasePiStart = () => rmSync(piStartHold, { force: true });
+const releasePiStart = () => piStartHold && rmSync(piStartHold, { force: true });
 test.afterEach(releasePiStart);
 
 function scratchButton(page) {
@@ -550,6 +550,7 @@ test("the desktop app's menu finds in a scratch session and starts a new one whi
 // Opens a new scratch session whose Pi doesn't start until releasePiStart, and returns the question that the one
 // before it got, so that the new one doesn't reuse that empty one.
 async function openHeldScratch(page) {
+  test.skip(!piStartHold, "Only the managed runner can hold Pi's start.");
   const earlier = `Scratch question ${Date.now()}`;
   await openScratch(page);
   await sendPrompt(scratch(page), earlier);
@@ -812,4 +813,22 @@ test("a shell command that waited for a new scratch session's Pi shows its outpu
   await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "bash");
   await frame.getByRole("button", { name: "Abort running Pi" }).click();
   await expectRunFinished(frame);
+});
+
+test("a page whose new scratch session's Pi couldn't start still shows what another tab does in the session", async ({ page, context }) => {
+  const elsewhere = `Question from another tab ${Date.now()}`;
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const key = await scratchKey(page);
+  const failed = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/ready");
+  failPiStart();
+  expect((await failed).status()).toBe(502);
+
+  releasePiStart();
+  const other = await context.newPage();
+  await other.goto(`/?${new URLSearchParams({ scratch: "1", session: key, session_only: "1" })}`);
+  await sendPrompt(other, elsewhere);
+  await expectRunFinished(other);
+  await expect(message(frame, "user", elsewhere)).toBeVisible();
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
 });

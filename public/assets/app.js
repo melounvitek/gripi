@@ -1771,11 +1771,11 @@ function scheduleNextEventPoll(delay = nextEventPollDelay()) {
   eventPollTimer = setTimeout(() => pollEvents().catch(() => {}), delay);
 }
 
-// Polling waits while a dialog of Pi's is open, and while a new quick session's page waits for its Pi: a poll would take
-// Pi's operation lane between the requests that the page sends one at a time, and another tab's run would free the
-// editor of a message that the page holds. The page then catches up from the same cursor.
+// Polling waits while a dialog of Pi's is open, and while a new quick session's page waits for its Pi to start: a poll
+// would take Pi's operation lane between the requests that the page sends one at a time, and another tab's run would
+// free the editor of a message that the page holds. The page then catches up from the same cursor.
 function eventPollingPaused() {
-  return piModalIsOpen() || liveOutput?.dataset.scratchPending !== undefined;
+  return piModalIsOpen() || (liveOutput?.dataset.scratchPending !== undefined && scratchPiStart?.view === sessionViewGeneration);
 }
 
 function showReconnectBanner() {
@@ -2068,7 +2068,12 @@ function scratchPiStarted() {
         const payload = await response.json().catch(() => null);
         if (!response.ok || payload?.ready !== true) throw new Error(payload?.error || "Pi could not start");
       });
-    start.ready.catch(() => { if (scratchPiStart === start) scratchPiStart = null; });
+    start.ready.catch(() => {
+      if (scratchPiStart !== start) return;
+      scratchPiStart = null;
+      // Live updates go on, such as of another tab's use of the session, until something here starts Pi again.
+      scheduleNextEventPoll();
+    });
     scratchPiStart = start;
     scratchPiTurn().then((endTurn) => refreshSessionStatus(view).finally(endTurn)).catch(() => {});
   }
