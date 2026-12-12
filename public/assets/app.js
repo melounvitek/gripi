@@ -2139,6 +2139,8 @@ function takeBackHeldSubmission() {
   if (held?.view !== sessionViewGeneration) return false;
   heldSubmission = null;
   held.takenBack = true;
+  // Esc twice may have taken it back, which a third Esc doesn't confirm for stopping Pi.
+  escapeStopConfirmationExpiresAt = 0;
   held.takeBack();
   return true;
 }
@@ -2726,8 +2728,7 @@ function confirmOrStopRunningTask(event) {
 
   const now = Date.now();
   if (now <= escapeStopConfirmationExpiresAt) {
-    setComposerState("stopping", "Stopping current task…");
-    showStatus("Stopping current task…", true);
+    // submitAbort shows that Pi stops, unless it takes back a message that never reached the gateway.
     abortForm.requestSubmit();
     return true;
   }

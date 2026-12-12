@@ -833,59 +833,65 @@ test("a page whose new scratch session's Pi couldn't start still shows what anot
   await expect(message(frame, "assistant", replies.standard)).toBeVisible();
 });
 
-test("while a new scratch session's Pi starts again, the page holds one message at a time, which Stop takes back without hiding another tab's run", async ({ page, context }) => {
-  const first = `Held question ${Date.now()}`;
-  const second = `Second question ${Date.now()}`;
-  await openHeldScratch(page);
-  const frame = scratch(page);
-  const composer = frame.getByLabel(/^Message to Pi$/);
-  const key = await scratchKey(page);
-  const failed = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/ready");
-  failPiStart();
-  expect((await failed).status()).toBe(502);
-  releasePiStart();
+for (const [name, takeBack] of [
+  ["Stop", (page, frame) => frame.getByRole("button", { name: "Abort running Pi" }).click()],
+  ["Esc twice", async (page) => { await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); }]
+]) {
+  test(`while a new scratch session's Pi starts again, the page holds one message at a time, which ${name} takes back without hiding another tab's run`, async ({ page, context }) => {
+    const first = `Held question ${Date.now()}`;
+    const second = `Second question ${Date.now()}`;
+    await openHeldScratch(page);
+    const frame = scratch(page);
+    const composer = frame.getByLabel(/^Message to Pi$/);
+    const key = await scratchKey(page);
+    const failed = page.waitForResponse((response) => new URL(response.url()).pathname === "/scratch/ready");
+    failPiStart();
+    expect((await failed).status()).toBe(502);
+    releasePiStart();
 
-  // The page polls again. Its next poll goes on while the next message starts Pi again, and brings another tab's run.
-  let pollAsked, releasePoll, releaseReady;
-  const asked = new Promise((resolve) => { pollAsked = resolve; });
-  const pollHeld = new Promise((resolve) => { releasePoll = resolve; });
-  const readyHeld = new Promise((resolve) => { releaseReady = resolve; });
-  await page.route((url) => url.pathname === "/events" && url.searchParams.get("session") === key, async (route) => {
-    pollAsked();
-    await pollHeld;
-    await route.continue();
+    // The page polls again. Its next poll goes on while the next message starts Pi again, and brings another tab's run.
+    let pollAsked, releasePoll, releaseReady;
+    const asked = new Promise((resolve) => { pollAsked = resolve; });
+    const pollHeld = new Promise((resolve) => { releasePoll = resolve; });
+    const readyHeld = new Promise((resolve) => { releaseReady = resolve; });
+    await page.route((url) => url.pathname === "/events" && url.searchParams.get("session") === key, async (route) => {
+      pollAsked();
+      await pollHeld;
+      await route.continue();
+    });
+    await page.route("**/scratch/ready", async (route) => {
+      await readyHeld;
+      await route.continue();
+    });
+    await asked;
+    const sent = requestPaths(page, ["/prompt", "/abort"]);
+    await composer.fill(first);
+    await composer.press("Enter");
+    await expect(message(frame, "user", first)).toBeVisible();
+    const other = await context.newPage();
+    await other.goto(`/?${new URLSearchParams({ scratch: "1", session: key, session_only: "1" })}`);
+    await sendPrompt(other, prompts.abortStart);
+    await expect(other.locator(".composer-state")).toHaveAttribute("data-state", "running");
+    releasePoll();
+    await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
+
+    // A second message waits in the editor, and the first is taken back, with Pi still working for the other tab.
+    await composer.fill(second);
+    await composer.press("Enter");
+    await expect(composer).toHaveValue(second);
+    await takeBack(page, frame);
+    await expect(composer).toHaveValue(`${first}\n${second}`);
+    await expect(message(frame, "user", first)).toHaveCount(0);
+    await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
+    await expect(frame.getByRole("button", { name: "Abort running Pi" })).toBeEnabled();
+    await expect(composer).toBeEnabled();
+    releaseReady();
+    await page.waitForTimeout(500);
+    expect(sent).toEqual([]);
+
+    await other.getByRole("button", { name: "Abort running Pi" }).click();
+    await expectRunFinished(other);
+    // Pi saves the session only once it replies, and the next new quick session would take this one, which isn't empty.
+    expect((await page.request.post("/sessions/delete", { form: { session: key } })).ok()).toBe(true);
   });
-  await page.route("**/scratch/ready", async (route) => {
-    await readyHeld;
-    await route.continue();
-  });
-  await asked;
-  const sent = requestPaths(page, ["/prompt", "/abort"]);
-  await composer.fill(first);
-  await composer.press("Enter");
-  await expect(message(frame, "user", first)).toBeVisible();
-  const other = await context.newPage();
-  await other.goto(`/?${new URLSearchParams({ scratch: "1", session: key, session_only: "1" })}`);
-  await sendPrompt(other, prompts.abortStart);
-  await expect(other.locator(".composer-state")).toHaveAttribute("data-state", "running");
-  releasePoll();
-  await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
-
-  // A second message waits in the editor, and Stop takes back the first, with Pi still working for the other tab.
-  await composer.fill(second);
-  await composer.press("Enter");
-  await expect(composer).toHaveValue(second);
-  await frame.getByRole("button", { name: "Abort running Pi" }).click();
-  await expect(composer).toHaveValue(`${first}\n${second}`);
-  await expect(message(frame, "user", first)).toHaveCount(0);
-  await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "running");
-  await expect(frame.getByRole("button", { name: "Abort running Pi" })).toBeVisible();
-  releaseReady();
-  await page.waitForTimeout(500);
-  expect(sent).toEqual([]);
-
-  await other.getByRole("button", { name: "Abort running Pi" }).click();
-  await expectRunFinished(other);
-  // Pi saves the session only once it replies, and the next new quick session would take this one, which isn't empty.
-  expect((await page.request.post("/sessions/delete", { form: { session: key } })).ok()).toBe(true);
-});
+}
