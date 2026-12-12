@@ -2183,7 +2183,7 @@ async function submitBashPrompt(rawMessage, bashCommand) {
   try {
     const go = await holdForScratchPi(() => {
       restoreSubmittedComposerInput(rawMessage, submittedImageFiles);
-      setComposerState("idle");
+      showCurrentActiveTask("idle", "");
     });
     if (!go) return;
   } catch (error) {
@@ -2326,6 +2326,8 @@ async function submitPrompt(event) {
   event.preventDefault();
 
   if (promptTextarea?.disabled) return;
+  // Stop takes back the one message that waits for a new quick session's Pi, so another waits in the editor meanwhile.
+  if (heldSubmission?.view === sessionViewGeneration) return;
 
   const rawMessage = promptTextarea.value;
   // Hermes reads ! and / itself.
@@ -2458,7 +2460,8 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
       // As typed, since it never left.
       restoreSubmittedPromptInput(rawMessage);
       clearPendingCompaction();
-      setComposerState("idle");
+      // Such as another tab's run, which goes on.
+      showCurrentActiveTask("idle", "");
     });
     if (!go) return;
   } catch (error) {
