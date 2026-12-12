@@ -148,6 +148,8 @@ type ModelSelector interface {
 	// SetModel returns the model and thinking level that the agent confirms. It fails with ErrInvalidResponse when
 	// the agent doesn't confirm them.
 	SetModel(ctx context.Context, provider, modelID, thinkingLevel string) (ModelChoice, error)
+	// SaveDefaultModel persists the choice only if it is still the session's model.
+	SaveDefaultModel(ctx context.Context, provider, modelID string) error
 	// CycleThinkingLevel returns the next thinking level, or "" when the model has none. It fails with
 	// ErrInvalidResponse when the agent reports a level it doesn't accept.
 	CycleThinkingLevel(context.Context) (string, error)
@@ -156,9 +158,11 @@ type ModelSelector interface {
 // ModelSettings is the session's state, the models it can use and those the user scoped the picker to, in the
 // agent's format for the browser.
 type ModelSettings struct {
-	State        json.RawMessage
-	Models       json.RawMessage
-	ScopedModels json.RawMessage
+	State          json.RawMessage
+	Models         json.RawMessage
+	ScopedModels   json.RawMessage
+	DefaultModel   json.RawMessage
+	CanSaveDefault bool
 }
 
 type ModelChoice struct {

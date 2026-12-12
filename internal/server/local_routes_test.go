@@ -295,7 +295,7 @@ func TestThePromptAfterPiEndedStartsANewPi(t *testing.T) {
 func TestPromptsRefuseTheGatewaysOwnExtensionCommands(t *testing.T) {
 	handler, alpha, _, _ := fakePiGateway(t)
 	for host, target := range map[string]http.Handler{browserHost: handler, socketHost: localHandler(t, handler)} {
-		for _, message := range []string{"/gripi_reload abc123 e30", "/gripi_tree_navigate abc123 e30", "/gripi_scoped_models"} {
+		for _, message := range []string{"/gripi_reload abc123 e30", "/gripi_tree_navigate abc123 e30", "/gripi_scoped_models", "/gripi_save_default abc123 e30"} {
 			for _, behavior := range []string{"", "steer", "follow_up"} {
 				response := postPrompt(target, host, url.Values{"session": {alpha}, "message": {message}, "streaming_behavior": {behavior}})
 				if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), strings.Fields(message)[0]) {

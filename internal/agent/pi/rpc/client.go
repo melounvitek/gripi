@@ -1879,13 +1879,14 @@ func (client *Client) updateAssistantStreamLocked(response map[string]any) {
 	}
 }
 
+var bridgeKey = regexp.MustCompile(`(?i)^(?:` + strings.Join(internalCommandNames, "|") + `):[a-f0-9]+$`)
+
 func internalBridgeStatusKey(response map[string]any) string {
 	if response["type"] != "extension_ui_request" || response["method"] != "setStatus" {
 		return ""
 	}
 	key := stringValue(response["statusKey"])
-	matched, _ := regexp.MatchString(`(?i)^gripi_(?:reload|scoped_models|history|history_image|save_session|tree_(?:snapshot|leaf|navigate|label)):[a-f0-9]+$`, key)
-	if matched {
+	if bridgeKey.MatchString(key) {
 		return key
 	}
 	return ""
@@ -2630,6 +2631,10 @@ func (client *Client) TreeLeaf(ctx context.Context) (map[string]any, error) {
 }
 func (client *Client) ScopedModels(ctx context.Context) (map[string]any, error) {
 	return client.extensionRequest(ctx, "gripi_scoped_models", map[string]any{}, client.treeBridgeTimeout, "Scoped models request timed out")
+}
+
+func (client *Client) SaveDefaultModel(ctx context.Context, provider, modelID string) (map[string]any, error) {
+	return client.extensionRequest(ctx, "gripi_save_default", map[string]any{"provider": provider, "id": modelID}, client.requestTimeout, "Saving the default model timed out")
 }
 
 // History returns the latest entries of the current branch, without image data, from Gripi's extension. It reads a

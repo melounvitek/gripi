@@ -327,12 +327,6 @@ test("large native trees are compacted before crossing the extension bridge", as
     });
     assert.equal(reloadCalls, 1);
     assert.deepEqual(JSON.parse(statusText), { ok: false, error: "Session is busy" });
-
-    await commands.get("gripi_scoped_models").handler(reloadArgs("cab"), {
-      scopedModels: [{ model: { provider: "openai-codex", id: "gpt-6-astra", name: "GPT-6 Astra" }, thinkingLevel: "high" }],
-      ui: { setStatus(_key, value) { statusText = value; } },
-    });
-    assert.deepEqual(JSON.parse(statusText), { ok: true, models: [{ provider: "openai-codex", id: "gpt-6-astra" }] });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -379,6 +373,105 @@ function startTestPi(directory, cwd, args) {
     },
   };
 }
+
+const fakeModel = { provider: "fake", id: "fake-1" };
+
+test("model bridge reads and saves only Pi's global default without changing scope or thinking", { timeout: 20_000 }, async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "gripi-model-default-"));
+  const project = path.join(directory, "project");
+  const globalSettings = path.join(directory, "agent", "settings.json");
+  const projectSettings = path.join(project, ".pi", "settings.json");
+  const initial = { defaultProvider: "incomplete", defaultThinkingLevel: "high", enabledModels: ["fake/*"] };
+  const projectJSON = JSON.stringify({ defaultProvider: "project", defaultModel: "project-model" });
+  await mkdir(path.dirname(projectSettings), { recursive: true });
+  await mkdir(path.dirname(globalSettings));
+  await writeFile(projectSettings, projectJSON);
+  await writeFile(globalSettings, JSON.stringify(initial));
+  const pi = startTestPi(directory, project, ["--no-session", "--models", "fake/fake-1:low"]);
+
+  try {
+    const models = (id) => pi.bridgeRequest("gripi_scoped_models", id, {});
+    const save = (id, model) => pi.bridgeRequest("gripi_save_default", id, model);
+    const getState = async (id) => (await pi.request(id, { type: "get_state" })).data;
+    const state = await getState("before");
+    const scoped = { ok: true, models: [fakeModel], canSaveDefault: true };
+    assert.deepEqual(await models("a1"), { ...scoped, defaultModel: null });
+
+    const external = { ...initial, defaultProvider: "global", defaultModel: "global-model", modelThinkingLevels: { "fake/fake-1": "low" } };
+    await writeFile(globalSettings, JSON.stringify(external));
+    assert.deepEqual(await models("a2"), { ...scoped, defaultModel: { provider: "global", id: "global-model" } });
+
+    assert.equal((await save("a3", { ...fakeModel, provider: "stale" })).ok, false);
+    assert.equal((await save("a4", { ...fakeModel, id: "stale" })).ok, false);
+    assert.equal((await save("a5", { provider: "fake" })).ok, false);
+    assert.deepEqual(JSON.parse(await readFile(globalSettings, "utf8")), external);
+
+    assert.deepEqual(await save("a6", fakeModel), { ok: true });
+    assert.deepEqual(JSON.parse(await readFile(globalSettings, "utf8")), { ...external, defaultProvider: "fake", defaultModel: "fake-1" });
+    assert.equal(await readFile(projectSettings, "utf8"), projectJSON);
+    assert.deepEqual(await models("a7"), { ...scoped, defaultModel: fakeModel });
+    assert.deepEqual(await getState("after"), state);
+  } finally {
+    await pi.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("saving Pi's default reports native settings load and queued write errors", { timeout: 20_000 }, async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "gripi-model-default-error-"));
+  const settings = path.join(directory, "agent", "settings.json");
+  const pi = startTestPi(directory, directory, ["--no-session"]);
+
+  try {
+    await pi.request("ready", { type: "get_state" });
+    await mkdir(path.dirname(settings), { recursive: true });
+    await writeFile(settings, "{broken");
+    const save = (id) => pi.bridgeRequest("gripi_save_default", id, fakeModel);
+    const loadFailure = await save("b1");
+    assert.equal(loadFailure.ok, false);
+    assert.match(loadFailure.error, /JSON/i);
+    assert.equal(await readFile(settings, "utf8"), "{broken");
+
+    await rm(settings);
+    // The target does not exist when SettingsManager reads it, but it cannot write through the link.
+    await symlink(path.join(directory, "missing", "settings.json"), settings);
+    const writeFailure = await save("b2");
+    assert.equal(writeFailure.ok, false);
+    assert.match(writeFailure.error, /ENOENT/);
+  } finally {
+    await pi.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the model bridge requires Pi 0.84.3 or later to save a default explicitly", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "gripi-model-default-compat-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const settings = path.join(directory, "settings.json");
+  const initial = { defaultProvider: "original", defaultModel: "original-model" };
+  await writeFile(settings, JSON.stringify(initial));
+  for (const [version, supported] of [["0.81.1", false], ["0.84.2", false], ["0.84.3-rc.1", false], ["0.84.3", true]]) {
+    const stub = path.join(directory, `pi-${version}.mjs`);
+    await writeFile(stub, `import { SettingsManager as NativeSettingsManager } from ${JSON.stringify(pathToFileURL(piIndex).href)};
+export const VERSION = ${JSON.stringify(version)};
+export const SettingsManager = { create: (cwd, _agentDir, options) => NativeSettingsManager.create(cwd, ${JSON.stringify(directory)}, options) };`);
+    const commands = await loadTreeExtension(stub);
+    const scopedModels = version === "0.81.1" ? undefined : [{ model: { ...fakeModel, name: "Fake 1" }, thinkingLevel: "high" }];
+    const ctx = { cwd: directory, model: fakeModel, scopedModels, isIdle: () => true };
+    assert.deepEqual(await bridge(commands, "gripi_scoped_models", {}, undefined, ctx), {
+      ok: true,
+      ...(scopedModels ? { models: [fakeModel] } : {}),
+      defaultModel: { provider: "original", id: "original-model" },
+      canSaveDefault: supported,
+    });
+    if (!supported) {
+      const save = await bridge(commands, "gripi_save_default", fakeModel, undefined, ctx);
+      assert.equal(save.ok, false);
+      assert.match(save.error, /0\.84\.3/);
+      assert.deepEqual(JSON.parse(await readFile(settings, "utf8")), initial);
+    }
+  }
+});
 
 test("history bridge reads Pi's in-memory session in RPC mode", { timeout: 20_000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "gripi-history-extension-"));
@@ -514,8 +607,12 @@ test("history keeps its reply small enough for Pi's output", async () => {
   assert.deepEqual(branch, original);
 });
 
-async function loadTreeExtension() {
-  const jiti = createJiti(import.meta.url, { interopDefault: true, alias: { "@earendil-works/pi-coding-agent": piIndex } });
+async function loadTreeExtension(piModule = piIndex) {
+  const jiti = createJiti(import.meta.url, {
+    interopDefault: true,
+    moduleCache: piModule === piIndex,
+    alias: { "@earendil-works/pi-coding-agent": piModule },
+  });
   const loadExtension = await jiti.import(extensionPath, { default: true });
   const commands = new Map();
   const tools = new Map();
@@ -524,10 +621,11 @@ async function loadTreeExtension() {
 }
 
 // Runs a bridge command as Gripi sends it and returns the extension's reply.
-async function bridge(commands, name, payload, sessionManager) {
+async function bridge(commands, name, payload, sessionManager, context) {
   let reply;
   await commands.get(name).handler(`abc ${Buffer.from(JSON.stringify(payload)).toString("base64url")}`, {
     sessionManager,
+    ...context,
     ui: { setStatus(_key, value) { reply = value; } },
   });
   return JSON.parse(reply);

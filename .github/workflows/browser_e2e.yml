@@ -18,7 +18,7 @@ jobs:
       - uses: jdx/mise-action@v3
         with:
           cache: true
-      - run: npm install --global @earendil-works/pi-coding-agent@0.81.1
+      - run: npm install --global @earendil-works/pi-coding-agent@1.10.0
       - run: npm ci
       - run: mise run test
       - run: xvfb-run -a npm run desktop:e2e
@@ -36,7 +36,7 @@ jobs:
       - uses: jdx/mise-action@v3
         with:
           cache: true
-      - run: npm install --global @earendil-works/pi-coding-agent@0.81.1
+      - run: npm install --global @earendil-works/pi-coding-agent@1.10.0
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
       - if: matrix.suite != 'hermes'

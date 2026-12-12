@@ -7,7 +7,7 @@
 
 **Gripi is a desktop and web interface for [Pi](https://pi.dev/), served by a self-hosted gateway.** Run the gateway on a development machine or home server with Pi CLI installed, then use Pi from the desktop app, the Android app or a web browser, on the same machine or over an encrypted private network.
 
-**Pi stays Pi.** Gripi does not patch Pi, install extensions, rewrite sessions, or change Pi-owned configuration, and works with the Pi setup you already have. It only gives each Pi a small extension, so the browser can show the session tree, and a short [`gripi` skill](docs/configuration.md#built-in-skill), so the model knows about the [`gripi` command](#command-line). You can turn the skill off.
+**Pi stays Pi.** Gripi works with your existing Pi setup. It doesn't patch Pi, install extensions or rewrite sessions. It changes Pi's configuration only when you explicitly save a default model. It only gives each Pi a small extension, so the browser can show the session tree, and a short [`gripi` skill](docs/configuration.md#built-in-skill), so the model knows about the [`gripi` command](#command-line). You can turn the skill off.
 
 <p align="center">
   <strong><a href="https://gripi.w10.cz/">Try the live interactive demo →</a></strong><br>
@@ -25,7 +25,7 @@
 - Steer Pi or queue follow-ups while it is running.
 - A [quick session](docs/configuration.md#quick-sessions) for a question to Pi outside any project, which stays out of the sidebar, in a window over the page that lists the earlier ones, or incognito, which Gripi never saves.
 - Tool calls, results, and thinking collapsed into summaries, each of which opens to show them in full.
-- Find in conversation, model and thinking settings, and context usage.
+- Find in conversation, model and thinking settings, and context usage. With Pi 0.84.3 or later, **Use for session** changes just the session. **Use & set Pi default** also saves the model (not the thinking level) for new sessions in Gripi and Pi CLI. This default is shared by all users of the same Pi configuration. Set it from a session on main, not a worker. Older Pi versions may save ordinary model changes as defaults.
 - Notifications when replies finish, including Web Push on phones.
 - A [`gripi` command](#command-line) that lets scripts and agents list sessions, send messages, and wait for replies.
 - Saved [environment variables](docs/configuration.md#environment-variables) for Pi and every command it runs, such as your own GitHub token on a shared gateway.

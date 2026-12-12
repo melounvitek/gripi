@@ -423,11 +423,15 @@ func (client *Client) ModelSettings(ctx context.Context) (agent.ModelSettings, e
 	if state == nil || !valid {
 		return agent.ModelSettings{}, agent.ErrInvalidResponse
 	}
-	scoped, _ := successfulData(scopedResponse)["models"].([]any)
+	data := successfulData(scopedResponse)
+	scoped, _ := data["models"].([]any)
 	if scoped == nil {
 		scoped = []any{}
 	}
-	return agent.ModelSettings{State: encoded(state), Models: encoded(models), ScopedModels: encoded(scoped)}, nil
+	return agent.ModelSettings{
+		State: encoded(state), Models: encoded(models), ScopedModels: encoded(scoped),
+		DefaultModel: encoded(data["defaultModel"]), CanSaveDefault: data["canSaveDefault"] == true,
+	}, nil
 }
 
 func (client *Client) SetModel(ctx context.Context, provider, modelID, thinkingLevel string) (agent.ModelChoice, error) {
@@ -448,6 +452,10 @@ func (client *Client) SetModel(ctx context.Context, provider, modelID, thinkingL
 		return agent.ModelChoice{}, agent.ErrInvalidResponse
 	}
 	return agent.ModelChoice{Model: encoded(model), ThinkingLevel: thinking}, nil
+}
+
+func (client *Client) SaveDefaultModel(ctx context.Context, provider, modelID string) error {
+	return answer(client.Client.SaveDefaultModel(ctx, provider, modelID))
 }
 
 func (client *Client) CycleThinkingLevel(ctx context.Context) (string, error) {

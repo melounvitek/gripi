@@ -482,6 +482,9 @@ func (client *choicesClient) SetModel(_ context.Context, provider, modelID, thin
 	client.status = LiveStatus{Provider: provider, ModelID: modelID, ThinkingLevel: thinkingLevel}
 	return ModelChoice{ThinkingLevel: thinkingLevel}, nil
 }
+func (client *choicesClient) SaveDefaultModel(context.Context, string, string) error {
+	panic("restoring a session must not change the default")
+}
 func (client *choicesClient) CycleThinkingLevel(context.Context) (string, error) { return "", nil }
 func (client *choicesClient) Rename(_ context.Context, name string) error {
 	client.state.Name = name
