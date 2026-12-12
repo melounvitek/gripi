@@ -2077,7 +2077,8 @@ function scratchPiStarted() {
 
 // Waits until a request may reach a new quick session's Pi: once Pi is up and what waited before it has its answer.
 // Resolves to the function that ends the request's turn, once it has its answer too, and the last one resumes polling.
-// Rejects with Pi's error when Pi couldn't start, after which the next call asks again and so starts Pi again, and when
+// A message, a shell command or an export ends its turn as it goes, as its answer can wait for what only events show,
+// such as the command's output or an extension's dialog, and the editor takes nothing more meanwhile. Rejects with Pi's error when Pi couldn't start, after which the next call asks again and so starts Pi again, and when
 // the page shows another session by then, whose requests these aren't.
 async function scratchPiTurn() {
   if (liveOutput?.dataset.scratchPending === undefined) return () => {};
@@ -2102,32 +2103,29 @@ async function scratchPiTurn() {
     leave();
     if (start.waiting === 0 && start.view === sessionViewGeneration) {
       delete liveOutput.dataset.scratchPending;
-      // The events since the cursor bring what happened meanwhile, so a long wait doesn't count as a stale page.
+      // The events since the cursor bring what happened meanwhile, so a long wait doesn't count as a stale page. Not at
+      // once, as a poll would take Pi's operation lane from a message that goes just now.
       lastSessionSyncAt = Date.now();
-      scheduleNextEventPoll(0);
+      scheduleNextEventPoll();
     }
   };
 }
 
-// Holds what the page would send to a new quick session until its Pi is up. Resolves to the end of its turn, which the
-// caller calls once it has its answer, or to false when it may not go: once Stop took it back with takeBack, or in
-// another view. Throws Pi's error when Pi couldn't start and it may still go.
+// Holds what the page would send to a new quick session until its Pi is up. Resolves to whether it may go: not once Stop
+// took it back with takeBack, nor in another view. Throws Pi's error when Pi couldn't start and it may still go.
 async function holdForScratchPi(takeBack) {
-  if (liveOutput?.dataset.scratchPending === undefined) return () => {};
+  if (liveOutput?.dataset.scratchPending === undefined) return true;
   const held = { takeBack, view: sessionViewGeneration, takenBack: false };
   const current = () => !held.takenBack && held.view === sessionViewGeneration;
   heldSubmission = held;
-  let endTurn = null;
   try {
-    endTurn = await scratchPiTurn();
+    (await scratchPiTurn())();
   } catch (error) {
     if (current()) throw error;
   } finally {
     if (heldSubmission === held) heldSubmission = null;
   }
-  if (current()) return endTurn;
-  endTurn?.();
-  return false;
+  return current();
 }
 
 // Takes back the message that the page holds for a new quick session's Pi, which never reached the gateway.
@@ -2177,13 +2175,12 @@ async function submitBashPrompt(rawMessage, bashCommand) {
     if (!["sending", "exporting"].includes(composerState?.dataset.state)) showCurrentActiveTask("error", errorMessage);
   };
 
-  let endTurn;
   try {
-    endTurn = await holdForScratchPi(() => {
+    const go = await holdForScratchPi(() => {
       restoreSubmittedComposerInput(rawMessage, submittedImageFiles);
       setComposerState("idle");
     });
-    if (!endTurn) return;
+    if (!go) return;
   } catch (error) {
     setComposerState("idle");
     restoreSubmittedBashInput(error.message);
@@ -2195,7 +2192,7 @@ async function submitBashPrompt(rawMessage, bashCommand) {
     const result = await sendPromptRequest(promptForm.action, formData, {
       retryCancelled,
       onRetry: () => showStatus("Waiting to send…", true)
-    }).finally(endTurn);
+    });
     if (result.cancelled) return;
     const { response, payload } = result;
     if (submittedViewChanged()) {
@@ -2283,7 +2280,6 @@ async function submitExportPrompt(rawMessage, exportCommand, { composer = true }
 const PROMPT_RETRY_DELAYS = [250, 500, 1_000];
 
 async function sendExportRequest(formData, { retryCancelled, onRetry }) {
-  // Its turn ends as it goes, as it tries again when it meets another request.
   (await scratchPiTurn())();
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch("/sessions/export", { method: "POST", body: formData, headers: { "Accept": "application/json" } });
@@ -2451,16 +2447,15 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
     liveMessageRenderer.appendMessage("assistant", `Prompt failed to send:\n\n${errorMessage}`, true, true, new Date(), { finalAssistantResponse: true, error: true });
   };
 
-  let endTurn;
   try {
-    endTurn = await holdForScratchPi(() => {
+    const go = await holdForScratchPi(() => {
       liveMessageRenderer.removeOptimisticUserMessage(message);
       // As typed, since it never left.
       restoreSubmittedPromptInput(rawMessage);
       clearPendingCompaction();
       setComposerState("idle");
     });
-    if (!endTurn) return;
+    if (!go) return;
   } catch (error) {
     showPromptFailure(error.message);
     return refusal;
@@ -2475,7 +2470,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
         setComposerState("sending", "Waiting to send…");
         showStatus("Waiting to send…", true);
       }
-    }).finally(endTurn);
+    });
     if (result.cancelled) {
       if (!submittedViewChanged()) {
         clearPendingCompaction();

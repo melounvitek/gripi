@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { prompts, replies, sessions } from "../support/contract.mjs";
+import { nativeBash, prompts, replies, sessions } from "../support/contract.mjs";
 import { expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
 
 // Each test starts with a new scratch session, which ends an incognito one.
@@ -794,4 +794,22 @@ test("what waits for a new scratch session's Pi goes one request at a time, so t
   await expect(frame.locator('[data-command-name="immediate-command"]')).toHaveCount(1);
   await expect(frame.locator('[data-status-key="model"]')).toContainText(`(${thinking})`);
   expect(steps.slice(0, 6)).toEqual(["/status asked", "/status answered", "/sessions/cycle_thinking asked", "/sessions/cycle_thinking answered", "/commands asked", "/commands answered"]);
+});
+
+test("a shell command that waited for a new scratch session's Pi shows its output while it runs", async ({ page }) => {
+  const { command, chunks } = nativeBash.streaming;
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  await composer.fill(`!${command}`);
+  await composer.press("Enter");
+  await expect(frame.locator(".composer-state")).toHaveText("Sending…");
+
+  // The command runs until it is stopped, and the gateway answers its request only then.
+  releasePiStart();
+  const card = frame.locator('#live-output article.message--live[data-role="bashExecution"]').filter({ hasText: `$ ${command}` });
+  await expect(card.locator(".tool-output-line").first()).toHaveText(chunks[0].trim());
+  await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "bash");
+  await frame.getByRole("button", { name: "Abort running Pi" }).click();
+  await expectRunFinished(frame);
 });
