@@ -72,8 +72,9 @@ type Command struct {
 }
 
 type Prompt struct {
-	Text     string
-	Delivery Delivery
+	Text      string
+	Delivery  Delivery
+	KeepDraft bool // A clicked answer never came from the editor, even if Pi refuses it later.
 	// Images saves the attached images and returns them, and is nil without images. The client calls it only to
 	// send them, so that the images of a prompt that takes none are never saved.
 	Images func() ([]PromptImage, error)

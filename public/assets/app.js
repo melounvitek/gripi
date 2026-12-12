@@ -1710,9 +1710,9 @@ function renderEvent(event) {
   if (event.type === "prompt_refused") {
     // The prompt's run never started, though the page may have taken it for started.
     liveAgentRunning = event.agentRunning === true;
-    const failed = liveMessageRenderer.markOptimisticUserMessageFailed(event.editorText);
+    liveMessageRenderer.markOptimisticUserMessageFailed(event.editorText);
     renderErrorEvent(event);
-    if (!failed?.hasAttribute("data-keep-draft")) handBackToComposer(event.editorText, event.images);
+    if (!event.keepDraft) handBackToComposer(event.editorText, event.images);
     return;
   }
 
@@ -2378,6 +2378,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true, keep
   const formData = new FormData(promptForm);
   addSessionViewFormParams(formData);
   formData.set("message", message);
+  if (keepDraftEditable) formData.set("keep_draft", "1");
   formData.set("bash_mode", "prompt");
   formData.delete("streaming_behavior");
   submittedImageFiles.forEach((file) => formData.append("images[]", file, file.name || "image"));
@@ -2397,7 +2398,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true, keep
       liveMessageRenderer.resetLiveAssistantTracking();
       document.querySelectorAll(".tree-position-banner").forEach((banner) => banner.remove());
       const optimisticImages = submittedImageFiles.map((file) => ({ src: URL.createObjectURL(file), alt: file.name || "Attached image" }));
-      liveMessageRenderer.appendMessage("user", message || `[${imageAttachmentLabel(submittedImageFiles.length)}]`, true, true, new Date(), { optimistic: true, optimisticText: message, keepDraft: !composer, images: optimisticImages });
+      liveMessageRenderer.appendMessage("user", message || `[${imageAttachmentLabel(submittedImageFiles.length)}]`, true, true, new Date(), { optimistic: true, optimisticText: message, images: optimisticImages });
     }
     resetEventPollBackoff();
     scheduleNextEventPoll(0);

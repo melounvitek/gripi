@@ -154,7 +154,7 @@ func TestClearQueueSerializesWithInFlightCompactionHandoff(t *testing.T) {
 				writeRecord(t, stdout, map[string]any{"type": "response", "id": first["id"], "success": false})
 			}
 			promptDone := make(chan error, 1)
-			go func() { _, err := client.Prompt(context.Background(), "after clear", nil); promptDone <- err }()
+			go func() { _, err := client.Prompt(context.Background(), "after clear", nil, false); promptDone <- err }()
 			next := nextQueueCommand(t, commands, "prompt")
 			if next["message"] != "after clear" {
 				t.Fatalf("cleared message resurrected: %#v", next)

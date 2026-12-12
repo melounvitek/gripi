@@ -63,11 +63,14 @@ test("a delayed Pi refusal does not put the clicked answer into the draft", asyn
   await expectRunFinished(page);
   const editor = page.getByLabel("Message to Pi");
   await editor.fill("Keep this draft");
-  await page.route("**/prompt", (route) => route.fulfill({ json: { running: true } }));
+  await page.route("**/prompt", (route) => {
+    expect(route.request().postData()).toContain('name="keep_draft"');
+    return route.fulfill({ json: { running: true } });
+  });
   await page.getByRole("button", { name: "B. Launch for all" }).click();
   await expect(page.locator(".composer-state")).toHaveAttribute("data-state", "running");
-  await page.route("**/events?*", (route) => route.fulfill({ json: { events: [
-    { type: "prompt_refused", editorText: "B. Launch for all", error: "Pi refused the answer" }
+  await page.route("**/events?*", (route) => route.fulfill({ json: { missed: true, events: [
+    { type: "prompt_refused", keepDraft: true, editorText: "B. Launch for all", error: "Pi refused the answer" }
   ] } }), { times: 1 });
   await expect(message(page, "error", "Pi refused the answer")).toBeVisible();
   await expect(editor).toHaveValue("Keep this draft");

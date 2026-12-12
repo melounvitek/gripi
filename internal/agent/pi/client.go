@@ -232,7 +232,7 @@ func (client *Client) Prompt(ctx context.Context, prompt agent.Prompt) (agent.Pr
 	case agent.Steer, agent.FollowUp:
 		return promptResult(client.PromptWithBehavior(ctx, prompt.Text, images, streamingBehavior(prompt.Delivery)))
 	default:
-		return promptResult(client.Client.Prompt(ctx, prompt.Text, images))
+		return promptResult(client.Client.Prompt(ctx, prompt.Text, images, prompt.KeepDraft))
 	}
 }
 

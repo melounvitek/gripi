@@ -78,7 +78,7 @@ func TestClientUsesNativeFakePiRPCWithoutRewritingSessionOnReads(t *testing.T) {
 		t.Fatalf("bash events = %#v", bashEvents)
 	}
 
-	response, err := client.Prompt(ctx, "integration prompt", nil)
+	response, err := client.Prompt(ctx, "integration prompt", nil, false)
 	if err != nil || response["success"] != true {
 		t.Fatalf("prompt = %#v, %v", response, err)
 	}
@@ -1402,7 +1402,7 @@ func TestClientTimesOutBlockedPipeWritesWithoutLeakingRequest(t *testing.T) {
 	client := NewClient(stdinWriter, stdoutReader, nil, ClientOptions{RequestTimeout: 20 * time.Millisecond})
 	t.Cleanup(func() { _ = client.Close(); _ = stdinReader.Close(); _ = stdoutWriter.Close() })
 	started := time.Now()
-	_, err = client.Prompt(context.Background(), strings.Repeat("blocked", 1<<20), nil)
+	_, err = client.Prompt(context.Background(), strings.Repeat("blocked", 1<<20), nil, false)
 	var timeout *agent.RequestTimeoutError
 	if !errors.As(err, &timeout) || time.Since(started) > time.Second {
 		t.Fatalf("blocked write = %v after %s", err, time.Since(started))
