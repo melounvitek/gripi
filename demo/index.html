@@ -1044,7 +1044,8 @@
     .picker-row[aria-selected="true"] { background: var(--accent-tint-04); }
     /* The cursor follows focus, so it already marks the focused row. */
     .picker-row[aria-selected="true"]:focus-visible { outline: none; }
-    .model-picker-row { grid-template-columns: 2ch 2ch minmax(0, 1fr); }
+    .model-picker-row { grid-template-columns: 2ch 2ch minmax(0, 1fr) auto; }
+    .model-picker-default { padding-left: 1ch; font-size: 0.8rem; color: var(--muted); }
     .model-picker-row[aria-selected="true"], .picker-option[aria-selected="true"] { color: var(--accent); }
     .model-picker-provider { color: var(--muted); }
     .model-picker-status, .model-picker-legacy { margin: 0; overflow-wrap: anywhere; }

@@ -135,6 +135,7 @@ let modelSettingsScope = "all";
 let modelSettingsActiveIndex = 0;
 let modelSettingsPending = false;
 let modelSettingsCurrentModel = null;
+let modelSettingsDefaultModel = null;
 let modelSettingsCurrentThinking = "off";
 let modelSettingsPreferredThinking = "off";
 let modelSettingsContextTokens = null;
@@ -730,7 +731,9 @@ function renderModelSettingsModels() {
   if (!list) return;
   const query = search?.value.trim() || "";
   const currentKey = modelSettingsKey(modelSettingsCurrentModel || {});
-  modelSettingsVisibleModels = matchingPickerModels(modelSettingsScope === "scoped" ? modelSettingsScopedModels : modelSettingsModels, query);
+  const defaultKey = modelSettingsKey(modelSettingsDefaultModel || {});
+  const models = modelSettingsScope === "scoped" ? modelSettingsScopedModels : modelSettingsModels;
+  modelSettingsVisibleModels = matchingPickerModels(models, query, modelSettingsDefaultModel);
   list.replaceChildren(...modelSettingsVisibleModels.map((model, index) => {
     const row = document.createElement("button");
     row.type = "button";
@@ -753,6 +756,12 @@ function renderModelSettingsModels() {
     const label = document.createElement("span");
     label.append(model.id || "Unknown model", " ", provider);
     row.append(cursor, check, label);
+    if (modelSettingsKey(model) === defaultKey) {
+      const marker = document.createElement("span");
+      marker.className = "model-picker-default";
+      marker.textContent = "default";
+      row.append(marker);
+    }
     row.addEventListener("click", () => setModelSettingsCursor(index));
     return row;
   }));
@@ -800,7 +809,8 @@ async function loadModelSettings(modal, operation) {
     document.querySelector("[data-model-save]").hidden = !payload.canSaveDefault;
     document.querySelector("[data-model-legacy]").hidden = payload.sessionOnly;
     document.querySelector("[data-model-apply] span").textContent = payload.sessionOnly ? "Use for session" : "Apply";
-    modelSettingsModels = sortedPickerModels(models, modelSettingsCurrentModel);
+    modelSettingsDefaultModel = payload.defaultModel;
+    modelSettingsModels = sortedPickerModels(models, modelSettingsCurrentModel, modelSettingsDefaultModel);
     modelSettingsScopedModels = scopedPickerModels(models, payload.scopedModels);
     modelSettingsPending = false;
     syncModelSettingsControls();
@@ -872,14 +882,21 @@ async function applyModelSettings(saveDefault) {
 
 function handleModelSettingsKey(event) {
   if (document.querySelector('[data-modal="model-settings-modal"]')?.hidden !== false) return;
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.defaultPrevented || event.isComposing) return;
+  if (isCtrlOrMetaShortcut(event, "s") && !event.shiftKey) {
+    event.preventDefault();
+    if (!event.repeat) document.querySelector("[data-model-save]:not([hidden])")?.click();
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
   const inSearch = event.target.matches?.("[data-model-search]");
   const count = modelSettingsVisibleModels.length;
   if (modelSettingsPending) return;
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
+    if (!inSearch) document.querySelector("[data-model-search]").focus({ preventScroll: true });
     if (count) setModelSettingsCursor((modelSettingsActiveIndex + (event.key === "ArrowDown" ? 1 : count - 1)) % count);
-  } else if (event.key === "Enter" && inSearch && !event.isComposing) {
+  } else if (event.key === "Enter" && (inSearch || event.target.closest("[data-model-list]"))) {
     event.preventDefault();
     document.querySelector("[data-model-apply]").click();
   } else if (event.key === "Tab" && !event.shiftKey && inSearch && modelSettingsScopedModels.length) {

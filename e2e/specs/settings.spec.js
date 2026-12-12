@@ -96,6 +96,18 @@ test("change the model and thinking level", async ({ page }) => {
   await dialog.getByRole("button", { name: "Use & set Pi default" }).click();
   expect((await saved).ok()).toBe(true);
   await expect(dialog).toBeHidden();
+  await modelButton.click();
+  await expect(dialog.getByRole("option", { selected: true })).toContainText("default");
+  await page.keyboard.type("fxtr");
+  await expect(options).toHaveCount(1);
+  await page.keyboard.press("Control+s");
+  await expect(dialog).toBeHidden();
+  await expect(modelButton).toContainText("e2e/fixture-model (high)");
+  await modelButton.click();
+  await page.keyboard.type("default");
+  await expect(options).toHaveCount(1);
+  await expect(options).toContainText("fixture-model");
+  await page.keyboard.press("Escape");
   await composer.focus();
   await expect(editor).toHaveCSS("border-top-color", "rgb(178, 148, 187)");
 });

@@ -244,6 +244,10 @@ test("model picker lists follow Pi CLI's scope, order, and search", () => {
   assert.deepEqual(ids(sortedPickerModels(models, null)), ["claude-opus-5-5", "gpt-6-astra", "gpt-6.1-sol"]);
   assert.deepEqual(ids(matchingPickerModels(models, " CODEX/gpt  sol ")), ["gpt-6.1-sol"]);
   assert.deepEqual(ids(matchingPickerModels(models, "opus 5.5")), ["claude-opus-5-5"]);
+  assert.deepEqual(ids(sortedPickerModels(models, models[2], models[0])), ["gpt-6.1-sol", "gpt-6-astra", "claude-opus-5-5"]);
+  assert.deepEqual(ids(matchingPickerModels(models, "default", models[1])), ["claude-opus-5-5"]);
+  assert.deepEqual(ids(matchingPickerModels(models, "cdx gp61")), ["gpt-6.1-sol"]);
+  assert.deepEqual(ids(matchingPickerModels([...models, { id: "op5", provider: "local" }], "op5")), ["op5", "claude-opus-5-5"]);
 });
 
 test("the GitHub block keeps the lines that are not saved yet and the comments of their groups", () => {
