@@ -708,6 +708,14 @@
     :is(.message--user, .message[data-final-assistant-response="true"]) > .message-header { display: flex; order: 1; margin-top: 0.4rem; }
     .message--user { background: var(--user-msg); color: var(--text); }
     .message--assistant { color: var(--copy); }
+    .reply-choices { display: none; }
+    .conversation-panel:has(.composer-state:is([data-state="idle"], [data-state="done"], [data-state="success"]))
+      :is(#live-output, .conversation-scroll:not(:has(#live-output article))) > article:last-of-type[data-final-assistant-response="true"] .reply-choices {
+      display: flex; flex-wrap: wrap; gap: 0.5rem;
+    }
+    .reply-choices button { max-width: 100%; min-height: 44px; margin: 0; padding: 0.4rem 0.75rem; border: 1px solid var(--border-strong); border-radius: 0.25rem; background: var(--panel-soft); color: var(--text); font: 0.875rem var(--mono); letter-spacing: normal; text-transform: none; }
+    .reply-choices button b { color: var(--accent-bright); }
+    @media (hover: hover) { .reply-choices button:hover { border-color: var(--accent); } }
     .message--thinking { color: var(--muted); }
     .message--tool-preparation { background: var(--tool-pending); color: var(--muted); }
     .message--status { color: var(--muted); }

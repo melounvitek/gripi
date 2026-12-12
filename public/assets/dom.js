@@ -91,7 +91,15 @@ export function enhanceMarkdown(root, document = root?.ownerDocument || globalTh
     for (const link of links) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = link.textContent;
+      const label = link.textContent;
+      const prefix = label.match(/^[A-Z]\. /)?.[0];
+      if (prefix) {
+        const letter = document.createElement("b");
+        letter.textContent = prefix;
+        button.append(letter, label.slice(prefix.length));
+      } else {
+        button.textContent = label;
+      }
       link.replaceWith(button);
     }
   });

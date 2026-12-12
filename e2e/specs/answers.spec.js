@@ -21,6 +21,7 @@ test("short answers follow the explanation live and after reload", async ({ page
   const requests = [];
   await page.route("**/prompt", (route) => { requests.push(route); });
   await question.getByRole("button", { name: "A. Run a pilot" }).click();
+  await question.getByRole("button", { name: "B. Launch for all", includeHidden: true }).evaluate((button) => button.click());
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0].request().postData()).not.toContain("apple-touch-icon.png");
   await expect(editor).toBeEditable();
@@ -29,7 +30,39 @@ test("short answers follow the explanation live and after reload", async ({ page
   await requests[0].continue();
   await expectRunFinished(page);
   await expect(message(page, "user", "A. Run a pilot")).toHaveCount(1);
+  expect(requests).toHaveLength(1);
   await expect(editor).toHaveValue("Edited while sending");
   await expect(page.locator(".attachment-tray")).toContainText("apple-touch-icon.png");
   await expect(question.getByRole("button", { name: "B. Launch for all" })).toBeHidden();
+  await page.reload();
+  await expect(question.getByRole("button", { name: "A. Run a pilot" })).toBeHidden();
+});
+
+test.describe("touch answers", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+  test("the first tap sends once and a failed send leaves the draft usable", async ({ page }) => {
+    await page.goto("/?show_all_sessions=1");
+    await page.locator('label[aria-label="Open sessions"]').tap();
+    await selectSession(page, sessions.answers);
+    await sendPrompt(page, prompts.choices);
+    await expectRunFinished(page);
+    const editor = page.getByLabel("Message to Pi");
+    await editor.fill("Try a gradual rollout instead");
+    let attempts = 0;
+    await page.route("**/prompt", async (route) => {
+      attempts++;
+      await route.fulfill({ status: 400, json: { error: "Answer refused" } });
+    });
+    const answer = page.getByRole("button", { name: "B. Launch for all" });
+    await answer.tap();
+    await expect(message(page, "assistant", "Answer refused")).toBeVisible();
+    await expect(answer).toBeHidden();
+    expect(attempts).toBe(1);
+    await expect(editor).toHaveValue("Try a gradual rollout instead");
+    await page.unroute("**/prompt");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expectRunFinished(page);
+    await expect(message(page, "user", "Try a gradual rollout instead")).toBeVisible();
+  });
 });
