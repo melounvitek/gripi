@@ -2773,10 +2773,15 @@ function resetCommandSelection() {
 
 function filterCommandsFromPrompt() {
   if (!commandList || !promptTextarea) return;
-  commandList.querySelectorAll(".command-list h3").forEach((heading) => { heading.hidden = false; });
   const query = promptTextarea.value.startsWith("/") ? promptTextarea.value.slice(1).trim().toLowerCase() : "";
   commandList.querySelectorAll(".command").forEach((command) => {
     command.hidden = query && !command.dataset.commandName.toLowerCase().includes(query);
+  });
+  // A group's commands follow its heading, which hides when none of them match.
+  commandList.querySelectorAll(".command-list h3").forEach((heading) => {
+    let next = heading.nextElementSibling;
+    while (next?.matches(".command[hidden]")) next = next.nextElementSibling;
+    heading.hidden = !next?.matches(".command");
   });
   highlightedCommandIndex = 0;
   updateHighlightedCommand();
