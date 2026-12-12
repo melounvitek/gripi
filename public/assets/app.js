@@ -730,12 +730,19 @@ function setModelSettingsCursor(index) {
   renderModelPreview(model);
 }
 
+function markCurrentModel(list) {
+  list.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  const key = modelSettingsKey(modelSettingsCurrentModel || {});
+  const index = modelSettingsVisibleModels.findIndex((model) => modelSettingsKey(model) === key);
+  list.children[index]?.setAttribute("aria-current", "true");
+  return index;
+}
+
 function renderModelSettingsModels() {
   const list = document.querySelector("[data-model-list]");
   const search = document.querySelector("[data-model-search]");
   if (!list) return;
   const query = search?.value.trim() || "";
-  const currentKey = modelSettingsKey(modelSettingsCurrentModel || {});
   const defaultKey = modelSettingsKey(modelSettingsDefaultModel || {});
   const models = modelSettingsScope === "scoped" ? modelSettingsScopedModels : modelSettingsModels;
   modelSettingsVisibleModels = matchingPickerModels(models, query, modelSettingsDefaultModel);
@@ -746,7 +753,6 @@ function renderModelSettingsModels() {
     row.id = `model-picker-option-${index}`;
     row.tabIndex = -1;
     row.setAttribute("role", "option");
-    if (modelSettingsKey(model) === currentKey) row.setAttribute("aria-current", "true");
     const cursor = document.createElement("span");
     cursor.className = "picker-cursor";
     cursor.textContent = "→";
@@ -777,7 +783,8 @@ function renderModelSettingsModels() {
     return;
   }
   // Like Pi CLI: a search starts at its first match, otherwise the cursor rests on the current model.
-  setModelSettingsCursor(query ? 0 : Math.max(0, modelSettingsVisibleModels.findIndex((model) => modelSettingsKey(model) === currentKey)));
+  const current = markCurrentModel(list);
+  setModelSettingsCursor(query ? 0 : Math.max(0, current));
 }
 
 function setModelSettingsScope(scope) {
@@ -885,10 +892,7 @@ async function applyModelSettings(saveDefault) {
       liveStatusModel = [payload.model.provider, payload.model.id].join("/");
       liveStatusThinking = payload.thinking;
       renderModelStatus();
-      if (!response.ok) {
-        modal.querySelector('[data-model-list] [aria-current]')?.removeAttribute("aria-current");
-        modal.querySelector('[data-model-list] [aria-selected="true"]')?.setAttribute("aria-current", "true");
-      }
+      if (!response.ok) markCurrentModel(modal.querySelector("[data-model-list]"));
     }
     if (!response.ok || !payload?.model) throw new Error(payload?.error || "Could not apply model settings.");
     closeModal(modal);

@@ -159,9 +159,17 @@ func ChooseForNewSession(ctx context.Context, client Client, status LiveStatus, 
 
 // apply gives the choices to a new client of the session, and returns the session's ID there.
 func (choices unsavedChoices) apply(ctx context.Context, client Client) (string, error) {
-	if models, ok := client.(ModelSelector); ok && choices.status.Provider != "" && choices.status.ModelID != "" {
-		if _, err := models.SetModel(ctx, choices.status.Provider, choices.status.ModelID, choices.status.ThinkingLevel); err != nil {
+	want := choices.status
+	if models, ok := client.(ModelSelector); ok && want.Provider != "" && want.ModelID != "" {
+		// An older Pi can start on the same defaults but cannot safely reapply them.
+		current, err := client.LiveStatus(ctx)
+		if err != nil {
 			return "", err
+		}
+		if current.Provider != want.Provider || current.ModelID != want.ModelID || current.ThinkingLevel != want.ThinkingLevel {
+			if _, err := models.SetModel(ctx, want.Provider, want.ModelID, want.ThinkingLevel); err != nil {
+				return "", err
+			}
 		}
 	}
 	if renamer, ok := client.(Renamer); ok && choices.name != "" {

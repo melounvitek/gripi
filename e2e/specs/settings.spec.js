@@ -44,7 +44,7 @@ test("open on an unscoped current model and preserve the preferred thinking leve
   await expect(high).toHaveAttribute("aria-pressed", "true");
 });
 
-test("a failed default save keeps the applied model visible and selected for retry", async ({ page }) => {
+test("a failed default save marks Pi's effective model and keeps the preview for retry", async ({ page }) => {
   await page.goto("/");
   await selectSession(page, sessions.settings);
   const dialog = page.getByRole("dialog", { name: "Model & thinking" });
@@ -57,7 +57,8 @@ test("a failed default save keeps the applied model visible and selected for ret
   await page.route("**/sessions/model_settings", async (route) => {
     await saving;
     await route.fulfill({ status: 422, json: {
-      model: { provider: "e2e", id: "contract-model" }, thinking: "medium", error: "Could not save default",
+      // An extension changed Pi's model after selection, before the default could be saved.
+      model: { provider: "e2e", id: "fixture-model" }, thinking: "high", error: "Could not save default",
     } });
   });
   await dialog.getByRole("button", { name: "Use & set Pi default" }).click();
@@ -65,8 +66,9 @@ test("a failed default save keeps the applied model visible and selected for ret
   await expect(dialog.getByRole("button", { name: "all" })).toBeDisabled();
   release();
   await expect(dialog.getByRole("status")).toHaveText("Could not save default");
-  await expect(open).toContainText("contract-model");
-  await expect(dialog.getByRole("option", { selected: true })).toHaveAttribute("aria-current", "true");
+  await expect(open).toContainText("fixture-model (high)");
+  await expect(dialog.getByRole("option", { name: /fixture-model/ })).toHaveAttribute("aria-current", "true");
+  await expect(dialog.getByRole("option", { selected: true })).toContainText("contract-model");
 });
 
 test("change the model and thinking level", async ({ page }) => {
