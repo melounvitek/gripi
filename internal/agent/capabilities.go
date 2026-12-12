@@ -163,6 +163,7 @@ type ModelSettings struct {
 	ScopedModels   json.RawMessage
 	DefaultModel   json.RawMessage
 	CanSaveDefault bool
+	ContextTokens  json.RawMessage
 }
 
 type ModelChoice struct {

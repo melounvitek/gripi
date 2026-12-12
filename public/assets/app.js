@@ -137,6 +137,7 @@ let modelSettingsPending = false;
 let modelSettingsCurrentModel = null;
 let modelSettingsCurrentThinking = "off";
 let modelSettingsPreferredThinking = "off";
+let modelSettingsContextTokens = null;
 let modelSettingsOperationGeneration = 0;
 let thinkingCyclePending = false;
 let pendingImages = [];
@@ -666,7 +667,28 @@ function setModelSettingsStatus(message, error = false) {
   status.classList.toggle("is-error", error);
 }
 
-function renderThinkingOptions(model) {
+const contextNumber = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
+
+function renderModelPreview(model) {
+  document.querySelector("[data-model-inputs]").textContent = (model?.input || []).map((type) => type === "image" ? "images" : type).join(" + ");
+  const context = document.querySelector("[data-model-context]");
+  const limit = model?.contextWindow;
+  context.hidden = !(limit > 0);
+  if (!context.hidden) {
+    const format = (value) => contextNumber.format(value).replace("K", "k");
+    const tokens = modelSettingsContextTokens;
+    const known = Number.isFinite(tokens);
+    const meter = context.querySelector("progress");
+    meter.hidden = !known;
+    if (known) {
+      meter.max = limit;
+      meter.value = tokens;
+    }
+    context.classList.toggle("is-over", known && tokens > limit);
+    context.querySelector("[data-model-usage]").textContent = known ? `~${format(tokens)} / ${format(limit)}` : `${format(limit)} context`;
+    context.querySelector("[data-model-remaining]").textContent = !known ? "" : tokens > limit ? `~${format(tokens - limit)} over limit` : `~${format(limit - tokens)} left`;
+  }
+
   const container = document.querySelector("[data-thinking-levels]");
   container.replaceChildren();
   document.querySelector("[data-thinking-options]").hidden = !model?.reasoning;
@@ -699,7 +721,7 @@ function setModelSettingsCursor(index) {
   const count = modelSettingsVisibleModels.length;
   // Like Pi CLI, show the position only once the list is too long to see at a glance.
   setModelSettingsStatus(`${model.name || model.id}${count > 10 ? ` (${index + 1}/${count})` : ""}`);
-  renderThinkingOptions(model);
+  renderModelPreview(model);
 }
 
 function renderModelSettingsModels() {
@@ -736,7 +758,7 @@ function renderModelSettingsModels() {
   }));
   search?.removeAttribute("aria-activedescendant");
   if (!modelSettingsVisibleModels.length) {
-    renderThinkingOptions(null);
+    renderModelPreview(null);
     setModelSettingsStatus("No matching models");
     return;
   }
@@ -774,6 +796,7 @@ async function loadModelSettings(modal, operation) {
     modelSettingsCurrentModel = payload.state?.model || null;
     modelSettingsCurrentThinking = payload.state?.thinkingLevel || "off";
     modelSettingsPreferredThinking = modelSettingsCurrentThinking;
+    modelSettingsContextTokens = payload.contextTokens;
     document.querySelector("[data-model-save]").hidden = !payload.canSaveDefault;
     document.querySelector("[data-model-legacy]").hidden = payload.sessionOnly;
     document.querySelector("[data-model-apply] span").textContent = payload.sessionOnly ? "Use for session" : "Apply";

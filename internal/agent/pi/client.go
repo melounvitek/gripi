@@ -431,6 +431,7 @@ func (client *Client) ModelSettings(ctx context.Context) (agent.ModelSettings, e
 	return agent.ModelSettings{
 		State: encoded(state), Models: encoded(models), ScopedModels: encoded(scoped),
 		DefaultModel: encoded(data["defaultModel"]), CanSaveDefault: data["canSaveDefault"] == true,
+		ContextTokens: encoded(data["contextTokens"]),
 	}, nil
 }
 

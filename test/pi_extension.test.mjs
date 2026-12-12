@@ -394,7 +394,8 @@ test("model bridge reads and saves only Pi's global default without changing sco
     const save = (id, model) => pi.bridgeRequest("gripi_save_default", id, model);
     const getState = async (id) => (await pi.request(id, { type: "get_state" })).data;
     const state = await getState("before");
-    const scoped = { ok: true, models: [fakeModel], canSaveDefault: true };
+    const usage = (await pi.request("stats", { type: "get_session_stats" })).data.contextUsage;
+    const scoped = { ok: true, models: [fakeModel], canSaveDefault: true, contextTokens: usage.tokens };
     assert.deepEqual(await models("a1"), { ...scoped, defaultModel: null });
 
     const external = { ...initial, defaultProvider: "global", defaultModel: "global-model", modelThinkingLevels: { "fake/fake-1": "low" } };
@@ -457,12 +458,13 @@ export const VERSION = ${JSON.stringify(version)};
 export const SettingsManager = { create: (cwd, _agentDir, options) => NativeSettingsManager.create(cwd, ${JSON.stringify(directory)}, options) };`);
     const commands = await loadTreeExtension(stub);
     const scopedModels = version === "0.81.1" ? undefined : [{ model: { ...fakeModel, name: "Fake 1" }, thinkingLevel: "high" }];
-    const ctx = { cwd: directory, model: fakeModel, scopedModels, isIdle: () => true };
+    const ctx = { cwd: directory, model: fakeModel, scopedModels, getContextUsage: () => ({ tokens: null }) };
     assert.deepEqual(await bridge(commands, "gripi_scoped_models", {}, undefined, ctx), {
       ok: true,
       ...(scopedModels ? { models: [fakeModel] } : {}),
       defaultModel: { provider: "original", id: "original-model" },
       canSaveDefault: supported,
+      contextTokens: null,
     });
     if (!supported) {
       const save = await bridge(commands, "gripi_save_default", fakeModel, undefined, ctx);

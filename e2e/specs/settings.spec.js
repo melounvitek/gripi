@@ -2,6 +2,27 @@ import { expect, test } from "@playwright/test";
 import { sessions } from "../support/contract.mjs";
 import { selectSession } from "../support/ui.mjs";
 
+test("preview warns about a smaller context and doesn't assume unknown usage is zero", async ({ page }) => {
+  await page.goto("/");
+  await selectSession(page, sessions.settings);
+  let contextTokens = 145000;
+  await page.route("**/sessions/model_settings?*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ json: { ...await response.json(), contextTokens } });
+  });
+  const open = page.getByRole("button", { name: "Open model and thinking settings" });
+  const dialog = page.getByRole("dialog", { name: "Model & thinking" });
+  await open.click();
+  await expect(dialog.getByText("~17k over limit")).toBeVisible();
+  await dialog.getByRole("option", { name: /contract-model/ }).click();
+  await expect(dialog.getByText("~55k left")).toBeVisible();
+  await page.keyboard.press("Escape");
+  contextTokens = null;
+  await open.click();
+  await expect(dialog.getByText("128k context")).toBeVisible();
+  await expect(dialog.getByRole("progressbar")).toBeHidden();
+});
+
 test("change the model and thinking level", async ({ page }) => {
   await page.goto("/");
   await selectSession(page, sessions.settings);
@@ -23,6 +44,8 @@ test("change the model and thinking level", async ({ page }) => {
   await expect(options).toHaveText([/fixture-model \[e2e\]/, /contract-model \[e2e\]/]);
   await expect(dialog.getByRole("option", { selected: true })).toHaveAttribute("aria-current", "true");
   await expect(status).toHaveText("Fixture Model");
+  await expect(dialog.getByRole("progressbar")).toHaveAttribute("value", "150");
+  await expect(dialog.getByText("~150 / 128k")).toBeVisible();
 
   // Tab switches the scope, search narrows it, and Escape leaves the settings alone.
   await page.keyboard.press("Tab");
@@ -47,6 +70,8 @@ test("change the model and thinking level", async ({ page }) => {
   await page.keyboard.press("ArrowUp");
   await expect(dialog.getByRole("option", { selected: true })).toContainText("contract-model");
   await expect(status).toHaveText("Contract Model");
+  await expect(dialog.getByText("text + images")).toBeVisible();
+  await expect(dialog.getByRole("progressbar")).toHaveAttribute("max", "200000");
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(modelButton).toContainText("e2e/contract-model (medium)");

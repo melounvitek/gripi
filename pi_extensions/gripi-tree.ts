@@ -475,6 +475,7 @@ export default function (pi: ExtensionAPI) {
       models: ctx.scopedModels?.map(({ model }) => ({ provider: model.provider, id: model.id })),
       defaultModel: typeof provider === "string" && provider && typeof id === "string" && id ? { provider, id } : null,
       canSaveDefault,
+      contextTokens: ctx.getContextUsage()?.tokens ?? null,
     };
   });
 

@@ -581,7 +581,7 @@ func (app *application) modelSettings(response http.ResponseWriter, request *htt
 	writeJSON(response, map[string]any{
 		"state": settings.State, "models": settings.Models, "scopedModels": settings.ScopedModels,
 		"defaultModel": settings.DefaultModel, "canSaveDefault": settings.CanSaveDefault && worker == nil,
-		"sessionOnly": settings.CanSaveDefault,
+		"sessionOnly": settings.CanSaveDefault, "contextTokens": settings.ContextTokens,
 	})
 }
 

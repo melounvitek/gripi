@@ -533,7 +533,7 @@ function acceptTreeBridge(command) {
   } else if (name === "gripi_scoped_models") {
     // controls-project stands for Pi without enabledModels, where nothing is scoped.
     const scoped = path.basename(header?.cwd || "") === "controls-project" ? [] : fakeModels().slice(0, 2);
-    emitTreeBridge(name, requestId, { ok: true, models: scoped.map(({ provider, id }) => ({ provider, id })), defaultModel, canSaveDefault: true });
+    emitTreeBridge(name, requestId, { ok: true, models: scoped.map(({ provider, id }) => ({ provider, id })), defaultModel, canSaveDefault: true, contextTokens: sessionStats().contextUsage.tokens });
   } else if (name === "gripi_save_default") {
     if (model.provider !== payload.provider || model.id !== payload.id) throw new Error("Not the active model");
     defaultModel = { provider: model.provider, id: model.id };
