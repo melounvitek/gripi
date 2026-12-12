@@ -21,6 +21,7 @@ export const sessions = {
   markdownFenceDesktop: "E2E Markdown Fence Desktop",
   markdownFenceMobile: "E2E Markdown Fence Mobile",
   markdownHeadings: "E2E Markdown Headings Desktop",
+  answers: "E2E Clickable Answers",
   toolSummary: "E2E Tool Summary Desktop",
   toolReload: "E2E Tool Reload Desktop",
   markRead: "E2E Mark Read Desktop",
