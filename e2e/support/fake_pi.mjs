@@ -449,7 +449,12 @@ function acceptPrompt(command) {
   else if (command.message === prompts.choices) reply = replies.choices;
   else if (command.message === prompts.sessionLink) reply = replies.sessionLink;
 
-  if (command.message === prompts.imageRead) {
+  if (command.message === prompts.unfinishedChoices) {
+    const partial = assistantMessage([{ type: "text", text: replies.choices }], "stop");
+    emit({ type: "message_start", message: { ...partial, content: [] } });
+    emit({ type: "message_update", message: partial });
+    schedule(1500, () => finishAssistant({ ...partial, content: [{ type: "text", text: `${replies.choices}\n\nNo selection needed.` }] }));
+  } else if (command.message === prompts.imageRead) {
     schedule(120, () => completeWithImageRead(reply));
   } else if (command.message === prompts.longCommand) {
     schedule(120, () => completeWithTool(reply, { command: tool.longCommand, initialCommand: "pi --no-session", initialCommandDelay: 750, resultDelay: 1500, completionDelay: 1200 }));

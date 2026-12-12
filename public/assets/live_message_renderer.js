@@ -160,6 +160,7 @@ export class LiveMessageRenderer {
     delete message.dataset.optimistic;
     delete message.dataset.optimisticText;
     delete message.dataset.optimisticImageCount;
+    return message;
   }
 
   releaseMessageImageObjectURLs(root) {
@@ -222,6 +223,7 @@ export class LiveMessageRenderer {
     if (options.finalAssistantResponse) article.dataset.finalAssistantResponse = "true";
     if (options.optimistic) {
       article.dataset.optimistic = "true";
+      if (options.keepDraft) article.dataset.keepDraft = "";
       article.dataset.optimisticText = options.optimisticText ?? text;
       article.dataset.optimisticImageCount = String(options.images?.length || 0);
     }

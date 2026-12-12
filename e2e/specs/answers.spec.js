@@ -38,6 +38,41 @@ test("short answers follow the explanation live and after reload", async ({ page
   await expect(question.getByRole("button", { name: "A. Run a pilot" })).toBeHidden();
 });
 
+test("a partial choice row stays inactive while the final Markdown is in flight", async ({ page }) => {
+  await page.goto("/");
+  await selectSession(page, sessions.answers);
+  let finalRender;
+  await page.route("**/markdown", (route) => {
+    if (route.request().postData().includes("No selection needed")) finalRender = route;
+    else return route.continue();
+  });
+  await sendPrompt(page, prompts.unfinishedChoices);
+  const question = message(page, "assistant", "How should we roll this out?").last();
+  await expectRunFinished(page);
+  await expect.poll(() => !!finalRender).toBe(true);
+  await expect(page.locator("#live-output .reply-choices")).toBeAttached();
+  await expect(question.getByRole("button", { name: "A. Run a pilot" })).toBeHidden();
+  await finalRender.continue();
+  await expect(question).toContainText("No selection needed.");
+});
+
+test("a delayed Pi refusal does not put the clicked answer into the draft", async ({ page }) => {
+  await page.goto("/");
+  await selectSession(page, sessions.answers);
+  await sendPrompt(page, prompts.choices);
+  await expectRunFinished(page);
+  const editor = page.getByLabel("Message to Pi");
+  await editor.fill("Keep this draft");
+  await page.route("**/prompt", (route) => route.fulfill({ json: { running: true } }));
+  await page.getByRole("button", { name: "B. Launch for all" }).click();
+  await expect(page.locator(".composer-state")).toHaveAttribute("data-state", "running");
+  await page.route("**/events?*", (route) => route.fulfill({ json: { events: [
+    { type: "prompt_refused", editorText: "B. Launch for all", error: "Pi refused the answer" }
+  ] } }), { times: 1 });
+  await expect(message(page, "error", "Pi refused the answer")).toBeVisible();
+  await expect(editor).toHaveValue("Keep this draft");
+});
+
 test.describe("touch answers", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 

@@ -125,6 +125,7 @@ export const prompts = {
   markdownFence: "Show code fences with application class languages",
   markdownHeadings: "Show headings named like application elements",
   choices: "Offer rollout choices",
+  unfinishedChoices: "Continue after offering rollout choices",
   extension: "Ask me for release approval",
   extensionRace: "Exercise queued extension requests",
   extensionKinds: "Ask with every extension dialog",

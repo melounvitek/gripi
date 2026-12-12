@@ -397,7 +397,7 @@ function handleSessionSearchShortcut(event) {
 function commandPaletteCommands() {
   const row = sidebarController.element?.querySelector('.session-row[data-current="true"]');
   const target = row && sessionActionsController.targetFor(row);
-  const writable = promptTextarea && !promptTextarea.disabled;
+  const writable = canSubmitPrompt();
   const running = composerState?.dataset.state === "running";
   const working = ["running", "bash", "sending", "stopping"].includes(composerState?.dataset.state);
   // Hermes has none of Pi's session commands, and Gripi cannot rename its sessions.
@@ -458,7 +458,7 @@ function commandPaletteCommands() {
 // Pi's skills, prompt templates and extension commands, from the list the composer shows under "/".
 async function piPaletteCommands() {
   const url = commandList?.dataset.commandsUrl;
-  if (!url || !promptTextarea || promptTextarea.disabled) return [];
+  if (!url || !canSubmitPrompt()) return [];
   const response = await fetch(url);
   if (!response.ok) return [];
   const list = document.createElement("template");
@@ -473,7 +473,7 @@ async function piPaletteCommands() {
 
 // As Pi CLI runs a command entered on its own: with no arguments, steered in while Pi works.
 function runPaletteCommand(command) {
-  if (!promptTextarea || promptTextarea.disabled) return;
+  if (!canSubmitPrompt()) return;
   sendPrompt(command, composerState?.dataset.state === "running" ? "steer" : null, { composer: false });
 }
 
@@ -1710,9 +1710,9 @@ function renderEvent(event) {
   if (event.type === "prompt_refused") {
     // The prompt's run never started, though the page may have taken it for started.
     liveAgentRunning = event.agentRunning === true;
-    liveMessageRenderer.markOptimisticUserMessageFailed(event.editorText);
+    const failed = liveMessageRenderer.markOptimisticUserMessageFailed(event.editorText);
     renderErrorEvent(event);
-    handBackToComposer(event.editorText, event.images);
+    if (!failed?.hasAttribute("data-keep-draft")) handBackToComposer(event.editorText, event.images);
     return;
   }
 
@@ -2327,10 +2327,14 @@ async function sendPromptRequest(action, formData, { retryCancelled, onRetry }) 
   }
 }
 
+function canSubmitPrompt() {
+  return promptTextarea && !promptTextarea.disabled && composerState?.dataset.state !== "sending";
+}
+
 async function submitPrompt(event) {
   event.preventDefault();
 
-  if (promptTextarea?.disabled || composerState?.dataset.state === "sending") return;
+  if (!canSubmitPrompt()) return;
 
   const rawMessage = promptTextarea.value;
   // Hermes reads ! and / itself.
@@ -2393,7 +2397,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true, keep
       liveMessageRenderer.resetLiveAssistantTracking();
       document.querySelectorAll(".tree-position-banner").forEach((banner) => banner.remove());
       const optimisticImages = submittedImageFiles.map((file) => ({ src: URL.createObjectURL(file), alt: file.name || "Attached image" }));
-      liveMessageRenderer.appendMessage("user", message || `[${imageAttachmentLabel(submittedImageFiles.length)}]`, true, true, new Date(), { optimistic: true, optimisticText: message, images: optimisticImages });
+      liveMessageRenderer.appendMessage("user", message || `[${imageAttachmentLabel(submittedImageFiles.length)}]`, true, true, new Date(), { optimistic: true, optimisticText: message, keepDraft: !composer, images: optimisticImages });
     }
     resetEventPollBackoff();
     scheduleNextEventPoll(0);
@@ -2481,7 +2485,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true, keep
     const result = await sendPromptRequest(promptForm.action, formData, {
       retryCancelled: () => stopHandlingChangedSubmittedView() || submittedPromptSuperseded(),
       onRetry: () => {
-        setComposerState("sending", "Waiting to send…");
+        setComposerState("sending", "Waiting to send…", { keepDraftEditable });
         showStatus("Waiting to send…", true);
       }
     });
@@ -3916,7 +3920,7 @@ document.addEventListener("click", async (event) => {
 // An agent's link to another session, which the gripi skill tells it how to write, opens the session in place.
 document.addEventListener("click", (event) => {
   const answer = event.target.closest(".reply-choices button");
-  if (answer && answer.getClientRects().length && promptTextarea && !promptTextarea.disabled) {
+  if (answer && answer.getClientRects().length && canSubmitPrompt()) {
     sendPrompt(answer.textContent, null, { composer: false, keepDraftEditable: true });
     return;
   }
