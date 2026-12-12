@@ -96,6 +96,35 @@ test("the model picker previews and applies on first taps without raising the ke
   await expect(modelButton).toContainText("e2e/contract-model (off)");
 });
 
+for (const count of [6, 7]) {
+  test(`${count} thinking levels have their own row and wrap on narrow phones`, async ({ page }) => {
+    await page.goto("/");
+    await page.route("**/sessions/model_settings?*", async (route) => {
+      const settings = await (await route.fetch()).json();
+      for (const model of settings.models) {
+        model.thinkingLevelMap = { off: count === 6 ? null : "off", xhigh: "xhigh", max: "max" };
+      }
+      await route.fulfill({ json: settings });
+    });
+    await page.getByRole("button", { name: "Open model and thinking settings" }).tap();
+    const thinking = page.locator("[data-thinking-options]");
+    const levels = thinking.getByRole("button");
+    await expect(levels).toHaveCount(count);
+    for (const width of [416, 375, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const label = await thinking.getByText("Thinking", { exact: true }).boundingBox();
+      const rows = await levels.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+      expect(rows[0]).toBeGreaterThanOrEqual(label.y + label.height);
+      const wrap = width === 320 || (count === 7 && width === 375);
+      expect(rows.filter((y) => y === rows[0])).toHaveLength(wrap ? count - 3 : count);
+      expect(rows.at(-3)).toBe(rows.at(-1));
+    }
+    const max = thinking.getByRole("button", { name: "max" });
+    await max.tap();
+    await expect(max).toHaveAttribute("aria-pressed", "true");
+  });
+}
+
 test("a short screen scrolls the model list independently of preview and actions", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 600 });
   await page.goto("/");
