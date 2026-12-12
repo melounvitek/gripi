@@ -30,6 +30,27 @@ test("filter slash commands by name rather than description", async ({ page }) =
   await expect(matches).toHaveCount(2);
 });
 
+test("hide slash command groups without matches", async ({ page }) => {
+  await page.route("**/commands?**", (route) => route.fulfill({
+    contentType: "text/html",
+    body: `<details id="command-list" class="command-list" data-loaded="true">
+      <summary>Slash commands (3)</summary>
+      <h3>Extension commands</h3><div class="command" data-command-name="answer">/answer</div>
+      <h3>Prompt commands</h3><div class="command" data-command-name="review">/review</div>
+      <h3>Skill commands</h3><div class="command" data-command-name="skill:ship">/skill:ship</div>
+    </details>`
+  }));
+  await page.goto("/");
+  await selectSession(page, sessions.prompt);
+
+  const composer = page.getByLabel("Message to Pi");
+  const headings = page.locator(".command-list h3:visible");
+  await composer.fill("/ship");
+  await expect(headings).toHaveText(["Skill commands"]);
+  await composer.fill("/");
+  await expect(headings).toHaveText(["Extension commands", "Prompt commands", "Skill commands"]);
+});
+
 test("Enter applies a highlighted built-in slash command", async ({ page }) => {
   await page.goto("/");
   await selectSession(page, sessions.prompt);
