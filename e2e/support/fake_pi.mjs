@@ -446,6 +446,7 @@ function acceptPrompt(command) {
   else if (command.message === prompts.markdownRaw) reply = replies.markdownRaw;
   else if (command.message === prompts.markdownFence) reply = replies.markdownFence;
   else if (command.message === prompts.markdownHeadings) reply = replies.markdownHeadings;
+  else if (command.message === prompts.choices) reply = replies.choices;
   else if (command.message === prompts.sessionLink) reply = replies.sessionLink;
 
   if (command.message === prompts.imageRead) {

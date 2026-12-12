@@ -1,4 +1,4 @@
-import { enhanceMarkdownCodeBlocks, enhanceMessageLinks, revealGrowth } from "./dom.js";
+import { enhanceMarkdown, enhanceMessageLinks, revealGrowth } from "./dom.js";
 
 const USER_SCROLL_WINDOW_MS = 250;
 
@@ -918,7 +918,7 @@ export class ConversationController {
     const template = this.document.createElement("template");
     template.innerHTML = html;
     this.rememberMessageSources(template.content);
-    enhanceMarkdownCodeBlocks(template.content, this.document);
+    enhanceMarkdown(template.content, this.document);
     enhanceMessageLinks(template.content, this.document);
     const element = this.element;
     const bindingEpoch = this.bindingEpoch;

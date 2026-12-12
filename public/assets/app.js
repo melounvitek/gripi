@@ -47,7 +47,7 @@ import { CurrentSessionFindController } from "./current_session_find_controller.
 import { LiveMessageParser } from "./live_message_parser.js";
 import { LiveMessageRenderer } from "./live_message_renderer.js";
 import { ServerMarkdownRenderer } from "./server_markdown_renderer.js";
-import { activateToolOutputRegion, enhanceMarkdownCodeBlocks, enhanceMessageLinks, movePickerCursor } from "./dom.js";
+import { activateToolOutputRegion, enhanceMarkdown, enhanceMessageLinks, movePickerCursor } from "./dom.js";
 import { eventPollCurrent, eventPollingDelay } from "./polling.js";
 import { extensionUiRequestExpired, extensionUiResponseDisposition } from "./extension_ui.js";
 import { TreeSessionController } from "./tree_session_controller.js";
@@ -1914,7 +1914,7 @@ async function refreshSessionInBackground(controller, generation) {
   const incomingOutput = snapshot?.querySelector("#live-output");
   if (!incomingOutput) throw new Error("Missing conversation snapshot");
   conversationController.rememberMessageSources(snapshot);
-  enhanceMarkdownCodeBlocks(snapshot);
+  enhanceMarkdown(snapshot);
   enhanceMessageLinks(snapshot);
   await liveMessageRenderer.hydrateTerminalOutputs(snapshot, { notify: false });
   if (!current()) throw new Error("Session refresh superseded");
@@ -4089,7 +4089,7 @@ function initializeSessionView({ focus = true, scrollSnapshot = null, findQuery 
   workspaceAccessController.resume();
   if (liveOutput) {
     lastSessionSyncAt = Date.now();
-    enhanceMarkdownCodeBlocks(conversationScroll);
+    enhanceMarkdown(conversationScroll);
     enhanceMessageLinks(conversationScroll);
     resetEventCursor();
     // A new quick session's page asks for its status once its Pi is up.

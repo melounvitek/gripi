@@ -1,5 +1,5 @@
 import { THINKING_PLACEHOLDER } from "./constants.js";
-import { enhanceMarkdownCodeBlocks } from "./dom.js";
+import { enhanceMarkdown } from "./dom.js";
 
 // How long a render waits for its images before it lands without them.
 const IMAGE_WAIT_MS = 1000;
@@ -58,7 +58,7 @@ export class ServerMarkdownRenderer {
       // Each render replaces the code blocks, and a streaming one renders with every line, so they keep their horizontal scroll.
       const scrolls = [...job.body.querySelectorAll("pre")].map((pre) => pre.scrollLeft);
       job.body.replaceChildren(...rendered.childNodes);
-      enhanceMarkdownCodeBlocks(job.body, this.document);
+      enhanceMarkdown(job.body, this.document);
       job.body.querySelectorAll("pre").forEach((pre, index) => { pre.scrollLeft = scrolls[index] ?? 0; });
       this.conversationController.afterMarkdownRender(job.body, previousHeight);
       if (job.body.dataset.plainText !== text) return this.request(job);
