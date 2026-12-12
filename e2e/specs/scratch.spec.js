@@ -650,12 +650,17 @@ test("Stop or Esc twice takes back a message that waits for a new scratch sessio
   expect(sent).toEqual(["/prompt"]);
 });
 
-test("a shell command waits for a new scratch session's Pi too, and a refresh from before Pi was up leaves a message that waits as it is", async ({ page }) => {
+test("a shell command waits for a new scratch session's Pi too, and the page polls for events only once what waited has gone", async ({ page }) => {
   const question = `Held question ${Date.now()}`;
   await openHeldScratch(page);
   const frame = scratch(page);
   const composer = frame.getByLabel(/^Message to Pi$/);
   const key = await scratchKey(page);
+  const events = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/events" && url.searchParams.get("session") === key) events.push(url.pathname);
+  });
 
   await composer.fill("!echo hi");
   await composer.press("Enter");
@@ -664,46 +669,16 @@ test("a shell command waits for a new scratch session's Pi too, and a refresh fr
   await expect(composer).toHaveValue("!echo hi");
   await expect(composer).toBeEnabled();
 
-  // A poll that misses events while Pi starts doesn't refresh the page from then, which would lack the message once it
-  // goes, and say that Pi still starts.
-  const events = (url) => url.pathname === "/events" && url.searchParams.get("session") === key;
-  let missed = false;
-  await page.route(events, (route) => {
-    if (missed) return route.continue();
-    missed = true;
-    return route.fulfill({ json: { events: [], last_seq: 0, missed: true } });
-  });
-  let releaseFragment, releasePrompt, promptSent;
-  const fragmentHeld = new Promise((resolve) => { releaseFragment = resolve; });
-  const promptHeld = new Promise((resolve) => { releasePrompt = resolve; });
-  const sending = new Promise((resolve) => { promptSent = resolve; });
-  await page.route((url) => url.pathname === "/session_fragment" && url.searchParams.get("session") === key, async (route) => {
-    const response = await route.fetch();
-    await fragmentHeld;
-    await route.fulfill({ response });
-  });
-  await page.route("**/prompt", async (route) => {
-    promptSent();
-    await promptHeld;
-    await route.continue();
-  });
+  // A refresh from then would lack the message once it goes.
   await composer.fill(question);
   await composer.press("Enter");
   await expect(message(frame, "user", question)).toBeVisible();
-  await expect.poll(() => missed).toBe(true);
+  await page.waitForTimeout(500);
+  expect(events).toEqual([]);
   releasePiStart();
-  await sending;
-  const nextPoll = page.waitForRequest((request) => events(new URL(request.url())));
-  releaseFragment();
-  await nextPoll;
-  await expect(frame.locator(".composer-state")).toHaveText("Sending…");
-  await expect(frame.getByRole("button", { name: "Abort running Pi" })).toBeVisible();
-  await expect(message(frame, "user", question)).toBeVisible();
-  await expect(frame.locator("#live-output")).not.toHaveAttribute("data-scratch-pending");
-
-  releasePrompt();
   await expect(message(frame, "assistant", replies.standard)).toBeVisible();
   await expect(frame.locator('article[data-role="user"]')).toHaveCount(1);
+  expect(events.length).toBeGreaterThan(0);
 });
 
 test("a message that waits for a new scratch session's Pi, which can't start, comes back with its image, and an export waits too", async ({ page }) => {
@@ -755,8 +730,9 @@ function lanePaths(page, key) {
   return steps;
 }
 
-test("what waits for a new scratch session's Pi goes once the page has its status, also what starts meanwhile", async ({ page }) => {
+test("what waits for a new scratch session's Pi goes once the page has its status, also what starts meanwhile here or in another tab", async ({ page, context }) => {
   const question = `Held question ${Date.now()}`;
+  const elsewhere = `Question from another tab ${Date.now()}`;
   await openHeldScratch(page);
   const frame = scratch(page);
   const composer = frame.getByLabel(/^Message to Pi$/);
@@ -775,26 +751,27 @@ test("what waits for a new scratch session's Pi goes once the page has its statu
   await composer.press("Shift+Tab");
   releasePiStart();
   await asked;
-  // A message sent meanwhile waits too, and a poll that missed events leaves it as it is.
-  let missed = false;
-  await page.route((url) => url.pathname === "/events" && url.searchParams.get("session") === key, (route) => {
-    if (missed) return route.continue();
-    missed = true;
-    return route.fulfill({ json: { events: [], last_seq: 0, missed: true } });
-  });
+  // A message sent meanwhile waits too, also while another tab sends to the session and Pi works.
   await composer.fill(question);
   await composer.press("Enter");
-  await expect.poll(() => missed).toBe(true);
-  await page.waitForTimeout(300);
-  await expect(frame.locator(".composer-state")).toHaveText("Sending…");
   await expect(message(frame, "user", question)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(`/?${new URLSearchParams({ scratch: "1", session: key, session_only: "1" })}`);
+  await sendPrompt(other, elsewhere);
+  await expectRunFinished(other);
+  await page.waitForTimeout(500);
+  await expect(frame.locator(".composer-state")).toHaveText("Sending…");
+  await expect(composer).toBeDisabled();
+  await expect(message(frame, "user", elsewhere)).toHaveCount(0);
   expect(steps).toEqual(["/status asked"]);
   expect(sent).toEqual([]);
 
   const cycled = page.waitForResponse((response) => new URL(response.url()).pathname === "/sessions/cycle_thinking");
   releaseStatus();
   const { thinking } = await (await cycled).json();
-  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  // The page then catches up with the other tab.
+  await expect(message(frame, "user", elsewhere)).toBeVisible();
+  await expect(frame.locator('article[data-role="assistant"]')).toHaveCount(2);
   // The page asks for its status again once Pi saved the session.
   expect(steps.slice(0, 4)).toEqual(["/status asked", "/status answered", "/sessions/cycle_thinking asked", "/sessions/cycle_thinking answered"]);
   expect(sent).toEqual(["/prompt"]);

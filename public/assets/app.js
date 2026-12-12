@@ -766,7 +766,7 @@ async function loadModelSettings(modal, operation) {
   syncModelSettingsControls();
   setModelSettingsStatus("Loading models…");
   try {
-    const response = await scratchPiTurn(() => fetch(`/sessions/model_settings?session=${encodeURIComponent(sessionPath)}`, { headers: { "Accept": "application/json" } }));
+    const response = await scratchPiTurn().then((endTurn) => fetch(`/sessions/model_settings?session=${encodeURIComponent(sessionPath)}`, { headers: { "Accept": "application/json" } }).finally(endTurn));
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload) throw new Error(payload?.error || "Could not load models.");
     if (operation !== modelSettingsOperationGeneration || modal.hidden || sessionPath !== currentSessionPath()) return;
@@ -817,7 +817,7 @@ async function applyModelSettings(model, thinking) {
   syncModelSettingsControls();
   setModelSettingsStatus("Applying settings…");
   try {
-    const response = await scratchPiTurn(() => fetch("/sessions/model_settings", { method: "POST", body: formData, headers: { "Accept": "application/json" } }));
+    const response = await scratchPiTurn().then((endTurn) => fetch("/sessions/model_settings", { method: "POST", body: formData, headers: { "Accept": "application/json" } }).finally(endTurn));
     const payload = await response.json().catch(() => null);
     if (!response.ok) throw new Error(payload?.error || "Could not apply model settings.");
     if (operation !== modelSettingsOperationGeneration || modal.hidden || sessionPath !== currentSessionPath()) return;
@@ -1164,7 +1164,7 @@ async function cycleThinking() {
   const formData = new FormData();
   formData.set("session", sessionPath);
   try {
-    const response = await scratchPiTurn(() => fetch("/sessions/cycle_thinking", { method: "POST", body: formData, headers: { "Accept": "application/json" } }));
+    const response = await scratchPiTurn().then((endTurn) => fetch("/sessions/cycle_thinking", { method: "POST", body: formData, headers: { "Accept": "application/json" } }).finally(endTurn));
     const payload = await response.json().catch(() => null);
     if (!response.ok) throw new Error(payload?.error || "Could not change thinking level.");
     if (generation !== sessionViewGeneration || sessionPath !== currentSessionPath()) return;
@@ -1767,8 +1767,15 @@ function scheduleNextEventPoll(delay = nextEventPollDelay()) {
   if (!liveOutput) return;
   clearTimeout(eventPollTimer);
   eventPollTimer = null;
-  if (piModalIsOpen()) return;
+  if (eventPollingPaused()) return;
   eventPollTimer = setTimeout(() => pollEvents().catch(() => {}), delay);
+}
+
+// Polling waits while a dialog of Pi's is open, and while a new quick session's page waits for its Pi: a poll would take
+// Pi's operation lane between the requests that the page sends one at a time, and another tab's run would free the
+// editor of a message that the page holds. The page then catches up from the same cursor.
+function eventPollingPaused() {
+  return piModalIsOpen() || liveOutput?.dataset.scratchPending !== undefined;
 }
 
 function showReconnectBanner() {
@@ -1867,7 +1874,7 @@ function resumeEventPolling(hiddenDuration = 0) {
   scheduleNextEventPoll(0);
   eventPollResumeTimer = setTimeout(() => {
     // An open modal pauses polling, so a missing sync says nothing about the connection.
-    if (!document.hidden && !piModalIsOpen() && lastSessionSyncAt < resumeStartedAt) showReconnectBanner();
+    if (!document.hidden && !eventPollingPaused() && lastSessionSyncAt < resumeStartedAt) showReconnectBanner();
   }, 5000);
 }
 
@@ -1955,7 +1962,7 @@ async function pollEvents() {
     scheduleNextEventPoll(250);
     return;
   }
-  if (piModalIsOpen()) return;
+  if (eventPollingPaused()) return;
   if (eventPollInFlight) return;
 
   const generation = sessionViewGeneration;
@@ -1982,9 +1989,7 @@ async function pollEvents() {
     }
     // Polling can resume after sleep without a wake event, and an empty batch then hides what the gap missed.
     const stale = !document.hidden && Date.now() - lastSessionSyncAt >= STALE_SESSION_REFRESH_AFTER_MS;
-    // While a new quick session's page waits for its Pi, nothing happens in the session but what the page holds for it,
-    // which the gateway's page from then would lack, even once it went.
-    const refreshRequired = liveOutput.dataset.scratchPending === undefined && (stale || sessionSyncRefreshRequired(payload.session_sync) || payload.missed);
+    const refreshRequired = stale || sessionSyncRefreshRequired(payload.session_sync) || payload.missed;
     if (refreshRequired) {
       pendingFinalAssistantReply = null;
       // Unlike a failed poll, a failed refresh warns at once: the view may be missing what the refresh was for.
@@ -2065,17 +2070,17 @@ function scratchPiStarted() {
       });
     start.ready.catch(() => { if (scratchPiStart === start) scratchPiStart = null; });
     scratchPiStart = start;
-    scratchPiTurn(() => refreshSessionStatus(view)).catch(() => {});
+    scratchPiTurn().then((endTurn) => refreshSessionStatus(view).finally(endTurn)).catch(() => {});
   }
   return scratchPiStart;
 }
 
-// Runs request, which reaches a new quick session's Pi, in its turn, once Pi is up and what waited before it has gone.
-// A message, a shell command or an export takes its turn just before it goes, as the editor takes nothing more while it
-// is sent. Rejects with Pi's error when Pi couldn't start, after which the next call asks again and so starts Pi again,
-// and when the page shows another session by then, whose requests these aren't.
-async function scratchPiTurn(request = () => {}) {
-  if (liveOutput?.dataset.scratchPending === undefined) return request();
+// Waits until a request may reach a new quick session's Pi: once Pi is up and what waited before it has its answer.
+// Resolves to the function that ends the request's turn, once it has its answer too, and the last one resumes polling.
+// Rejects with Pi's error when Pi couldn't start, after which the next call asks again and so starts Pi again, and when
+// the page shows another session by then, whose requests these aren't.
+async function scratchPiTurn() {
+  if (liveOutput?.dataset.scratchPending === undefined) return () => {};
   const start = scratchPiStarted();
   const previous = start.turns;
   let next;
@@ -2093,29 +2098,36 @@ async function scratchPiTurn(request = () => {}) {
     leave();
     throw error;
   }
-  try {
-    return await request();
-  } finally {
+  return () => {
     leave();
-    if (start.waiting === 0 && start.view === sessionViewGeneration) delete liveOutput.dataset.scratchPending;
-  }
+    if (start.waiting === 0 && start.view === sessionViewGeneration) {
+      delete liveOutput.dataset.scratchPending;
+      // The events since the cursor bring what happened meanwhile, so a long wait doesn't count as a stale page.
+      lastSessionSyncAt = Date.now();
+      scheduleNextEventPoll(0);
+    }
+  };
 }
 
-// Holds what the page would send to a new quick session until its Pi is up. Resolves to whether it may go: not once Stop
-// took it back with takeBack, nor in another view. Throws Pi's error when Pi couldn't start and it may still go.
+// Holds what the page would send to a new quick session until its Pi is up. Resolves to the end of its turn, which the
+// caller calls once it has its answer, or to false when it may not go: once Stop took it back with takeBack, or in
+// another view. Throws Pi's error when Pi couldn't start and it may still go.
 async function holdForScratchPi(takeBack) {
-  if (liveOutput?.dataset.scratchPending === undefined) return true;
+  if (liveOutput?.dataset.scratchPending === undefined) return () => {};
   const held = { takeBack, view: sessionViewGeneration, takenBack: false };
   const current = () => !held.takenBack && held.view === sessionViewGeneration;
   heldSubmission = held;
+  let endTurn = null;
   try {
-    await scratchPiTurn();
+    endTurn = await scratchPiTurn();
   } catch (error) {
     if (current()) throw error;
   } finally {
     if (heldSubmission === held) heldSubmission = null;
   }
-  return current();
+  if (current()) return endTurn;
+  endTurn?.();
+  return false;
 }
 
 // Takes back the message that the page holds for a new quick session's Pi, which never reached the gateway.
@@ -2165,12 +2177,13 @@ async function submitBashPrompt(rawMessage, bashCommand) {
     if (!["sending", "exporting"].includes(composerState?.dataset.state)) showCurrentActiveTask("error", errorMessage);
   };
 
+  let endTurn;
   try {
-    const go = await holdForScratchPi(() => {
+    endTurn = await holdForScratchPi(() => {
       restoreSubmittedComposerInput(rawMessage, submittedImageFiles);
       setComposerState("idle");
     });
-    if (!go) return;
+    if (!endTurn) return;
   } catch (error) {
     setComposerState("idle");
     restoreSubmittedBashInput(error.message);
@@ -2182,7 +2195,7 @@ async function submitBashPrompt(rawMessage, bashCommand) {
     const result = await sendPromptRequest(promptForm.action, formData, {
       retryCancelled,
       onRetry: () => showStatus("Waiting to send…", true)
-    });
+    }).finally(endTurn);
     if (result.cancelled) return;
     const { response, payload } = result;
     if (submittedViewChanged()) {
@@ -2270,7 +2283,8 @@ async function submitExportPrompt(rawMessage, exportCommand, { composer = true }
 const PROMPT_RETRY_DELAYS = [250, 500, 1_000];
 
 async function sendExportRequest(formData, { retryCancelled, onRetry }) {
-  await scratchPiTurn();
+  // Its turn ends as it goes, as it tries again when it meets another request.
+  (await scratchPiTurn())();
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch("/sessions/export", { method: "POST", body: formData, headers: { "Accept": "application/json" } });
     if (response.ok) return { response, payload: null };
@@ -2437,15 +2451,16 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
     liveMessageRenderer.appendMessage("assistant", `Prompt failed to send:\n\n${errorMessage}`, true, true, new Date(), { finalAssistantResponse: true, error: true });
   };
 
+  let endTurn;
   try {
-    const go = await holdForScratchPi(() => {
+    endTurn = await holdForScratchPi(() => {
       liveMessageRenderer.removeOptimisticUserMessage(message);
       // As typed, since it never left.
       restoreSubmittedPromptInput(rawMessage);
       clearPendingCompaction();
       setComposerState("idle");
     });
-    if (!go) return;
+    if (!endTurn) return;
   } catch (error) {
     showPromptFailure(error.message);
     return refusal;
@@ -2460,7 +2475,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
         setComposerState("sending", "Waiting to send…");
         showStatus("Waiting to send…", true);
       }
-    });
+    }).finally(endTurn);
     if (result.cancelled) {
       if (!submittedViewChanged()) {
         clearPendingCompaction();
@@ -2786,7 +2801,7 @@ async function ensureCommandsLoaded() {
 
   list.dataset.loading = "true";
   try {
-    const response = await scratchPiTurn(() => fetch(url));
+    const response = await scratchPiTurn().then((endTurn) => fetch(url).finally(endTurn));
     if (!response.ok || commandList !== list || !list.isConnected || !sessionSwitchGeneration.current(generation) || list.dataset.commandsUrl !== url) return;
     const html = await response.text();
     if (commandList !== list || !list.isConnected || !sessionSwitchGeneration.current(generation) || list.dataset.commandsUrl !== url) return;
