@@ -766,8 +766,7 @@ async function loadModelSettings(modal, operation) {
   syncModelSettingsControls();
   setModelSettingsStatus("Loading models…");
   try {
-    await scratchPiUp();
-    const response = await fetch(`/sessions/model_settings?session=${encodeURIComponent(sessionPath)}`, { headers: { "Accept": "application/json" } });
+    const response = await scratchPiTurn(() => fetch(`/sessions/model_settings?session=${encodeURIComponent(sessionPath)}`, { headers: { "Accept": "application/json" } }));
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload) throw new Error(payload?.error || "Could not load models.");
     if (operation !== modelSettingsOperationGeneration || modal.hidden || sessionPath !== currentSessionPath()) return;
@@ -818,8 +817,7 @@ async function applyModelSettings(model, thinking) {
   syncModelSettingsControls();
   setModelSettingsStatus("Applying settings…");
   try {
-    await scratchPiUp();
-    const response = await fetch("/sessions/model_settings", { method: "POST", body: formData, headers: { "Accept": "application/json" } });
+    const response = await scratchPiTurn(() => fetch("/sessions/model_settings", { method: "POST", body: formData, headers: { "Accept": "application/json" } }));
     const payload = await response.json().catch(() => null);
     if (!response.ok) throw new Error(payload?.error || "Could not apply model settings.");
     if (operation !== modelSettingsOperationGeneration || modal.hidden || sessionPath !== currentSessionPath()) return;
@@ -1001,8 +999,6 @@ async function refreshSessionStatus(generation = sessionViewGeneration) {
   const statusBar = sessionStatusBar;
   const statusUrl = statusBar?.dataset.statusUrl;
   if (!statusBar || !statusUrl) return;
-  // A new quick session's page asks once its Pi is up.
-  if (liveOutput?.dataset.scratchPending !== undefined) return scratchPiUp();
 
   const requestVersion = ++sessionStatusRequestVersion;
   const response = await fetch(statusUrl);
@@ -1168,8 +1164,7 @@ async function cycleThinking() {
   const formData = new FormData();
   formData.set("session", sessionPath);
   try {
-    await scratchPiUp();
-    const response = await fetch("/sessions/cycle_thinking", { method: "POST", body: formData, headers: { "Accept": "application/json" } });
+    const response = await scratchPiTurn(() => fetch("/sessions/cycle_thinking", { method: "POST", body: formData, headers: { "Accept": "application/json" } }));
     const payload = await response.json().catch(() => null);
     if (!response.ok) throw new Error(payload?.error || "Could not change thinking level.");
     if (generation !== sessionViewGeneration || sessionPath !== currentSessionPath()) return;
@@ -1987,8 +1982,8 @@ async function pollEvents() {
     }
     // Polling can resume after sleep without a wake event, and an empty batch then hides what the gap missed.
     const stale = !document.hidden && Date.now() - lastSessionSyncAt >= STALE_SESSION_REFRESH_AFTER_MS;
-    // Until a new quick session's Pi is up, nothing happens in it but what the page holds for it, which the gateway's
-    // page from then would lack, even once it went.
+    // While a new quick session's page waits for its Pi, nothing happens in the session but what the page holds for it,
+    // which the gateway's page from then would lack, even once it went.
     const refreshRequired = liveOutput.dataset.scratchPending === undefined && (stale || sessionSyncRefreshRequired(payload.session_sync) || payload.missed);
     if (refreshRequired) {
       pendingFinalAssistantReply = null;
@@ -2056,29 +2051,54 @@ function restoreSubmittedComposerInput(message, imageFiles) {
   resizePromptTextarea();
 }
 
-// A new quick session's Pi starts as its page opens. Until it is up, the page holds what it would send to Pi. Rejects
-// with Pi's error when Pi couldn't start, after which the next call asks again and so starts Pi again, and when the page
-// shows another session by then, whose requests these aren't.
-async function scratchPiUp() {
-  if (liveOutput?.dataset.scratchPending === undefined) return;
+// A new quick session's Pi starts as its page opens, and the page asks for its status once Pi is up. Until then, the
+// page holds what it would send to Pi, and then sends it one request at a time, as the gateway takes Pi's operation lane
+// for each, and not all of them try again. The page stays pending until they have gone.
+function scratchPiStarted() {
   const view = sessionViewGeneration;
   if (scratchPiStart?.view !== view) {
-    const start = { view };
+    const start = { view, waiting: 0, turns: Promise.resolve() };
     start.ready = fetch("/scratch/ready", { method: "POST", body: new URLSearchParams({ session: currentSessionPath() }), headers: { Accept: "application/json" } })
       .then(async (response) => {
         const payload = await response.json().catch(() => null);
         if (!response.ok || payload?.ready !== true) throw new Error(payload?.error || "Pi could not start");
-        if (view !== sessionViewGeneration) return;
-        delete liveOutput.dataset.scratchPending;
-        // First, as the gateway takes Pi's turn to check the new session for its status, which what waited needs too,
-        // and not all of it tries again.
-        await refreshSessionStatus(view).catch(() => {});
       });
     start.ready.catch(() => { if (scratchPiStart === start) scratchPiStart = null; });
     scratchPiStart = start;
+    scratchPiTurn(() => refreshSessionStatus(view)).catch(() => {});
   }
-  await scratchPiStart.ready;
-  if (view !== sessionViewGeneration) throw new Error("The page shows another session");
+  return scratchPiStart;
+}
+
+// Runs request, which reaches a new quick session's Pi, in its turn, once Pi is up and what waited before it has gone.
+// A message, a shell command or an export takes its turn just before it goes, as the editor takes nothing more while it
+// is sent. Rejects with Pi's error when Pi couldn't start, after which the next call asks again and so starts Pi again,
+// and when the page shows another session by then, whose requests these aren't.
+async function scratchPiTurn(request = () => {}) {
+  if (liveOutput?.dataset.scratchPending === undefined) return request();
+  const start = scratchPiStarted();
+  const previous = start.turns;
+  let next;
+  start.turns = new Promise((resolve) => { next = resolve; });
+  start.waiting += 1;
+  const leave = () => {
+    start.waiting -= 1;
+    next();
+  };
+  try {
+    await start.ready;
+    await previous;
+    if (start.view !== sessionViewGeneration) throw new Error("The page shows another session");
+  } catch (error) {
+    leave();
+    throw error;
+  }
+  try {
+    return await request();
+  } finally {
+    leave();
+    if (start.waiting === 0 && start.view === sessionViewGeneration) delete liveOutput.dataset.scratchPending;
+  }
 }
 
 // Holds what the page would send to a new quick session until its Pi is up. Resolves to whether it may go: not once Stop
@@ -2089,7 +2109,7 @@ async function holdForScratchPi(takeBack) {
   const current = () => !held.takenBack && held.view === sessionViewGeneration;
   heldSubmission = held;
   try {
-    await scratchPiUp();
+    await scratchPiTurn();
   } catch (error) {
     if (current()) throw error;
   } finally {
@@ -2250,7 +2270,7 @@ async function submitExportPrompt(rawMessage, exportCommand, { composer = true }
 const PROMPT_RETRY_DELAYS = [250, 500, 1_000];
 
 async function sendExportRequest(formData, { retryCancelled, onRetry }) {
-  await scratchPiUp();
+  await scratchPiTurn();
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch("/sessions/export", { method: "POST", body: formData, headers: { "Accept": "application/json" } });
     if (response.ok) return { response, payload: null };
@@ -2766,8 +2786,7 @@ async function ensureCommandsLoaded() {
 
   list.dataset.loading = "true";
   try {
-    await scratchPiUp();
-    const response = await fetch(url);
+    const response = await scratchPiTurn(() => fetch(url));
     if (!response.ok || commandList !== list || !list.isConnected || !sessionSwitchGeneration.current(generation) || list.dataset.commandsUrl !== url) return;
     const html = await response.text();
     if (commandList !== list || !list.isConnected || !sessionSwitchGeneration.current(generation) || list.dataset.commandsUrl !== url) return;
@@ -4050,7 +4069,9 @@ function initializeSessionView({ focus = true, scrollSnapshot = null, findQuery 
     enhanceMarkdownCodeBlocks(conversationScroll);
     enhanceMessageLinks(conversationScroll);
     resetEventCursor();
-    refreshSessionStatus(generation).catch(() => {});
+    // A new quick session's page asks for its status once its Pi is up.
+    if (liveOutput.dataset.scratchPending !== undefined) scratchPiStarted();
+    else refreshSessionStatus(generation).catch(() => {});
     restoreSessionLiveState();
     scheduleNextEventPoll(0);
     // Restored now and again once terminal output has its height, so leaving in between keeps the place too.

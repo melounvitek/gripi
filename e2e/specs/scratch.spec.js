@@ -742,16 +742,27 @@ test("a message that waits for a new scratch session's Pi, which can't start, co
   await exported;
 });
 
-test("what waits for a new scratch session's Pi goes once the page has its status, which takes Pi's turn first", async ({ page }) => {
+// Records when the page asks for and gets the status of the session at key, its commands and a change of its thinking
+// level, in order.
+function lanePaths(page, key) {
+  const steps = [];
+  const record = (url, step) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/sessions/cycle_thinking" || (["/status", "/commands"].includes(pathname) && searchParams.get("session") === key)) steps.push(`${pathname} ${step}`);
+  };
+  page.on("request", (request) => record(request.url(), "asked"));
+  page.on("response", (response) => record(response.url(), "answered"));
+  return steps;
+}
+
+test("what waits for a new scratch session's Pi goes once the page has its status, also what starts meanwhile", async ({ page }) => {
+  const question = `Held question ${Date.now()}`;
   await openHeldScratch(page);
   const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
   const key = await scratchKey(page);
-  const sent = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (url.pathname === "/sessions/cycle_thinking") sent.push("thinking");
-    if (url.pathname === "/status" && url.searchParams.get("session") === key) sent.push("status");
-  });
+  const steps = lanePaths(page, key);
+  const sent = requestPaths(page, ["/prompt"]);
   let statusAsked, releaseStatus;
   const asked = new Promise((resolve) => { statusAsked = resolve; });
   const statusHeld = new Promise((resolve) => { releaseStatus = resolve; });
@@ -761,11 +772,49 @@ test("what waits for a new scratch session's Pi goes once the page has its statu
     await route.continue();
   });
 
-  await frame.getByLabel(/^Message to Pi$/).press("Shift+Tab");
+  await composer.press("Shift+Tab");
   releasePiStart();
   await asked;
+  // A message sent meanwhile waits too, and a poll that missed events leaves it as it is.
+  let missed = false;
+  await page.route((url) => url.pathname === "/events" && url.searchParams.get("session") === key, (route) => {
+    if (missed) return route.continue();
+    missed = true;
+    return route.fulfill({ json: { events: [], last_seq: 0, missed: true } });
+  });
+  await composer.fill(question);
+  await composer.press("Enter");
+  await expect.poll(() => missed).toBe(true);
   await page.waitForTimeout(300);
-  expect(sent).toEqual(["status"]);
+  await expect(frame.locator(".composer-state")).toHaveText("Sending…");
+  await expect(message(frame, "user", question)).toBeVisible();
+  expect(steps).toEqual(["/status asked"]);
+  expect(sent).toEqual([]);
+
+  const cycled = page.waitForResponse((response) => new URL(response.url()).pathname === "/sessions/cycle_thinking");
   releaseStatus();
-  await expect.poll(() => sent).toEqual(["status", "thinking"]);
+  const { thinking } = await (await cycled).json();
+  await expect(message(frame, "assistant", replies.standard)).toBeVisible();
+  // The page asks for its status again once Pi saved the session.
+  expect(steps.slice(0, 4)).toEqual(["/status asked", "/status answered", "/sessions/cycle_thinking asked", "/sessions/cycle_thinking answered"]);
+  expect(sent).toEqual(["/prompt"]);
+  await expect(frame.locator('[data-status-key="model"]')).toContainText(`(${thinking})`);
+});
+
+test("what waits for a new scratch session's Pi goes one request at a time, so that none of it is lost", async ({ page }) => {
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  const steps = lanePaths(page, await scratchKey(page));
+
+  await composer.press("Shift+Tab");
+  await composer.fill("/");
+  const cycled = page.waitForResponse((response) => new URL(response.url()).pathname === "/sessions/cycle_thinking");
+  releasePiStart();
+  const response = await cycled;
+  expect(response.status()).toBe(200);
+  const { thinking } = await response.json();
+  await expect(frame.locator('[data-command-name="immediate-command"]')).toHaveCount(1);
+  await expect(frame.locator('[data-status-key="model"]')).toContainText(`(${thinking})`);
+  expect(steps.slice(0, 6)).toEqual(["/status asked", "/status answered", "/sessions/cycle_thinking asked", "/sessions/cycle_thinking answered", "/commands asked", "/commands answered"]);
 });
