@@ -834,12 +834,14 @@ test("a page whose new scratch session's Pi couldn't start still shows what anot
 });
 
 const stop = (page, frame) => frame.getByRole("button", { name: "Abort running Pi" }).click();
-for (const [name, takeBack, otherRunEnds] of [
-  ["Stop", stop, false],
-  ["Esc twice", async (page) => { await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); }, false],
-  ["Stop", stop, true]
+// takeBack takes the message back, and without it, the message goes once Pi is up.
+for (const { name, takeBack, otherRunEnds } of [
+  { name: "Stop takes back", takeBack: stop },
+  { name: "Esc twice takes back", takeBack: async (page) => { await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); } },
+  { name: "Stop takes back", takeBack: stop, otherRunEnds: true },
+  { name: "Pi refuses as it runs", takeBack: null }
 ]) {
-  test(`while a new scratch session's Pi starts again, the page holds one message, which ${name} takes back, while another tab's run ${otherRunEnds ? "ends" : "goes on"}`, async ({ page, context }) => {
+  test(`while a new scratch session's Pi starts again, the page holds one message, which ${name}, while another tab's run ${otherRunEnds ? "ends" : "goes on"}`, async ({ page, context }) => {
     const first = `Held question ${Date.now()}`;
     const elsewhere = otherRunEnds ? `Question from another tab ${Date.now()}` : prompts.abortStart;
     await openHeldScratch(page);
@@ -883,11 +885,16 @@ for (const [name, takeBack, otherRunEnds] of [
     await expect(frame.getByRole("button", { name: "Abort running Pi" })).toBeEnabled();
     await expect(composer).toBeDisabled();
 
-    // Taken back, it leaves the other tab's run as it is.
-    await takeBack(page, frame);
+    // Taken back, or refused once Pi is up, it leaves the other tab's run as it is.
+    if (takeBack) {
+      await takeBack(page, frame);
+      await expect(message(frame, "user", first)).toHaveCount(0);
+    } else {
+      releaseReady();
+      await expect(message(frame, "assistant", "Prompt failed to send")).toBeVisible();
+    }
     await expect(composer).toHaveValue(first);
     await expect(composer).toBeEnabled();
-    await expect(message(frame, "user", first)).toHaveCount(0);
     if (otherRunEnds) {
       await expect(frame.locator(".composer-state")).toHaveAttribute("data-state", "idle");
     } else {
@@ -896,7 +903,7 @@ for (const [name, takeBack, otherRunEnds] of [
     }
     releaseReady();
     await page.waitForTimeout(500);
-    expect(sent).toEqual([]);
+    expect(sent).toEqual(takeBack ? [] : ["/prompt"]);
 
     if (!otherRunEnds) {
       await other.getByRole("button", { name: "Abort running Pi" }).click();
@@ -907,3 +914,18 @@ for (const [name, takeBack, otherRunEnds] of [
     await expect.poll(async () => (await page.request.post("/sessions/delete", { form: { session: key } })).ok()).toBe(true);
   });
 }
+
+test("going incognito takes a message that waits for a new scratch session's Pi along, as a draft", async ({ page }) => {
+  const question = `Held question ${Date.now()}`;
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  const sent = requestPaths(page, ["/prompt"]);
+  await composer.fill(question);
+  await composer.press("Enter");
+  await expect(message(frame, "user", question)).toBeVisible();
+
+  await startIncognito(page);
+  await expect(composer).toHaveValue(question);
+  expect(sent).toEqual([]);
+});

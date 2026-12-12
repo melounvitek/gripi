@@ -5,13 +5,15 @@ import { pointPickerCursor } from "./dom.js";
 // sessions ask for. The page also shows in a window of its own, without the overlay, where it moves the session to a
 // project itself, and its links to sessions open as in any session's window.
 export class ScratchController {
-  // continueInProject opens, over the overlay, the picker of the folder that the session, by its key, continues in.
-  constructor(documentObject, windowObject, focusConversation, openSessionLink, continueInProject) {
+  // continueInProject opens, over the overlay, the picker of the folder that the session, by its key, continues in, and
+  // takeBackHeldMessage puts a message that the page still holds for the session's Pi back in the editor.
+  constructor(documentObject, windowObject, focusConversation, openSessionLink, continueInProject, takeBackHeldMessage) {
     this.document = documentObject;
     this.window = windowObject;
     this.focusConversation = focusConversation;
     this.openSessionLink = openSessionLink;
     this.continueInProject = continueInProject;
+    this.takeBackHeldMessage = takeBackHeldMessage;
     this.page = documentObject.body.classList.contains("scratch-page");
     this.framed = this.page && windowObject.parent !== windowObject;
     this.overlay = null;
@@ -181,8 +183,10 @@ export class ScratchController {
       }
       const recent = event.target.closest("[data-scratch-open]");
       if (recent) this.openRecent(recent);
-      // Turning incognito on or off starts another session, which takes what the composer holds.
+      // Turning incognito on or off starts another session, which takes what the composer holds, also a message that
+      // never left for Pi.
       const incognito = event.target.closest("[data-scratch-incognito-toggle]");
+      if (incognito) this.takeBackHeldMessage();
       if (incognito) this.tellOverlay({ scratchOpen: incognito.dataset.scratchIncognitoToggle === "leave" ? { new: "1" } : { incognito: "1" }, draft: this.document.querySelector(".prompt-form textarea[name='message']")?.value });
     });
     this.window.addEventListener("message", (event) => {

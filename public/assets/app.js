@@ -68,7 +68,7 @@ const hermesPanelController = new HermesPanelController(document, window, curren
   notificationPresenceController.reportCurrent();
   markCurrentSessionRead();
 });
-const scratchController = new ScratchController(document, window, focusConversation, openSessionLink, (path) => openNewSessionModal({ path, scratch: true }));
+const scratchController = new ScratchController(document, window, focusConversation, openSessionLink, (path) => openNewSessionModal({ path, scratch: true }), takeBackHeldSubmission);
 // The Hermes panel's page and the scratch overlay's share sessionStorage with the page around them, so they keep their
 // notification identity apart. Gripi notifies of nothing in a scratch session, so its page reports none.
 const notificationPresenceController = new NotificationPresenceController(document, window, scratchController.page ? () => "" : currentSessionPath, undefined, undefined, hermesPanelController.panelPage ? ":hermes-panel" : scratchController.page ? ":scratch" : "", () => hermesPanelController.lookedAt());
@@ -2364,6 +2364,7 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
     return true;
   };
   const message = rawMessage.trim();
+  const held = liveOutput?.dataset.scratchPending !== undefined;
   const submittedImageFiles = composer ? pendingImages.map((entry) => entry.file) : [];
   if (!message && submittedImageFiles.length === 0) return;
   const submissionGeneration = ++promptSubmissionGeneration;
@@ -2451,7 +2452,8 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
     }
     if (retryableContention) liveMessageRenderer.removeOptimisticUserMessage(message);
     else liveMessageRenderer.markOptimisticUserMessageFailed(message);
-    if (liveBash) showCurrentActiveTask("error", errorMessage);
+    // A message that waited for a new quick session's Pi may meet a run that started meanwhile, such as another tab's.
+    if (liveBash || held) showCurrentActiveTask("error", errorMessage);
     else setComposerState("error", errorMessage);
     showStatus(errorMessage, true);
     liveMessageRenderer.appendMessage("assistant", `Prompt failed to send:\n\n${errorMessage}`, true, true, new Date(), { finalAssistantResponse: true, error: true });
