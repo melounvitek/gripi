@@ -336,10 +336,11 @@ const MiB = 1024 * 1024;
 const pngData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 // Pi in RPC mode in cwd, with the scripted model and Gripi's extension, and its agent folder in directory.
-function startTestPi(directory, cwd, args) {
+function startTestPi(directory, cwd, args, { useDefaultModel = false } = {}) {
   const child = spawn(piExecutable, [
     "--mode", "rpc", "-ne", "--approve",
-    "--extension", path.resolve("test/helpers/fake_provider.ts"), "--extension", extensionPath, "--model", "fake/fake-1", ...args,
+    "--extension", path.resolve("test/helpers/fake_provider.ts"), "--extension", extensionPath,
+    ...(useDefaultModel ? [] : ["--model", "fake/fake-1"]), ...args,
   ], {
     cwd,
     env: { ...process.env, PI_CODING_AGENT_DIR: path.join(directory, "agent"), PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0" },
@@ -376,12 +377,12 @@ function startTestPi(directory, cwd, args) {
 
 const fakeModel = { provider: "fake", id: "fake-1" };
 
-test("model bridge reads and saves only Pi's global default without changing scope or thinking", { timeout: 20_000 }, async () => {
+test("model bridge saves the global model and thinking defaults without changing scope or project settings", { timeout: 20_000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "gripi-model-default-"));
   const project = path.join(directory, "project");
   const globalSettings = path.join(directory, "agent", "settings.json");
   const projectSettings = path.join(project, ".pi", "settings.json");
-  const initial = { defaultProvider: "incomplete", defaultThinkingLevel: "high", enabledModels: ["fake/*"] };
+  const initial = { defaultProvider: "incomplete", defaultThinkingLevel: "xhigh", enabledModels: ["fake/*"] };
   const projectJSON = JSON.stringify({ defaultProvider: "project", defaultModel: "project-model" });
   await mkdir(path.dirname(projectSettings), { recursive: true });
   await mkdir(path.dirname(globalSettings));
@@ -393,12 +394,15 @@ test("model bridge reads and saves only Pi's global default without changing sco
     const models = (id) => pi.bridgeRequest("gripi_scoped_models", id, {});
     const save = (id, model) => pi.bridgeRequest("gripi_save_default", id, model);
     const getState = async (id) => (await pi.request(id, { type: "get_state" })).data;
+    assert.notEqual((await getState("initial")).thinkingLevel, "medium");
+    await pi.request("level", { type: "set_thinking_level", level: "medium" });
     const state = await getState("before");
+    assert.equal(state.thinkingLevel, "medium");
     const usage = (await pi.request("stats", { type: "get_session_stats" })).data.contextUsage;
     const scoped = { ok: true, models: [fakeModel], canSaveDefault: true, contextTokens: usage.tokens };
     assert.deepEqual(await models("a1"), { ...scoped, defaultModel: null });
 
-    const external = { ...initial, defaultProvider: "global", defaultModel: "global-model", modelThinkingLevels: { "fake/fake-1": "low" } };
+    const external = { ...initial, defaultProvider: "global", defaultModel: "global-model", modelThinkingLevels: { "fake/other": "low" } };
     await writeFile(globalSettings, JSON.stringify(external));
     assert.deepEqual(await models("a2"), { ...scoped, defaultModel: { provider: "global", id: "global-model" } });
 
@@ -408,10 +412,20 @@ test("model bridge reads and saves only Pi's global default without changing sco
     assert.deepEqual(JSON.parse(await readFile(globalSettings, "utf8")), external);
 
     assert.deepEqual(await save("a6", fakeModel), { ok: true });
-    assert.deepEqual(JSON.parse(await readFile(globalSettings, "utf8")), { ...external, defaultProvider: "fake", defaultModel: "fake-1" });
+    assert.deepEqual(JSON.parse(await readFile(globalSettings, "utf8")), { ...external, defaultProvider: "fake", defaultModel: "fake-1", defaultThinkingLevel: "medium" });
     assert.equal(await readFile(projectSettings, "utf8"), projectJSON);
     assert.deepEqual(await models("a7"), { ...scoped, defaultModel: fakeModel });
     assert.deepEqual(await getState("after"), state);
+
+    const fresh = startTestPi(directory, directory, ["--no-session"], { useDefaultModel: true });
+    try {
+      const { data } = await fresh.request("fresh", { type: "get_state" });
+      assert.equal(data.model.provider, fakeModel.provider);
+      assert.equal(data.model.id, fakeModel.id);
+      assert.equal(data.thinkingLevel, "medium");
+    } finally {
+      await fresh.stop();
+    }
   } finally {
     await pi.stop();
     await rm(directory, { recursive: true, force: true });

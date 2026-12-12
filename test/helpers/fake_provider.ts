@@ -55,7 +55,7 @@ export default function (pi: ExtensionAPI) {
     models: [{
       id: "fake-1",
       name: "Fake 1",
-      reasoning: false,
+      reasoning: true,
       input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 100_000,
