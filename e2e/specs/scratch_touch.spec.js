@@ -119,26 +119,32 @@ test("on a phone, one tap anywhere on the scratch window's stop button stops Pi"
   await expectRunFinished(frame);
 });
 
+function scratchKey(page) {
+  return page.locator("[data-scratch-overlay] iframe").evaluate((frame) => new URL(frame.src).searchParams.get("session"));
+}
+
+// Opens a new scratch session whose Pi doesn't start until the hold file goes, and returns its key. The one that the
+// overlay shows gets a message first, so that the new one needs a Pi of its own.
+async function openHeldScratch(page) {
+  const frame = scratch(page);
+  await sendPrompt(frame, `Scratch question on a phone ${Date.now()}`);
+  await expectRunFinished(frame);
+  const before = await scratchKey(page);
+  writeFileSync(piStartHold, "");
+  await frame.getByRole("button", { name: "+ new" }).tap();
+  await expect.poll(async () => { const next = await scratchKey(page); return !!next && next !== before; }).toBe(true);
+  await expect(overlay(page)).not.toHaveClass(/is-loading/);
+  return scratchKey(page);
+}
+
 test("on a phone, a new scratch session takes a draft, an image and a message while its Pi starts, and one tap on stop takes the message back", async ({ page }) => {
   test.skip(!piStartHold, "Only the managed runner can hold Pi's start.");
   const question = `Held question on a phone ${Date.now()}`;
   await openScratch(page);
   const frame = scratch(page);
   const composer = frame.getByLabel(/^Message to Pi$/);
-  const key = () => page.locator("[data-scratch-overlay] iframe").evaluate((element) => new URL(element.src).searchParams.get("session"));
-  // Each new session here needs a Pi of its own, as the one before it has a message.
-  const startHeld = async () => {
-    await sendPrompt(frame, `Scratch question on a phone ${Date.now()}`);
-    await expectRunFinished(frame);
-    const before = await key();
-    writeFileSync(piStartHold, "");
-    await frame.getByRole("button", { name: "+ new" }).tap();
-    await expect.poll(async () => { const next = await key(); return !!next && next !== before; }).toBe(true);
-    await expect(overlay(page)).not.toHaveClass(/is-loading/);
-    return key();
-  };
 
-  const held = await startHeld();
+  const held = await openHeldScratch(page);
   await composer.tap();
   await composer.fill("A draft");
   const status = page.waitForResponse((response) => new URL(response.url()).pathname === "/status" && new URL(response.url()).searchParams.get("session") === held);
@@ -147,7 +153,7 @@ test("on a phone, a new scratch session takes a draft, an image and a message wh
   await expect(composer).toHaveValue("A draft");
   await expect(composer).toBeFocused();
 
-  await startHeld();
+  await openHeldScratch(page);
   await composer.tap();
   await composer.fill(question);
   const chooser = page.waitForEvent("filechooser");
@@ -167,4 +173,22 @@ test("on a phone, a new scratch session takes a draft, an image and a message wh
   rmSync(piStartHold);
   await expect(message(frame, "assistant", replies.standard)).toBeVisible();
   await expect(message(frame, "user", question).locator("img")).toBeVisible();
+});
+
+test("on a phone, one tap on stop takes back a /new that waits for a new scratch session's Pi", async ({ page }) => {
+  test.skip(!piStartHold, "Only the managed runner can hold Pi's start.");
+  await openScratch(page);
+  await openHeldScratch(page);
+  const frame = scratch(page);
+  const composer = frame.getByLabel(/^Message to Pi$/);
+  const sent = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/prompt") sent.push(request); });
+
+  await composer.tap();
+  await composer.fill("/new");
+  await frame.getByRole("button", { name: /Send( message)?$/ }).tap();
+  await expect(frame.locator(".composer-state")).toHaveText("Starting…");
+  await frame.getByRole("button", { name: "Abort running Pi" }).tap();
+  await expect(composer).toHaveValue("/new");
+  expect(sent).toEqual([]);
 });

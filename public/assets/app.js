@@ -2416,7 +2416,6 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
   }
   setComposerState("sending", nameCommand ? "Naming…" : compactCommand ? "Compacting…" : reloadCommand ? "Reloading…" : cloneCommand ? "Cloning…" : newCommand ? "Starting…" : forkCommand ? "Opening fork…" : treeCommand ? "Opening tree…" : modelCommand ? "Opening model settings…" : authGuidanceCommand ? "Opening instructions…" : compactingQueuedPrompt ? "Queueing for after compaction…" : followUp ? "Queueing follow-up…" : steer ? "Steering…" : "Sending…");
   showStatus(nameCommand ? "Setting session name…" : compactCommand ? "Compacting session…" : reloadCommand ? "Reloading Pi resources…" : cloneCommand ? "Cloning session…" : newCommand ? "Starting new session…" : forkCommand ? "Opening fork picker…" : treeCommand ? "Opening session tree…" : modelCommand ? "Opening model settings…" : authGuidanceCommand ? "Opening authentication instructions…" : compactingQueuedPrompt ? "Queueing for after compaction…" : followUp ? "Queueing follow-up…" : steer ? "Steering Pi…" : "Sending…", true);
-  if (cloneCommand || newCommand) showSessionSwitching();
 
   const restoreSubmittedPromptInput = (text = message) => {
     if (composer) restoreSubmittedComposerInput(text, submittedImageFiles);
@@ -2473,6 +2472,8 @@ async function sendPrompt(rawMessage, streamingBehavior, { composer = true } = {
     showPromptFailure(error.message);
     return refusal;
   }
+  // Not while the message waits for a new quick session's Pi, as Stop takes it back meanwhile.
+  if (cloneCommand || newCommand) showSessionSwitching();
 
   let response;
   let responsePayload;
