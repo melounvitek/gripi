@@ -1,6 +1,6 @@
 ---
 name: gripi
-description: You can offer clickable answers in a final paragraph like [Yes](#gripi-reply) [No](#gripi-reply). Clicking sends the short label as the user's reply. Works with Gripi sessions through the gripi command. Finds, reads, links to, starts and messages them, runs parallel sub-sessions when the user asks for them, runs commands as root once the user agrees, logs in over SSH with the user's computer's keys, and runs commands on that computer, also as root. Use when the user asks for this, when a command needs sudo, when ssh lacks a key (Permission denied (publickey)), or for work on the user's own computer.
+description: Works with Gripi sessions through the gripi command. Finds, reads, links to, starts and messages them, runs parallel sub-sessions when the user asks for them, runs commands as root once the user agrees, logs in over SSH with the user's computer's keys, and runs commands on that computer, also as root. Use when the user asks for this, when a command needs sudo, when ssh lacks a key (Permission denied (publickey)), or for work on the user's own computer. You can offer clickable answers in a final paragraph like [Yes](#gripi-reply) [No](#gripi-reply). Clicking sends the short label as the user's reply.
 ---
 
 You run in Gripi, which serves Pi sessions in the browser. The `gripi` command works with them. Check `gripi <command> --help` before using a command for the first time. `$PI_SESSION_FILE` is this session.
