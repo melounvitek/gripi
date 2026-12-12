@@ -48,7 +48,7 @@ test("slash commands complete on the first mobile tap without submitting", async
   await expect(page.getByRole("dialog", { name: "Model & thinking" })).toBeHidden();
 });
 
-test("the model picker applies on the first mobile tap without raising the keyboard", async ({ page }) => {
+test("the model picker previews and applies on first taps without raising the keyboard", async ({ page }) => {
   await page.goto(`/?${new URLSearchParams({ session_search: sessions.mobile })}`);
   await page.locator('label[aria-label="Open sessions"]').tap();
   await page.getByRole("link", { name: new RegExp(sessions.mobile) }).tap();
@@ -71,10 +71,8 @@ test("the model picker applies on the first mobile tap without raising the keybo
   const model = dialog.getByRole("option", { name: /contract-model/ });
   expect((await model.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await model.tap();
-  await expect(dialog).toBeHidden();
-  await expect(modelButton).toContainText("e2e/contract-model (medium)");
-
-  await modelButton.tap();
+  await expect(model).toHaveAttribute("aria-selected", "true");
+  await expect(modelButton).toContainText("e2e/fixture-model (medium)");
   // Closing and thinking levels are small labels, so they need a full 44px target in both directions.
   const level = dialog.getByRole("button", { name: "off", exact: true });
   for (const control of [level, dialog.getByRole("button", { name: "Close model and thinking settings" })]) {
@@ -83,6 +81,8 @@ test("the model picker applies on the first mobile tap without raising the keybo
     expect(bounds.height).toBeGreaterThanOrEqual(44);
   }
   await level.tap();
+  await expect(level).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: "Use for session" }).tap();
   await expect(dialog).toBeHidden();
   await expect(modelButton).toContainText("e2e/contract-model (off)");
 });

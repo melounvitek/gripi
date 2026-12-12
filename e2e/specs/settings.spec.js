@@ -22,16 +22,21 @@ test("change the model and thinking level", async ({ page }) => {
   await expect(dialog.getByRole("button", { name: /^(scoped|all)$/ })).toHaveText(["scoped", "all"]);
   await expect(options).toHaveText([/fixture-model \[e2e\]/, /contract-model \[e2e\]/]);
   await expect(dialog.getByRole("option", { selected: true })).toHaveAttribute("aria-current", "true");
-  await expect(status).toHaveText("Model Name: Fixture Model");
+  await expect(status).toHaveText("Fixture Model");
 
   // Tab switches the scope, search narrows it, and Escape leaves the settings alone.
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "all" })).toHaveAttribute("aria-pressed", "true");
   await expect(options).toHaveCount(3);
-  await page.keyboard.type("long provider");
+  await options.filter({ hasText: "contract-model" }).click();
+  await dialog.getByRole("button", { name: "high", exact: true }).click();
+  await expect(dialog.getByRole("option", { selected: true })).toContainText("contract-model");
+  await expect(modelButton).toContainText("e2e/fixture-model (medium)");
+  await dialog.getByRole("combobox").fill("long provider");
   await expect(options).toHaveText([/claude-opus-long-model-name/]);
   await page.keyboard.type("x");
   await expect(status).toHaveText("No matching models");
+  await expect(dialog.getByRole("button", { name: "Use for session" })).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(modelButton).toContainText("e2e/fixture-model (medium)");
@@ -41,7 +46,7 @@ test("change the model and thinking level", async ({ page }) => {
   await expect(options).toHaveCount(2);
   await page.keyboard.press("ArrowUp");
   await expect(dialog.getByRole("option", { selected: true })).toContainText("contract-model");
-  await expect(status).toHaveText("Model Name: Contract Model");
+  await expect(status).toHaveText("Contract Model");
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(modelButton).toContainText("e2e/contract-model (medium)");
@@ -50,6 +55,8 @@ test("change the model and thinking level", async ({ page }) => {
   await expect(dialog.getByRole("option", { selected: true })).toContainText("contract-model");
   await expect(dialog.getByRole("button", { name: "medium" })).toHaveAttribute("aria-pressed", "true");
   await dialog.getByRole("button", { name: "high", exact: true }).click();
+  await expect(modelButton).toContainText("e2e/contract-model (medium)");
+  await dialog.getByRole("button", { name: "Use for session" }).click();
   await expect(dialog).toBeHidden();
   await expect(modelButton).toContainText("e2e/contract-model (high)");
   await composer.focus();
@@ -57,6 +64,13 @@ test("change the model and thinking level", async ({ page }) => {
 
   await page.reload();
   await expect(modelButton).toContainText("e2e/contract-model (high)");
+
+  // Saving the current model must still issue a request, even with no session changes.
+  await modelButton.click();
+  const saved = page.waitForResponse((response) => response.url().endsWith("/sessions/model_settings") && response.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Use & set Pi default" }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(dialog).toBeHidden();
   await composer.focus();
   await expect(editor).toHaveCSS("border-top-color", "rgb(178, 148, 187)");
 });

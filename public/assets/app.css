@@ -284,12 +284,12 @@
     .attachment button:hover { color: var(--text); background: var(--panel-softer); transform: none; }
     /* Pi CLI's editor: rules above and below, coloured by thinking level or bash mode. */
     .prompt-form { --editor-border: #505050; }
-    .prompt-form[data-thinking-level="minimal"] { --editor-border: #6e6e6e; }
-    .prompt-form[data-thinking-level="low"] { --editor-border: #5f87af; }
-    .prompt-form[data-thinking-level="medium"] { --editor-border: #81a2be; }
-    .prompt-form[data-thinking-level="high"] { --editor-border: #b294bb; }
-    .prompt-form[data-thinking-level="xhigh"] { --editor-border: #d183e8; }
-    .prompt-form[data-thinking-level="max"] { --editor-border: #ff5fff; }
+    [data-thinking-level="minimal"] { --editor-border: #6e6e6e; }
+    [data-thinking-level="low"] { --editor-border: #5f87af; }
+    [data-thinking-level="medium"] { --editor-border: #81a2be; }
+    [data-thinking-level="high"] { --editor-border: #b294bb; }
+    [data-thinking-level="xhigh"] { --editor-border: #d183e8; }
+    [data-thinking-level="max"] { --editor-border: #ff5fff; }
     .prompt-form[data-bash-mode] { --editor-border: var(--success); }
     .prompt-form[data-voice-call] { --editor-border: var(--accent); }
     .composer-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; padding: 0.25rem 0; border-block: 1px solid color-mix(in srgb, var(--editor-border) 50%, transparent); }
@@ -1028,9 +1028,14 @@
     .model-picker-row { grid-template-columns: 2ch 2ch minmax(0, 1fr); }
     .model-picker-row[aria-selected="true"], .picker-option[aria-selected="true"] { color: var(--accent); }
     .model-picker-provider { color: var(--muted); }
-    .model-picker-status { min-height: 1.2rem; margin: 0; padding-left: calc(4ch + 0.25rem); color: var(--muted); overflow-wrap: anywhere; }
+    .model-picker-status, .model-picker-legacy { margin: 0; overflow-wrap: anywhere; }
+    .model-picker-status { padding-top: 0.75rem; border-top: 1px solid var(--border); }
     .model-picker-status.is-error { color: var(--danger); }
-    .model-picker-thinking { padding-top: 0.75rem; border-top: 1px solid var(--border); }
+    .model-picker-legacy { color: var(--gold); }
+    .model-picker-thinking button, .model-picker-actions button { color: var(--text); }
+    .model-picker-thinking button[aria-pressed="true"] { color: var(--editor-border, var(--text)); box-shadow: inset 0 -2px currentColor; border-radius: 0; }
+    .model-picker-actions { justify-content: space-between; padding-top: 0.6rem; border-top: 1px solid var(--border); }
+    .model-picker-actions [data-model-apply] { color: var(--accent-bright); }
     .picker-card button:disabled:hover { background: transparent; }
     @media (hover: hover) and (pointer: fine) {
       .picker-line button:not([aria-pressed="true"]):hover { color: var(--text); }
@@ -1044,8 +1049,11 @@
       .picker-line button { min-width: 2.75rem; padding: 0 0.3rem; }
       .picker-card .modal-close-button { width: 2.75rem; height: 2.75rem; }
       .model-picker-card .modal-header .tree-session-input { min-height: 2.75rem; }
-      .model-picker-thinking { gap: 0 0.3rem; padding-top: 0.4rem; }
-      .model-picker-thinking .picker-separator, .tree-session-browser .picker-separator, .picker-hint { display: none; }
+      .model-picker-card { font-size: 0.875rem; gap: 0.25rem; }
+      .model-picker-controls { gap: 0.4rem; }
+      .model-picker-thinking, .model-picker-thinking .picker-line { gap: 0; justify-content: space-between; }
+      .model-picker-actions { gap: 0; padding-top: 0.25rem; }
+      .tree-session-browser .picker-separator, .picker-hint { display: none; }
       /* Widens the tap target without moving the glyph out of the connector column. */
       .tree-session-fold::after { content: ""; position: absolute; inset: -0.8rem -0.75rem; }
     }
