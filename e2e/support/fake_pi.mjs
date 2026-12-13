@@ -448,6 +448,8 @@ function acceptPrompt(command) {
   else if (command.message === prompts.markdownFence) reply = replies.markdownFence;
   else if (command.message === prompts.markdownHeadings) reply = replies.markdownHeadings;
   else if (command.message === prompts.choices) reply = replies.choices;
+  else if (command.message === prompts.exportChoices) reply = replies.exportChoices;
+  else if (command.message === prompts.inlineChoices) reply = replies.inlineChoices;
   else if (command.message === prompts.sessionLink) reply = replies.sessionLink;
 
   if (command.message === prompts.unfinishedChoices) {

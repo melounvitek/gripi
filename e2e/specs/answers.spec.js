@@ -13,6 +13,7 @@ test("short answers follow the explanation live and after reload", async ({ page
     await expect(question).toContainText("Start with a small group.");
     await expect(question.getByRole("button", { name: "A. Run a pilot" })).toBeVisible();
     await expect(question.getByRole("button", { name: "B. Launch for all" })).toBeVisible();
+    await expect(question.getByRole("button", { name: "C. Wait" })).toBeVisible();
   }
 
   const editor = page.getByLabel("Message to Pi");
@@ -36,6 +37,15 @@ test("short answers follow the explanation live and after reload", async ({ page
   await expect(question.getByRole("button", { name: "B. Launch for all" })).toBeHidden();
   await page.reload();
   await expect(question.getByRole("button", { name: "A. Run a pilot" })).toBeHidden();
+});
+
+test("reply links separated by prose stay ordinary links", async ({ page }) => {
+  await page.goto("/");
+  await selectSession(page, sessions.answers);
+  await sendPrompt(page, prompts.inlineChoices);
+  await expectRunFinished(page);
+  const prose = message(page, "assistant", "A. Git or B. ZIP");
+  await expect(prose.getByRole("link")).toHaveCount(2);
 });
 
 test("a partial choice row stays inactive while the final Markdown is in flight", async ({ page }) => {
