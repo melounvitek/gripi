@@ -84,10 +84,12 @@ export function deactivateToolOutputRegion(body) {
 export function enhanceMarkdown(root, document = root?.ownerDocument || globalThis.document) {
   root?.querySelectorAll?.('.message--assistant > .message-body--markdown > p:last-child:has(a[href="#gripi-reply"])').forEach((row) => {
     const links = [...row.children];
-    if ([...row.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim())) return;
+    const separators = [...row.childNodes].filter((node) => node.nodeType === 3 && node.textContent.trim());
+    if (separators.some((node) => !node.previousElementSibling || !node.nextElementSibling || !["·", "|"].includes(node.textContent.trim()))) return;
     if (!links.every((link) => link.matches('a[href="#gripi-reply"]') && !link.childElementCount && /^[\p{L}\p{N}].{0,79}$/u.test(link.textContent))) return;
 
     row.className = "reply-choices";
+    for (const separator of separators) separator.textContent = " ";
     for (const link of links) {
       const button = document.createElement("button");
       button.type = "button";

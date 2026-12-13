@@ -71,6 +71,21 @@ async function startIncognito(page) {
   await expect(overlay(page)).not.toHaveClass(/is-loading/);
 }
 
+test("quick session answers separated by a middle dot work live and after reload", async ({ page }) => {
+  await openScratch(page);
+  const frame = scratch(page);
+  await sendPrompt(frame, prompts.exportChoices);
+  await expectRunFinished(frame);
+  const answer = frame.getByRole("button", { name: "A. Git" });
+  await expect(answer).toBeVisible();
+  await expect(frame.locator(".reply-choices")).toHaveText("A. Git B. ZIP");
+  await page.reload();
+  await openScratch(page);
+  await answer.click();
+  await expectRunFinished(frame);
+  await expect(message(frame, "user", "A. Git")).toHaveCount(1);
+});
+
 test("a scratch session opens over the page, is saved, and only a new scratch session lists it", async ({ page }) => {
   const url = page.url();
   const question = `Scratch question ${Date.now()}`;
