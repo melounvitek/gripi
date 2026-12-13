@@ -38,13 +38,13 @@ func importSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) != 1 || args[0] == "" || strings.HasPrefix(args[0], "-") {
 		return usageError(stderr, "import", "expected a ZIP or directory path")
 	}
-	if err := restoreSetup(args[0], link, stdin, stdout, stderr); err != nil {
+	if err := restoreSetup(args[0], link, stdin, stdout); err != nil {
 		return failure(stderr, "import", err)
 	}
 	return 0
 }
 
-func restoreSetup(path string, link bool, stdin io.Reader, stdout, stderr io.Writer) error {
+func restoreSetup(path string, link bool, stdin io.Reader, stdout io.Writer) error {
 	agent, err := localAgentDir()
 	if err != nil {
 		return err
@@ -62,9 +62,9 @@ func restoreSetup(path string, link bool, stdin io.Reader, stdout, stderr io.Wri
 			return fmt.Errorf("%s overlaps Pi's files at %s", source, agent)
 		}
 		if link {
-			setup, err = linkRoots(source, stderr)
+			setup, err = linkRoots(source, stdout)
 		} else {
-			setup, err = readSetup(source, false, stderr)
+			setup, err = readSetup(source, false, stdout)
 		}
 	}
 	if err != nil {

@@ -128,8 +128,12 @@ func readSetup(agent string, exporting bool, warnings io.Writer) (piSetup, error
 			if err != nil {
 				return setup, err
 			}
-			if entry.Type()&os.ModeSymlink != 0 && (overlaps(root, agent) || skipResource(filepath.Base(root))) {
-				return setup, fmt.Errorf("refusing to export %s from %s", name, root)
+			if entry.Type()&os.ModeSymlink != 0 {
+				// An alias like CLAUDE.md -> AGENTS.md is still an allowed Pi file.
+				alias := filepath.Dir(root) == agent && setupRoot(filepath.Base(root), false)
+				if !alias && (overlaps(root, agent) || skipResource(filepath.Base(root))) {
+					return setup, fmt.Errorf("refusing to export %s from %s", name, root)
+				}
 			}
 			setup.roots = append(setup.roots, root)
 		}
@@ -209,7 +213,7 @@ func exportSetup(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, "export", err)
 	}
-	fmt.Fprintf(stdout, "Exported %d files to %s. Check for secrets before sharing.\n", len(setup.files), args[0])
+	fmt.Fprintf(stdout, "Exported Pi setup to %s. Check for secrets before sharing.\n", args[0])
 	return 0
 }
 

@@ -251,6 +251,9 @@ func TestExportPortablePiSetup(t *testing.T) {
 		putSetup(t, agent, name, "private")
 	}
 	putSetup(t, agent, "AGENTS.md", "instructions")
+	if err := os.Symlink("AGENTS.md", filepath.Join(agent, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
 	putSetup(t, repo, "settings.json", "{}")
 	putSetup(t, repo, "skills/demo/tool.sh", "echo test")
 	for _, name := range []string{"skills", "settings.json"} {
@@ -271,7 +274,7 @@ func TestExportPortablePiSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer z.Close()
-	want := map[string]string{"agent/AGENTS.md": "instructions", "agent/settings.json": "{}", "agent/skills/demo/tool.sh": "echo test", "README.md": "gripi import", ".gitignore": "auth.json"}
+	want := map[string]string{"agent/AGENTS.md": "instructions", "agent/CLAUDE.md": "instructions", "agent/settings.json": "{}", "agent/skills/demo/tool.sh": "echo test", "README.md": "gripi import", ".gitignore": "auth.json"}
 	for _, f := range z.File {
 		r, err := f.Open()
 		if err != nil {
