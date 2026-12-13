@@ -14,6 +14,11 @@ import (
 
 const importHelp = `Usage:
   gripi import <file.zip|directory>
+  gripi import --link <directory>
+
+With --link, use the directory's files and whole resource folders in place.
+Future changes go both ways. Keep that directory available and don't refresh
+it with gripi export. Local-only files in a folder block linking it.
 
 Preview changes to this computer's Pi configuration and type yes to apply.
 Only import trusted setups: extensions run code. Copies merge individual
@@ -22,16 +27,23 @@ gateway required. Restart Pi to load the changes.
 `
 
 func importSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	link := len(args) == 2 && args[0] == "--link"
+	if link {
+		args = args[1:]
+		if strings.HasSuffix(args[0], ".zip") {
+			return usageError(stderr, "import", "--link needs a persistent directory, not a ZIP")
+		}
+	}
 	if len(args) != 1 || args[0] == "" || strings.HasPrefix(args[0], "-") {
 		return usageError(stderr, "import", "expected a ZIP or directory path")
 	}
-	if err := restoreSetup(args[0], stdin, stdout, stderr); err != nil {
+	if err := restoreSetup(args[0], link, stdin, stdout, stderr); err != nil {
 		return failure(stderr, "import", err)
 	}
 	return 0
 }
 
-func restoreSetup(path string, stdin io.Reader, stdout, stderr io.Writer) error {
+func restoreSetup(path string, link bool, stdin io.Reader, stdout, stderr io.Writer) error {
 	agent, err := localAgentDir()
 	if err != nil {
 		return err
@@ -41,29 +53,38 @@ func restoreSetup(path string, stdin io.Reader, stdout, stderr io.Writer) error 
 		return err
 	}
 	var setup piSetup
+	var source string
 	if strings.HasSuffix(path, ".zip") {
 		setup, err = readSetupZip(path)
 	} else {
-		source, resolveErr := filepath.EvalSymlinks(filepath.Join(path, "agent"))
-		if resolveErr != nil {
-			return resolveErr
-		}
-		source, err = filepath.Abs(source)
+		source, err = resolvedPath(filepath.Join(path, "agent"))
 		if err != nil {
 			return err
 		}
 		if overlaps(source, agent) {
 			return fmt.Errorf("%s overlaps Pi's files at %s", source, agent)
 		}
-		setup, err = readSetup(source, false, stderr)
+		if link {
+			setup, err = linkRoots(source, stderr)
+		} else {
+			setup, err = readSetup(source, false, stderr)
+		}
 	}
 	if err != nil {
 		return err
 	}
 	var changes []setupChange
 	fmt.Fprintf(stdout, "Pi setup at %s:\n", agent)
+	if link {
+		fmt.Fprintf(stdout, "Link whole resources to %s. Future changes there will affect Pi.\n", source)
+	}
 	for _, f := range setup.files {
-		change, err := planCopy(agent, f)
+		var change setupChange
+		if link {
+			change, err = planLink(agent, source, f)
+		} else {
+			change, err = planCopy(agent, f)
+		}
 		if err != nil {
 			return err
 		}
@@ -127,6 +148,7 @@ type setupChange struct {
 	setupFile
 	action string
 	before fs.FileInfo
+	link   string
 }
 
 // Check each component, not just the leaf: a linked skill may belong to a
@@ -203,6 +225,12 @@ func applySetup(agent string, changes []setupChange, stdout io.Writer) error {
 			if err := os.Rename(path, old); err != nil {
 				return err
 			}
+		}
+		if change.link != "" {
+			if err := os.Symlink(change.link, path); err != nil {
+				return err
+			}
+			continue
 		}
 		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, change.mode)
 		if err != nil {

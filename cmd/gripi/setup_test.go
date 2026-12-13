@@ -165,6 +165,55 @@ func TestImportRejectsUnsafeArchivesBeforeWriting(t *testing.T) {
 	}
 }
 
+func TestLinkSetupFromPersistentCheckout(t *testing.T) {
+	agent, dir := setupHome(t), t.TempDir()
+	putSetup(t, agent, "AGENTS.md", "original")
+	putSetup(t, agent, "skills/demo/SKILL.md", "old")
+	putSetup(t, agent, "auth.json", "local")
+	if code, _, err := runCLI("export", dir); code != 0 {
+		t.Fatal(err)
+	}
+	if code, _, _ := runCLI("import", "--link", dir); code == 0 {
+		t.Fatal("linked without confirmation")
+	}
+	if code, _, err := runCLIWithInput("yes\n", "import", "--link", dir); code != 0 {
+		t.Fatal(err)
+	}
+	putSetup(t, dir, "agent/skills/new/SKILL.md", "new")
+	checkSetup(t, agent, "skills/new/SKILL.md", "new")
+	putSetup(t, agent, "AGENTS.md", "updated")
+	checkSetup(t, dir, "agent/AGENTS.md", "updated")
+	checkSetup(t, agent, "auth.json", "local")
+	if code, _, err := runCLI("import", "--link", dir); code != 0 {
+		t.Fatal(err)
+	}
+	if code, _, _ := runCLI("export", dir); code == 0 {
+		t.Fatal("refreshed active links")
+	}
+	backups, _ := filepath.Glob(filepath.Join(agent, ".gripi-backup-*"))
+	if len(backups) != 1 {
+		t.Fatal("expected backup")
+	}
+	checkSetup(t, backups[0], "AGENTS.md", "original")
+	checkSetup(t, backups[0], "skills/demo/SKILL.md", "old")
+}
+
+func TestLinkRefusesArchivesAndLocalOnlySkills(t *testing.T) {
+	agent, dir := setupHome(t), t.TempDir()
+	putSetup(t, agent, "skills/local/SKILL.md", "local")
+	putSetup(t, dir, "agent/skills/new/SKILL.md", "new")
+	path := filepath.Join(t.TempDir(), "pi.zip")
+	if code, _, err := runCLI("export", path); code != 0 {
+		t.Fatal(err)
+	}
+	for _, source := range []string{path, dir} {
+		if code, _, _ := runCLIWithInput("yes\n", "import", "--link", source); code == 0 {
+			t.Fatalf("allowed %s", source)
+		}
+	}
+	checkSetup(t, agent, "skills/local/SKILL.md", "local")
+}
+
 func TestImportDoesNotWriteThroughLinkedResources(t *testing.T) {
 	agent, dir, other := setupHome(t), t.TempDir(), t.TempDir()
 	putSetup(t, dir, "agent/skills/demo/SKILL.md", "new")
