@@ -37,6 +37,10 @@ Session commands (need a running gateway on this machine):
   sudo      Run a command as root once the user agrees in Gripi
   pc        Use the SSH keys of, or run commands on, the desktop app's computer
 
+Pi setup on this computer (no gateway needed):
+  export    Save a portable copy of Pi's setup
+  import    Preview and restore a Pi setup
+
 Gateway commands:
   serve     Start the gateway
   password  Create the admin password if it is missing
@@ -74,6 +78,8 @@ var commands = []command{
 	{name: "claim", summary: "Make a session that has no owner yours", run: claimSession, help: claimHelp},
 	{name: "sudo", summary: "Run a command as root once the user agrees in Gripi", run: runAsRoot, help: sudoHelp},
 	{name: "pc", summary: "Use the SSH keys of, or run commands on, the desktop app's computer", run: runOnPC, help: pcHelp},
+	{name: "export", summary: "Save a portable copy of Pi's setup", run: exportSetup, help: exportHelp},
+	{name: "import", summary: "Preview and restore a Pi setup", run: importSetup, help: importHelp},
 	{name: "serve", summary: "Start the gateway", run: withoutArguments("serve", serve), help: `Usage:
   gripi serve
 

@@ -1,9 +1,15 @@
 ---
 name: gripi
-description: Works with Gripi sessions through the gripi command. Finds, reads, links to, starts and messages them, runs parallel sub-sessions when the user asks for them, runs commands as root once the user agrees, logs in over SSH with the user's computer's keys, and runs commands on that computer, also as root. Use when the user asks for this, when a command needs sudo, when ssh lacks a key (Permission denied (publickey)), or for work on the user's own computer. You can offer clickable answers in a final paragraph like [Yes](#gripi-reply) [No](#gripi-reply). Clicking sends the short label as the user's reply.
+description: Works with Gripi sessions through the gripi command. Exports, restores and links Pi setups. Finds, reads, links to, starts and messages them, runs parallel sub-sessions when the user asks for them, runs commands as root once the user agrees, logs in over SSH with the user's computer's keys, and runs commands on that computer, also as root. Use when the user asks for this, when a command needs sudo, when ssh lacks a key (Permission denied (publickey)), or for work on the user's own computer. You can offer clickable answers in a final paragraph like [Yes](#gripi-reply) [No](#gripi-reply). Clicking sends the short label as the user's reply.
 ---
 
 You run in Gripi, which serves Pi sessions in the browser. The `gripi` command works with them. Check `gripi <command> --help` before using a command for the first time. `$PI_SESSION_FILE` is this session.
+
+## Pi setup
+
+- `gripi export pi.zip` takes a snapshot. `gripi export ~/pi-config` creates or refreshes a separate folder. Review for secrets before sharing. Neither includes logins or sessions.
+- `gripi import pi.zip` or `gripi import ~/pi-config` previews a copy. `gripi import --link ~/pi-config` uses that folder in place instead; don't export back into it. These commands affect Pi on the computer where they run, not just this session.
+- Only import a trusted setup. Preview with stdin from `/dev/null` (cancellation is expected), show the user the changes, and only supply `yes` after explicit confirmation.
 
 ## Root
 
