@@ -380,6 +380,31 @@ GRIPI_PI=/path/to/pi
 
 The selected runtime must already work, authenticated and configured, for the gateway’s OS user.
 
+## Portable Pi setup
+
+Run these commands on the machine whose Pi configuration you want to read or change. They use `PI_CODING_AGENT_DIR` or `~/.pi/agent`, not project settings or the gateway socket. The gateway need not be running.
+
+**For a snapshot**, run `gripi export pi.zip`. It creates a new ZIP and never overwrites one. Transfer it privately and run `gripi import pi.zip` on the other machine. Import lists additions and replacements. Type `yes` to apply them, or press Enter to cancel. Gripi backs up replaced files under `.gripi-backup-*` in Pi's agent directory and prints the path. Copy files back from there to undo replacements. Other files stay put. Copy mode won't write through existing symlinks. Restart Pi after importing.
+
+**For history**, export to a separate directory. It contains `agent/`, a README with restore instructions and a `.gitignore`. Review the contents before committing:
+
+```sh
+gripi export ~/pi-backup
+git init ~/pi-backup
+git -C ~/pi-backup add README.md .gitignore agent
+git -C ~/pi-backup commit -m 'Save Pi setup'
+```
+
+Run `gripi export ~/pi-backup` again to refresh the copy, including deletions. To automate this, schedule that command with cron, using the full path to `gripi`. Commit changes with Git when you want a restore point. Gripi doesn't run Git. It leaves files outside `agent/` alone and refuses to replace an edited or unrecognized copy. Keep the hidden `.gripi-export` marker on the exporting machine. To restore, run `gripi import ~/pi-backup`.
+
+**For a shared setup**, export once to a new folder, e.g. `gripi export ~/pi-config`. Use a private Git checkout or Syncthing to put it on each machine. Run `gripi import --link ~/pi-config` wherever Pi should use those files directly, including the first machine if you want. This links each included top-level file and whole resource directory, so edits work both ways. It backs up what it replaces and refuses to hide local-only files. Keep the folder available. Don't schedule exports to it. Only link folders you trust: future edits, including executable code, can reach Pi without another prompt.
+
+### What travels
+
+The export includes `settings.json`, `keybindings.json`, user instructions (`AGENTS.md` and Pi's alternative names), `SYSTEM.md`, `APPEND_SYSTEM.md`, `skills/`, `prompts/`, `extensions/` and `themes/`. Top-level symlinks are copied as files or directories. Nested symlinks, `.git`, `node_modules`, `.env*`, logs and backup files are skipped. A copy is limited to 10,000 files and 64 MiB uncompressed.
+
+It isn't a full backup. Sessions, provider logins, trust decisions, `models.json`, `mcp.json`, custom top-level folders and installed dependencies don't travel. Check machine-specific paths, install local dependencies and set up providers on the new machine. **Review before sharing or importing:** settings and scripts may contain secrets, and extensions and packages can run code.
+
 ## Built-in skill
 
 Gripi passes every Pi it starts a short skill named `gripi`, with `--skill`. It tells the model how to use the [`gripi` command](../README.md#command-line), such as to run [commands as root](#running-commands-as-root), to use [your computer’s SSH keys](#using-your-computers-ssh-keys) or [run commands on it](#running-commands-on-your-computer), to link to sessions as `/sessions/<id>`, or to start sub-sessions when you ask. A click on such a link opens the session in place, and in a [quick session](#quick-sessions) hides its window first, so the quick session waits behind it; Ctrl+click opens it in a new tab. As with any skill, Pi puts only its name and description in the system prompt, and the model reads the rest when it needs it. Pi CLI in a terminal doesn’t get it.
