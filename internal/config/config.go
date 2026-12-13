@@ -190,7 +190,7 @@ func Load(environ []string) (Config, error) {
 		Production:                environment != "development" && environment != "test",
 		Home:                      home,
 		EnvPath:                   envPath,
-		PiAgentDir:                piAgentDir(home, process["PI_CODING_AGENT_DIR"]),
+		PiAgentDir:                PiAgentDir(home, process["PI_CODING_AGENT_DIR"]),
 		SessionsRoot:              valueOr(values, "GRIPI_SESSIONS_ROOT", filepath.Join(home, ".pi", "agent", "sessions")),
 		AttachmentsRoot:           valueOr(values, "GRIPI_ATTACHMENTS_ROOT", filepath.Join(home, ".pi", "gripi", "attachments")),
 		WebPushVAPIDPath:          valueOr(values, "GRIPI_WEB_PUSH_VAPID_PATH", filepath.Join(home, ".pi", "gripi", "web-push-vapid.json")),
@@ -258,7 +258,8 @@ func SocketPath(environ []string) (string, error) {
 	return path, nil
 }
 
-func piAgentDir(home, configured string) string {
+// PiAgentDir resolves PI_CODING_AGENT_DIR without requiring gateway settings.
+func PiAgentDir(home, configured string) string {
 	if configured == "" {
 		return filepath.Join(home, ".pi", "agent")
 	}

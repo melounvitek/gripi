@@ -37,6 +37,9 @@ Session commands (need a running gateway on this machine):
   sudo      Run a command as root once the user agrees in Gripi
   pc        Use the SSH keys of, or run commands on, the desktop app's computer
 
+Pi setup on this computer (no gateway needed):
+  export    Save a portable copy of Pi's setup
+
 Gateway commands:
   serve     Start the gateway
   password  Create the admin password if it is missing
@@ -56,6 +59,7 @@ type command struct {
 }
 
 var commands = []command{
+	{name: "export", summary: "Save a portable copy of Pi's setup", run: exportSetup, help: exportHelp},
 	{name: "list", summary: "List sessions with their state", run: listSessions, help: listHelp},
 	{name: "search", summary: "Find sessions whose conversation holds a text", run: searchSessions, help: searchHelp},
 	{name: "new", summary: "Start a session in a directory", run: newSession, help: newHelp},
