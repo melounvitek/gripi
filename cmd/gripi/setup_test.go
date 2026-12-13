@@ -37,6 +37,54 @@ func checkSetup(t *testing.T, dir, name, want string) {
 	}
 }
 
+func TestRefreshExportOnlyReplacesItsOwnFiles(t *testing.T) {
+	agent, dir := setupHome(t), t.TempDir()
+	putSetup(t, agent, "AGENTS.md", "before")
+	putSetup(t, agent, "skills/old/SKILL.md", "old")
+	putSetup(t, dir, "README.md", "mine")
+	putSetup(t, dir, ".git/config", "mine")
+	for _, text := range []string{"before", "after", "after"} {
+		putSetup(t, agent, "AGENTS.md", text)
+		if code, _, err := runCLI("export", dir); code != 0 {
+			t.Fatal(err)
+		}
+		checkSetup(t, dir, "agent/AGENTS.md", text)
+		checkSetup(t, dir, "README.md", "mine")
+		checkSetup(t, dir, ".git/config", "mine")
+		if text == "before" {
+			if err := os.RemoveAll(filepath.Join(agent, "skills")); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := os.Stat(filepath.Join(dir, "agent/skills")); !os.IsNotExist(err) {
+			t.Fatal("obsolete skill remained")
+		}
+	}
+	putSetup(t, dir, "agent/AGENTS.md", "hand edit")
+	if code, _, _ := runCLI("export", dir); code == 0 {
+		t.Fatal("clobbered local edits")
+	}
+	checkSetup(t, dir, "agent/AGENTS.md", "hand edit")
+}
+
+func TestExportRefusesExistingAndOverlappingSetups(t *testing.T) {
+	agent, dir := setupHome(t), t.TempDir()
+	putSetup(t, agent, "skills/s/SKILL.md", "skill")
+	putSetup(t, dir, "agent/AGENTS.md", "mine")
+	for _, path := range []string{dir, agent, filepath.Join(agent, "skills", "copy"), filepath.Join(agent, "pi.zip")} {
+		if code, _, _ := runCLI("export", path); code == 0 {
+			t.Fatalf("allowed %s", path)
+		}
+	}
+	checkSetup(t, dir, "agent/AGENTS.md", "mine")
+	linked := t.TempDir()
+	if err := os.Symlink(linked, filepath.Join(agent, "prompts")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runCLI("export", filepath.Join(linked, "backup")); code == 0 {
+		t.Fatal("wrote inside symlink target")
+	}
+}
+
 func TestExportPortablePiSetup(t *testing.T) {
 	agent, repo := setupHome(t), t.TempDir()
 	for _, name := range []string{"auth.json", "mcp-auth.json", "trust.json", "sessions/x", "models.json", "mcp.json", "npm/a", "settings.json.bak", "extensions/.env", "extensions/node_modules/a", "extensions/.git/config"} {

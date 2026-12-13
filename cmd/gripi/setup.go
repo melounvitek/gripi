@@ -13,7 +13,12 @@ import (
 )
 
 const exportHelp = `Usage:
-  gripi export <file.zip>
+  gripi export <file.zip|directory>
+
+A .zip path creates a new archive. A directory can be refreshed by running
+this command again. Gripi replaces its agent/ copy, including deletions,
+but refuses to overwrite an edited copy. Use a separate destination, not a
+folder linked to Pi.
 
 Save this computer's Pi settings, instructions, skills, prompts, themes and
 extensions. No running gateway required. Review the files for secrets before
@@ -42,6 +47,7 @@ npm/
 node_modules/
 *.log
 *.bak*
+.gripi-export
 `
 
 type setupFile struct {
@@ -51,6 +57,7 @@ type setupFile struct {
 }
 
 type piSetup struct {
+	roots []string
 	files []setupFile
 	size  int64
 }
@@ -104,6 +111,9 @@ func readSetup(agent string, exporting bool, warnings io.Writer) (piSetup, error
 	}
 	for _, entry := range entries {
 		name := entry.Name()
+		if name == ".gripi-export" {
+			continue
+		}
 		if !setupRoot(name, true) && !setupRoot(name, false) {
 			fmt.Fprintf(warnings, "Skipped %s\n", name)
 			continue
@@ -114,6 +124,10 @@ func readSetup(agent string, exporting bool, warnings io.Writer) (piSetup, error
 			if err != nil {
 				return setup, err
 			}
+			if root == string(filepath.Separator) || skipResource(filepath.Base(root)) {
+				return setup, fmt.Errorf("refusing to export %s from %s", name, root)
+			}
+			setup.roots = append(setup.roots, root)
 		}
 		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -163,16 +177,34 @@ func localAgentDir() (string, error) {
 }
 
 func exportSetup(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	if len(args) != 1 || !strings.HasSuffix(args[0], ".zip") {
-		return usageError(stderr, "export", "expected a ZIP path")
+	if len(args) != 1 || args[0] == "" || strings.HasPrefix(args[0], "-") {
+		return usageError(stderr, "export", "expected a ZIP or directory path")
 	}
 	agent, err := localAgentDir()
 	if err != nil {
 		return failure(stderr, "export", err)
 	}
 	setup, err := readSetup(agent, true, stderr)
-	if err == nil {
-		err = setup.writeZip(args[0])
+	if err != nil {
+		return failure(stderr, "export", err)
+	}
+	path, err := resolvedPath(args[0])
+	if err != nil {
+		return failure(stderr, "export", err)
+	}
+	source, err := filepath.EvalSymlinks(agent)
+	if err != nil {
+		return failure(stderr, "export", err)
+	}
+	for _, root := range append(setup.roots, source) {
+		if overlaps(root, path) {
+			return failure(stderr, "export", fmt.Errorf("%s overlaps Pi's files at %s", path, root))
+		}
+	}
+	if strings.HasSuffix(args[0], ".zip") {
+		err = setup.writeZip(path)
+	} else {
+		err = setup.writeDirectory(path)
 	}
 	if err != nil {
 		return failure(stderr, "export", err)
