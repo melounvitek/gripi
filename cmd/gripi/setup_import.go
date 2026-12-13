@@ -16,14 +16,15 @@ const importHelp = `Usage:
   gripi import <file.zip|directory>
   gripi import --link <directory>
 
-With --link, use the directory's files and whole resource folders in place.
-Future changes go both ways. Keep that directory available and don't refresh
-it with gripi export. Local-only files in a folder block linking it.
-
 Preview changes to this computer's Pi configuration and type yes to apply.
 Only import trusted setups: extensions run code. Copies merge individual
 files, back up replacements and leave unrelated files alone. No running
 gateway required. Restart Pi to load the changes.
+
+With --link, use the directory's files and whole resource folders in place.
+Future changes go both ways. Keep that directory available and don't refresh
+it with gripi export. Move local-only files (e.g. .env or node_modules) aside
+before linking. Keep secrets out of shared folders.
 `
 
 func importSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -45,10 +46,6 @@ func importSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 func restoreSetup(path string, link bool, stdin io.Reader, stdout, stderr io.Writer) error {
 	agent, err := localAgentDir()
-	if err != nil {
-		return err
-	}
-	agent, err = resolvedPath(agent)
 	if err != nil {
 		return err
 	}
@@ -119,7 +116,7 @@ func readSetupZip(path string) (piSetup, error) {
 		}
 		name, ok := strings.CutPrefix(f.Name, "agent/")
 		root, _, nested := strings.Cut(name, "/")
-		if !ok || !fs.ValidPath(name) || strings.Contains(name, `\`) || !setupRoot(root, nested) || !f.Mode().IsRegular() || seen[name] {
+		if !ok || !setupRoot(root, nested) || !f.Mode().IsRegular() || seen[name] {
 			return setup, fmt.Errorf("unexpected ZIP entry %q", f.Name)
 		}
 		for part := range strings.SplitSeq(name, "/") {
@@ -136,6 +133,13 @@ func readSetupZip(path string) (piSetup, error) {
 		r.Close()
 		if err != nil {
 			return setup, err
+		}
+	}
+	for name := range seen {
+		for i, c := range name {
+			if c == '/' && seen[name[:i]] {
+				return setup, fmt.Errorf("ZIP uses %q as both a file and directory", name[:i])
+			}
 		}
 	}
 	if len(setup.files) == 0 {

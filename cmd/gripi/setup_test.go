@@ -131,7 +131,7 @@ func TestImportSetupPreviewsAndBacksUpReplacements(t *testing.T) {
 }
 
 func TestImportRejectsUnsafeArchivesBeforeWriting(t *testing.T) {
-	for _, name := range []string{"agent/skills/../../outside", "agent/auth.json", "agent/skills/.env", "agent/settings.json/child", "agent/AGENTS.md", "agent/skills/link"} {
+	for _, name := range []string{"agent/skills/../../outside", "agent/auth.json", "agent/skills/.env", "agent/settings.json/child", "agent/AGENTS.md", "agent/skills/link", "agent/skills/a\u001b[2J", "agent/skills/a\x00b", "agent/skills/collision/file"} {
 		t.Run(name, func(t *testing.T) {
 			agent := setupHome(t)
 			path := filepath.Join(t.TempDir(), "bad.zip")
@@ -140,7 +140,7 @@ func TestImportRejectsUnsafeArchivesBeforeWriting(t *testing.T) {
 				t.Fatal(err)
 			}
 			z := zip.NewWriter(file)
-			for _, n := range []string{"agent/AGENTS.md", name} {
+			for _, n := range []string{"agent/AGENTS.md", "agent/skills/collision", name} {
 				h := zip.FileHeader{Name: n}
 				if strings.HasSuffix(n, "/link") {
 					h.SetMode(os.ModeSymlink | 0777)
@@ -233,6 +233,18 @@ func TestImportDoesNotWriteThroughLinkedResources(t *testing.T) {
 	checkSetup(t, agent, "AGENTS.md", "old")
 }
 
+func TestExportRefusesLinksToTheAgentDirectory(t *testing.T) {
+	agent := setupHome(t)
+	putSetup(t, agent, "AGENTS.md", "user")
+	putSetup(t, agent, "sessions/example.jsonl", "private")
+	if err := os.Symlink(agent, filepath.Join(agent, "skills")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runCLI("export", filepath.Join(t.TempDir(), "pi.zip")); code == 0 {
+		t.Fatal("exported agent directory as skills")
+	}
+}
+
 func TestExportPortablePiSetup(t *testing.T) {
 	agent, repo := setupHome(t), t.TempDir()
 	for _, name := range []string{"auth.json", "mcp-auth.json", "trust.json", "sessions/x", "models.json", "mcp.json", "npm/a", "settings.json.bak", "extensions/.env", "extensions/node_modules/a", "extensions/.git/config"} {
@@ -250,9 +262,9 @@ func TestExportPortablePiSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := filepath.Join(t.TempDir(), "pi.zip")
-	code, _, warnings := runCLI("export", archive)
-	if code != 0 || !strings.Contains(warnings, "skills/loop") || !strings.Contains(warnings, "models.json") {
-		t.Fatalf("export = %d, %s", code, warnings)
+	code, summary, errors := runCLI("export", archive)
+	if code != 0 || errors != "" || !strings.Contains(summary, "skills/loop") || !strings.Contains(summary, "models.json") {
+		t.Fatalf("export = %d, %s %s", code, summary, errors)
 	}
 	z, err := zip.OpenReader(archive)
 	if err != nil {

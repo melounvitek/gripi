@@ -61,7 +61,7 @@ func (s piSetup) writeDirectory(dir string) error {
 		var skipped strings.Builder
 		old, err := readSetup(agent, false, &skipped)
 		if err != nil || skipped.Len() != 0 || old.digest() != string(previous) {
-			return fmt.Errorf("%s changed outside Gripi; refusing to overwrite it", agent)
+			return fmt.Errorf("%s changed outside Gripi; move agent/ aside to export a fresh copy", agent)
 		}
 		if s.digest() == string(previous) {
 			return nil

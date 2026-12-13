@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/melounvitek/gripi/internal/config"
 )
@@ -15,14 +16,14 @@ import (
 const exportHelp = `Usage:
   gripi export <file.zip|directory>
 
+Save this computer's Pi settings, instructions, skills, prompts, themes and
+extensions. No running gateway required. Review the files for secrets before
+sharing them. Logins, models.json, mcp.json and sessions are not included.
+
 A .zip path creates a new archive. A directory can be refreshed by running
 this command again. Gripi replaces its agent/ copy, including deletions,
 but refuses to overwrite an edited copy. Use a separate destination, not a
 folder linked to Pi.
-
-Save this computer's Pi settings, instructions, skills, prompts, themes and
-extensions. No running gateway required. Review the files for secrets before
-sharing them. Logins, models.json, mcp.json and sessions are not included.
 `
 
 const setupReadme = `# Pi setup
@@ -83,6 +84,9 @@ func skipResource(name string) bool {
 }
 
 func (s *piSetup) add(name string, mode fs.FileMode, r io.Reader) error {
+	if !fs.ValidPath(name) || strings.Contains(name, `\`) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return fmt.Errorf("invalid setup path %q", name)
+	}
 	// Bound the uncompressed size too, not just the size on disk.
 	const limit = 64 << 20
 	data, err := io.ReadAll(io.LimitReader(r, limit-s.size+1))
@@ -124,7 +128,7 @@ func readSetup(agent string, exporting bool, warnings io.Writer) (piSetup, error
 			if err != nil {
 				return setup, err
 			}
-			if root == string(filepath.Separator) || skipResource(filepath.Base(root)) {
+			if entry.Type()&os.ModeSymlink != 0 && (overlaps(root, agent) || skipResource(filepath.Base(root))) {
 				return setup, fmt.Errorf("refusing to export %s from %s", name, root)
 			}
 			setup.roots = append(setup.roots, root)
@@ -173,7 +177,7 @@ func localAgentDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Abs(config.PiAgentDir(home, os.Getenv("PI_CODING_AGENT_DIR")))
+	return resolvedPath(config.PiAgentDir(home, os.Getenv("PI_CODING_AGENT_DIR")))
 }
 
 func exportSetup(args []string, _ io.Reader, stdout, stderr io.Writer) int {
@@ -184,7 +188,7 @@ func exportSetup(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, "export", err)
 	}
-	setup, err := readSetup(agent, true, stderr)
+	setup, err := readSetup(agent, true, stdout)
 	if err != nil {
 		return failure(stderr, "export", err)
 	}
@@ -192,11 +196,7 @@ func exportSetup(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, "export", err)
 	}
-	source, err := filepath.EvalSymlinks(agent)
-	if err != nil {
-		return failure(stderr, "export", err)
-	}
-	for _, root := range append(setup.roots, source) {
+	for _, root := range append(setup.roots, agent) {
 		if overlaps(root, path) {
 			return failure(stderr, "export", fmt.Errorf("%s overlaps Pi's files at %s", path, root))
 		}
@@ -219,11 +219,13 @@ func (s piSetup) writeZip(path string) (err error) {
 		return err
 	}
 	defer func() {
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
 		if err != nil {
 			os.Remove(path)
 		}
 	}()
-	defer file.Close()
 	z := zip.NewWriter(file)
 	write := func(name string, mode fs.FileMode, data []byte) error {
 		h := zip.FileHeader{Name: name, Method: zip.Deflate}
@@ -246,8 +248,5 @@ func (s piSetup) writeZip(path string) (err error) {
 	if err := write(".gitignore", 0600, []byte(setupIgnore)); err != nil {
 		return err
 	}
-	if err := z.Close(); err != nil {
-		return err
-	}
-	return file.Close()
+	return z.Close()
 }

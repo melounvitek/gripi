@@ -27,7 +27,7 @@ func linkRoots(source string, warnings io.Writer) (piSetup, error) {
 		if !entry.IsDir() && !entry.Type().IsRegular() {
 			return setup, fmt.Errorf("not a regular file: %s", entry.Name())
 		}
-		setup.files = append(setup.files, setupFile{name: entry.Name(), mode: entry.Type()})
+		setup.files = append(setup.files, setupFile{name: entry.Name()})
 	}
 	if len(setup.files) == 0 {
 		return setup, fmt.Errorf("no portable Pi files in %s", source)
