@@ -85,6 +85,105 @@ func TestExportRefusesExistingAndOverlappingSetups(t *testing.T) {
 	}
 }
 
+func TestImportSetupPreviewsAndBacksUpReplacements(t *testing.T) {
+	for _, name := range []string{"pi.zip", "dotfiles"} {
+		t.Run(name, func(t *testing.T) {
+			agent, target := setupHome(t), t.TempDir()
+			putSetup(t, agent, "AGENTS.md", "new")
+			putSetup(t, agent, "skills/demo/tool.sh", "script")
+			path := filepath.Join(t.TempDir(), name)
+			if code, _, err := runCLI("export", path); code != 0 {
+				t.Fatal(err)
+			}
+			t.Setenv("PI_CODING_AGENT_DIR", target)
+			putSetup(t, target, "auth.json", "secret")
+			putSetup(t, target, "AGENTS.md", "old")
+			putSetup(t, target, "skills/demo/extra", "local")
+			code, preview, err := runCLI("import", path)
+			if code == 0 || !strings.Contains(preview, "replace AGENTS.md") || !strings.Contains(preview, "add skills/demo/tool.sh") {
+				t.Fatalf("preview: %d %q %s", code, preview, err)
+			}
+			checkSetup(t, target, "AGENTS.md", "old")
+			if _, err := os.Stat(filepath.Join(target, "skills/demo/tool.sh")); !os.IsNotExist(err) {
+				t.Fatal("imported without confirmation")
+			}
+			code, out, err := runCLIWithInput("yes\n", "import", path)
+			if code != 0 {
+				t.Fatal(out, err)
+			}
+			checkSetup(t, target, "AGENTS.md", "new")
+			checkSetup(t, target, "auth.json", "secret")
+			checkSetup(t, target, "skills/demo/extra", "local")
+			checkSetup(t, target, "skills/demo/tool.sh", "script")
+			if info, err := os.Stat(filepath.Join(target, "skills/demo/tool.sh")); err != nil || info.Mode()&0100 == 0 {
+				t.Fatal("lost executable bit")
+			}
+			backups, _ := filepath.Glob(filepath.Join(target, ".gripi-backup-*"))
+			if len(backups) != 1 || !strings.Contains(out, backups[0]) {
+				t.Fatalf("missing backup: %s", out)
+			}
+			checkSetup(t, backups[0], "AGENTS.md", "old")
+			if code, _, err := runCLI("import", path); code != 0 {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestImportRejectsUnsafeArchivesBeforeWriting(t *testing.T) {
+	for _, name := range []string{"agent/skills/../../outside", "agent/auth.json", "agent/skills/.env", "agent/settings.json/child", "agent/AGENTS.md", "agent/skills/link"} {
+		t.Run(name, func(t *testing.T) {
+			agent := setupHome(t)
+			path := filepath.Join(t.TempDir(), "bad.zip")
+			file, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			z := zip.NewWriter(file)
+			for _, n := range []string{"agent/AGENTS.md", name} {
+				h := zip.FileHeader{Name: n}
+				if strings.HasSuffix(n, "/link") {
+					h.SetMode(os.ModeSymlink | 0777)
+				}
+				w, err := z.CreateHeader(&h)
+				if err != nil {
+					t.Fatal(err)
+				}
+				io.WriteString(w, "test")
+			}
+			if err := z.Close(); err != nil {
+				t.Fatal(err)
+			}
+			file.Close()
+			if code, _, _ := runCLIWithInput("yes\n", "import", path); code == 0 {
+				t.Fatal("accepted unsafe ZIP")
+			}
+			if _, err := os.Stat(agent); !os.IsNotExist(err) {
+				t.Fatal("wrote to Pi")
+			}
+		})
+	}
+}
+
+func TestImportDoesNotWriteThroughLinkedResources(t *testing.T) {
+	agent, dir, other := setupHome(t), t.TempDir(), t.TempDir()
+	putSetup(t, dir, "agent/skills/demo/SKILL.md", "new")
+	putSetup(t, dir, "agent/AGENTS.md", "new")
+	putSetup(t, agent, "AGENTS.md", "old")
+	putSetup(t, other, "SKILL.md", "local")
+	if err := os.Mkdir(filepath.Join(agent, "skills"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(agent, "skills/demo")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runCLIWithInput("yes\n", "import", dir); code == 0 {
+		t.Fatal("wrote through symlink")
+	}
+	checkSetup(t, other, "SKILL.md", "local")
+	checkSetup(t, agent, "AGENTS.md", "old")
+}
+
 func TestExportPortablePiSetup(t *testing.T) {
 	agent, repo := setupHome(t), t.TempDir()
 	for _, name := range []string{"auth.json", "mcp-auth.json", "trust.json", "sessions/x", "models.json", "mcp.json", "npm/a", "settings.json.bak", "extensions/.env", "extensions/node_modules/a", "extensions/.git/config"} {

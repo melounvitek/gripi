@@ -39,6 +39,7 @@ Session commands (need a running gateway on this machine):
 
 Pi setup on this computer (no gateway needed):
   export    Save a portable copy of Pi's setup
+  import    Preview and restore a Pi setup
 
 Gateway commands:
   serve     Start the gateway
@@ -60,6 +61,7 @@ type command struct {
 
 var commands = []command{
 	{name: "export", summary: "Save a portable copy of Pi's setup", run: exportSetup, help: exportHelp},
+	{name: "import", summary: "Preview and restore a Pi setup", run: importSetup, help: importHelp},
 	{name: "list", summary: "List sessions with their state", run: listSessions, help: listHelp},
 	{name: "search", summary: "Find sessions whose conversation holds a text", run: searchSessions, help: searchHelp},
 	{name: "new", summary: "Start a session in a directory", run: newSession, help: newHelp},
