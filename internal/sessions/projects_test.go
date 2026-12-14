@@ -51,10 +51,9 @@ func TestTheProjectOfADeletedWorktreeIsKnownWhileTheProjectExists(t *testing.T) 
 		t.Fatal(err)
 	}
 	state := newState()
-	for folder, want := range map[string]string{worktree: project, project: "", bareWorktree: "", separateWorktree: ""} {
-		if got, err := state.WorktreeProject(folder); got != want || err != nil {
-			t.Fatalf("project of %s = %q, %v; want %q", folder, got, err, want)
-		}
+	projects, err := state.WorktreeProjects([]string{worktree, project, bareWorktree, separateWorktree})
+	if err != nil || !reflect.DeepEqual(projects, map[string]string{worktree: project}) {
+		t.Fatalf("worktree projects = %v, %v", projects, err)
 	}
 
 	// A folder made again at the worktree's path is no longer the project's worktree.
@@ -64,8 +63,8 @@ func TestTheProjectOfADeletedWorktreeIsKnownWhileTheProjectExists(t *testing.T) 
 	if err := newState().RememberWorktreeProjects([]*agent.Session{{CWD: worktree}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := state.WorktreeProject(worktree); got != "" || err != nil {
-		t.Fatalf("project of a plain folder at the worktree's path = %q, %v", got, err)
+	if got, err := state.WorktreeProjects([]string{worktree}); len(got) != 0 || err != nil {
+		t.Fatalf("projects of a plain folder at the worktree's path = %v, %v", got, err)
 	}
 }
 
@@ -82,8 +81,8 @@ func TestTheProjectOfADeletedWorktreeIsForgottenWithTheProject(t *testing.T) {
 	if err := os.RemoveAll(project); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := state.WorktreeProject(worktree); got != "" || err != nil {
-		t.Fatalf("project of the worktree once the project is gone = %q, %v", got, err)
+	if got, err := state.WorktreeProjects([]string{worktree}); len(got) != 0 || err != nil {
+		t.Fatalf("worktree projects once the project is gone = %v, %v", got, err)
 	}
 }
 

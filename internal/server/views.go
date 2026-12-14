@@ -134,7 +134,8 @@ type pageView struct {
 	SessionSyncError          string
 	SessionSyncBlocked        bool
 	SessionSyncGatewayBusy    bool
-	WorktreeProject           string // the project of the deleted worktree that the selected session ran in
+	WorktreeProjects          map[string]string // deleted worktree to project
+	WorktreeProject           string            // the selected session's project, if it can continue there
 	HideThinkingBlock         bool
 	SidebarMetadataDeferred   bool
 	SidebarActivity           map[string]sidebarActivity
@@ -422,12 +423,22 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		renderedSessions = append(renderedSessions, workers...)
 	}
 	view.WorkerLocations = make(map[string]*WorkerLocation)
+	var missingFolders []string
 	for _, session := range renderedSessions {
-		if app.workers != nil && session.Agent != "hermes" {
+		if session.Agent == "hermes" {
+			continue
+		}
+		if session.FolderMissing {
+			missingFolders = append(missingFolders, session.CWD)
+		}
+		if app.workers != nil {
 			if location, found := app.workers.Location(session.Path); found {
 				view.WorkerLocations[session.Path] = &location
 			}
 		}
+	}
+	if view.WorktreeProjects, err = app.gatewayState.WorktreeProjects(missingFolders); err != nil {
+		logInternalError("read worktree projects", err)
 	}
 	view.KnownCWDs, view.ProjectActivity = knownCWDs(all, knownProjects)
 	view.NewSessionCWDs = app.newSessionCWDs(view)
@@ -453,11 +464,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 			view.SessionSyncMode, view.SessionSyncBlocked = agent.SyncFolderMissing, true
 			// Hermes's sessions can't move to another folder.
 			if selected.Agent != "hermes" {
-				project, err := app.gatewayState.WorktreeProject(selected.CWD)
-				if err != nil {
-					logInternalError("read worktree project", err)
-				}
-				view.WorktreeProject = project
+				view.WorktreeProject = view.WorktreeProjects[selected.CWD]
 			}
 		}
 		view.SessionSyncGatewayBusy = view.SessionSyncBlocked && app.rpcClients.Busy(selected.Path)
