@@ -135,19 +135,29 @@ func (state *GatewayState) RememberWorktreeProjects(sessions []*agent.Session) e
 	return nil
 }
 
-// WorktreeProject is the project that RememberWorktreeProjects noted for cwd, while the project's folder exists.
-func (state *GatewayState) WorktreeProject(cwd string) (string, error) {
-	state.mu.Lock()
-	defer state.mu.Unlock()
+// WorktreeProjects returns the remembered projects of the given worktrees while the projects' folders exist.
+func (state *GatewayState) WorktreeProjects(cwds []string) (map[string]string, error) {
+	if len(cwds) == 0 {
+		return nil, nil
+	}
 	var projects map[string]string
-	if err := readJSONIfExists(state.worktreesPath, &projects); err != nil {
-		return "", fmt.Errorf("read worktrees: %w", err)
+	state.mu.Lock()
+	err := readJSONIfExists(state.worktreesPath, &projects)
+	state.mu.Unlock()
+	if err != nil {
+		return nil, fmt.Errorf("read worktrees: %w", err)
 	}
-	project := projects[cwd]
-	if info, err := os.Stat(project); project == "" || err != nil || !info.IsDir() {
-		return "", nil
+	available := make(map[string]string)
+	for _, cwd := range cwds {
+		project := projects[cwd]
+		if project == "" {
+			continue
+		}
+		if info, err := os.Stat(project); err == nil && info.IsDir() {
+			available[cwd] = project
+		}
 	}
-	return project, nil
+	return available, nil
 }
 
 // linkedWorktree reports whether dir is in a Git worktree other than its

@@ -49,6 +49,17 @@ const test = base.extend({
   },
 });
 
+test("the sidebar warns about a deleted worktree only when its project is gone too", async ({ page, worktreeOrphan: orphan }) => {
+  // Refresh the sidebar while a different session is open.
+  await page.goto(`/sidebar${new URL(orphan.seedURL).search}`);
+  const meta = page.locator(`.session-row[data-session-path="${orphan.file}"] .session-meta`);
+  await expect(meta).toHaveText(/^(now|\d+[mhd])$/);
+
+  await rm(orphan.project, { recursive: true });
+  await page.reload();
+  await expect(meta).toHaveText("no folder");
+});
+
 for (const touch of [false, true]) {
   test.describe(touch ? "mobile touch" : "desktop", () => {
     // Keep the touch case beside the desktop one despite the mobile project's restricted testMatch.
@@ -111,6 +122,7 @@ for (const touch of [false, true]) {
 
     test("a session whose worktree is gone continues in the worktree's project", async ({ page, worktreeOrphan: orphan }) => {
       await page.goto(`/?${new URLSearchParams({ session: orphan.file, show_all_sessions: "1" })}`);
+      await expect(page.locator(`.session-row[data-session-path="${orphan.file}"] .session-meta`)).toHaveText(/^(now|\d+[mhd])$/);
       const banner = page.locator("[data-session-sync-banner]");
       await expect(banner).toContainText("This session’s worktree was deleted.");
       await expect(banner).toContainText(`${orphan.folder} was a worktree of ${orphan.project}. Continue there? Pi will work with the project’s current branch.`);
