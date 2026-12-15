@@ -43,7 +43,8 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  const core = createFauxCore({ provider: "fake", api: "fake-api", models: [{ id: "fake-1" }] });
+  const models = [{ id: "fake-1", name: "Fake 1" }, { id: "fake-2", name: "Fake 2" }];
+  const core = createFauxCore({ provider: "fake", api: "fake-api", models });
   pi.registerProvider("fake", {
     baseUrl: "http://127.0.0.1:9",
     apiKey: "not-a-secret",
@@ -52,14 +53,13 @@ export default function (pi: ExtensionAPI) {
       if (core.getPendingResponseCount() === 0) core.appendResponses([respond]);
       return core.streamSimple(model, context, options);
     },
-    models: [{
-      id: "fake-1",
-      name: "Fake 1",
+    models: models.map((model) => ({
+      ...model,
       reasoning: true,
       input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 100_000,
       maxTokens: 4096,
-    }],
+    })),
   });
 }

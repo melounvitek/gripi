@@ -489,6 +489,15 @@ export default function (pi: ExtensionAPI) {
     const settings = globalSettingsManager(ctx.cwd);
     settings.setDefaultModelAndProvider(model.provider, model.id);
     settings.setDefaultThinkingLevel(pi.getThinkingLevel());
+    // Like Pi's Ctrl+S, extend an existing scope or new sessions fall back to its first model.
+    const scope = ctx.scopedModels;
+    const enabled = settings.getEnabledModels();
+    if (scope?.length && enabled?.length && !scope.some((entry) => entry.model.provider === model.provider && entry.model.id === model.id)) {
+      const reference = `${model.provider}/${model.id}`;
+      if (!enabled.some((pattern) => pattern.toLowerCase() === reference.toLowerCase())) {
+        settings.setEnabledModels([...enabled, reference]);
+      }
+    }
     await settings.flush();
     const [failure] = settings.drainErrors();
     if (failure) throw failure.error;

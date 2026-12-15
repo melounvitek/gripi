@@ -377,7 +377,7 @@ function startTestPi(directory, cwd, args, { useDefaultModel = false } = {}) {
 
 const fakeModel = { provider: "fake", id: "fake-1" };
 
-test("model bridge saves the global model and thinking defaults without changing scope or project settings", { timeout: 20_000 }, async () => {
+test("saving an in-scope default preserves model patterns and project settings", { timeout: 20_000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "gripi-model-default-"));
   const project = path.join(directory, "project");
   const globalSettings = path.join(directory, "agent", "settings.json");
@@ -429,6 +429,46 @@ test("model bridge saves the global model and thinking defaults without changing
   } finally {
     await pi.stop();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("saving a default outside the scope makes it the startup model for new sessions", { timeout: 20_000 }, async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "gripi-model-scope-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const settings = path.join(directory, "agent", "settings.json");
+  await mkdir(path.dirname(settings));
+  await writeFile(settings, JSON.stringify({ enabledModels: ["fake/fake-1:low"] }));
+  const pi = startTestPi(directory, directory, ["--no-session"]);
+  const model = { provider: "fake", id: "fake-2" };
+  try {
+    const selected = await pi.request("select", { type: "set_model", provider: model.provider, modelId: model.id });
+    assert.equal(selected.success, true, selected.error);
+    assert.deepEqual(await pi.bridgeRequest("gripi_save_default", "a1", model), { ok: true });
+    assert.deepEqual(await pi.bridgeRequest("gripi_save_default", "a2", model), { ok: true });
+  } finally {
+    await pi.stop();
+  }
+
+  const fresh = startTestPi(directory, directory, ["--no-session"], { useDefaultModel: true });
+  try {
+    const { data } = await fresh.request("fresh", { type: "get_state" });
+    assert.equal(data.model.id, model.id);
+    assert.deepEqual(JSON.parse(await readFile(settings, "utf8")).enabledModels, ["fake/fake-1:low", "fake/fake-2"]);
+  } finally {
+    await fresh.stop();
+  }
+});
+
+test("saving a default does not create a scope for unrestricted sessions", { timeout: 20_000 }, async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "gripi-model-unrestricted-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const pi = startTestPi(directory, directory, ["--no-session"]);
+  try {
+    assert.deepEqual(await pi.bridgeRequest("gripi_save_default", "a1", fakeModel), { ok: true });
+    const settings = JSON.parse(await readFile(path.join(directory, "agent", "settings.json"), "utf8"));
+    assert.equal(settings.enabledModels, undefined);
+  } finally {
+    await pi.stop();
   }
 });
 
