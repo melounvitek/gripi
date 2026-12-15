@@ -813,26 +813,29 @@ func TestSudoRunsTheCommandOnTheWorkerOfTheSession(t *testing.T) {
 	ctx := context.Background()
 	password := func(context.Context) []byte { return []byte("secret") }
 	var output strings.Builder
-	if _, err := rig.manager.Sudo(ctx, rig.key, "beelink", rig.feature, []string{"id"}, password, &output, io.Discard); !refused(err) {
+	if _, err := rig.manager.Sudo(ctx, rig.key, "beelink", "gripi", rig.feature, []string{"id"}, password, &output, io.Discard); !refused(err) {
 		t.Fatalf("Sudo in a session on main = %v", err)
 	}
 	rig.move()
 	rig.took()
 
-	code, err := rig.manager.Sudo(ctx, rig.key, "beelink", rig.feature, []string{"id", "-u"}, password, &output, io.Discard)
+	code, err := rig.manager.Sudo(ctx, rig.key, "beelink", "gripi", rig.feature, []string{"id", "-u"}, password, &output, io.Discard)
 	if err != nil || code != 3 || output.String() != "ran\n" {
 		t.Fatalf("Sudo = %d, %v, printed %q", code, err, output.String())
 	}
 	if events, want := rig.took(), []string{"sudo " + sessionID(rig.key) + " in " + rig.feature + ": id -u with secret"}; !slices.Equal(events, want) {
 		t.Fatalf("the worker did %q, want %q", events, want)
 	}
-	if _, err := rig.manager.Sudo(ctx, rig.key, "other", rig.feature, []string{"id"}, password, &output, io.Discard); !refused(err) || !strings.Contains(err.Error(), "worker beelink") {
+	if _, err := rig.manager.Sudo(ctx, rig.key, "beelink", "other-user", rig.feature, nil, password, &output, io.Discard); !refused(err) {
+		t.Fatalf("validation for another worker user = %v", err)
+	}
+	if _, err := rig.manager.Sudo(ctx, rig.key, "other", "gripi", rig.feature, []string{"id"}, password, &output, io.Discard); !refused(err) || !strings.Contains(err.Error(), "worker beelink") {
 		t.Fatalf("Sudo for another worker = %v", err)
 	}
 	if err := rig.manager.options.Placements.SetStage(rig.key, releasing); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.manager.Sudo(ctx, rig.key, "beelink", rig.feature, []string{"id"}, password, &output, io.Discard); !refused(err) || !strings.Contains(err.Error(), "worker beelink") {
+	if _, err := rig.manager.Sudo(ctx, rig.key, "beelink", "gripi", rig.feature, []string{"id"}, password, &output, io.Discard); !refused(err) || !strings.Contains(err.Error(), "worker beelink") {
 		t.Fatalf("Sudo in a session that is coming back = %v", err)
 	}
 	if events := rig.took(); len(events) != 0 {

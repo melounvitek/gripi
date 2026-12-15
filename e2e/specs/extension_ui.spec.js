@@ -48,12 +48,15 @@ test("answer an extension confirmation before Pi completes", async ({ page }) =>
   const dialog = page.getByRole("dialog", { name: "Approve release?" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Allow the deterministic release?", { exact: true })).toBeVisible();
+  const meta = page.locator('.session-row[data-current="true"] .session-meta');
+  await expect(meta).toHaveText("input");
   const options = dialog.getByRole("option");
   await expect(options).toHaveText(["→Yes", "→No"]);
   await expect(options.nth(0)).toBeFocused();
   await page.keyboard.press("Enter");
 
   await expect(message(page, "assistant", replies.extensionApproved)).toBeVisible();
+  await expect(meta).not.toHaveText("input");
   await expectRunFinished(page);
 });
 

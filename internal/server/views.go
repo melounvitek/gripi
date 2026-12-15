@@ -39,7 +39,12 @@ var projectColors = []string{
 	"#dfa0d4", "#e0bd65", "#86cb98", "#a5afe9", "#eda18b", "#76cbbf",
 }
 
-type sidebarActivity struct{ Busy, Compacting bool }
+type sidebarActivity struct {
+	Busy, Compacting bool
+	Waiting          *sidebarPrompt
+}
+
+type sidebarPrompt struct{ Label, Description string }
 
 // sudoNotification is the notification of a pending `gripi sudo` request in one of the user's sessions, of which the
 // sidebar notifies when Web Push doesn't, also for a session that it doesn't list.
@@ -144,6 +149,7 @@ type pageView struct {
 	// HermesEnabled offers the Hermes panel. HermesPanel is the page that the panel shows.
 	HermesEnabled bool
 	HermesPanel   bool
+	HermesWaiting *sidebarPrompt
 	// VoiceEnabled offers Hermes sessions a voice conversation.
 	VoiceEnabled bool
 	// ScratchPage is the page of the user's scratch session, which the scratch overlay shows, and ScratchGone tells that
@@ -421,6 +427,25 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	}
 	for _, workers := range view.FoldedWorkers {
 		renderedSessions = append(renderedSessions, workers...)
+	}
+	// Only check for prompts on the rows the sidebar renders and the Hermes tab.
+	if !view.SessionOnly && !commandRequest(request) && (includeConversation || request.URL.Path == "/sidebar") {
+		for _, session := range renderedSessions {
+			if prompt := app.sidebarPrompt(session.Path, pendingSudo); prompt != nil {
+				activity := view.SidebarActivity[session.Path]
+				activity.Waiting = prompt
+				view.SidebarActivity[session.Path] = activity
+			}
+		}
+		if key := app.hermes.current(); key != "" {
+			view.HermesWaiting = app.sidebarPrompt(key, pendingSudo)
+		}
+		states := []string{"waiting", "running", "unread", "done"}
+		for _, workers := range view.FoldedWorkers {
+			slices.SortStableFunc(workers, func(a, b *agent.Session) int {
+				return slices.Index(states, workerState(view, a)) - slices.Index(states, workerState(view, b))
+			})
+		}
 	}
 	view.WorkerLocations = make(map[string]*WorkerLocation)
 	var missingFolders []string
@@ -738,8 +763,7 @@ func (view *pageView) prepareSidebar() {
 	for _, session := range append(slices.Clone(view.PinnedSessions), view.SidebarSessions...) {
 		parents[session.Path] = true
 	}
-	// The open sub-session shows under its parent, and the others fold into one line: running ones first, then unread
-	// ones.
+	// The open sub-session shows under its parent, and the others fold into one line.
 	view.SidebarWorkers = make(map[string][]*agent.Session)
 	view.FoldedWorkers = make(map[string][]*agent.Session)
 	for _, session := range view.Sessions {
@@ -753,12 +777,6 @@ func (view *pageView) prepareSidebar() {
 			view.FoldedWorkers[parent] = append(view.FoldedWorkers[parent], session)
 		}
 	}
-	states := []string{"running", "unread", "done"}
-	for _, workers := range view.FoldedWorkers {
-		slices.SortStableFunc(workers, func(a, b *agent.Session) int {
-			return slices.Index(states, workerState(view, a)) - slices.Index(states, workerState(view, b))
-		})
-	}
 	if view.Selected != nil && !view.Pinned[view.Selected.Path] {
 		selected := func(session *agent.Session) bool { return session.Path == view.Selected.Path }
 		if !slices.ContainsFunc(view.SidebarSessions, selected) && !slices.ContainsFunc(view.SidebarWorkers[nestedUnder[view.Selected.Path]], selected) {
@@ -767,8 +785,31 @@ func (view *pageView) prepareSidebar() {
 	}
 }
 
+func (app *application) sidebarPrompt(path string, pendingSudo map[string]sudoRequestView) *sidebarPrompt {
+	if _, ok := pendingSudo[path]; ok {
+		return &sidebarPrompt{"sudo", "Waiting for sudo approval"}
+	}
+	for _, approval := range app.pcLinks.approvals(path) {
+		if approval.ExpiresAt.After(time.Now()) {
+			return &sidebarPrompt{"pc", "Waiting for approval on your computer"}
+		}
+	}
+	responder, ok := app.rpcClients.Client(path).(agent.Responder)
+	if !ok || !responder.HasPendingRequests() {
+		return nil
+	}
+	if app.agentOf(path) == "hermes" {
+		return &sidebarPrompt{"approve", "Waiting for permission"}
+	}
+	return &sidebarPrompt{"input", "Waiting for input"}
+}
+
 func workerState(view *pageView, session *agent.Session) string {
-	if activity := view.SidebarActivity[session.Path]; activity.Busy || activity.Compacting {
+	activity := view.SidebarActivity[session.Path]
+	if activity.Waiting != nil {
+		return "waiting"
+	}
+	if activity.Busy || activity.Compacting {
 		return "running"
 	}
 	if view.Unread[session.Path] {

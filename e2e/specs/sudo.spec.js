@@ -135,6 +135,35 @@ test("cancelling after a wrong password makes sudo give up without running the c
   expect(await ended).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("gripi sudo: Gripi has no password for this sudo") });
 });
 
+test("the sidebar highlights a background session until its last sudo request ends", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Desktop sidebar");
+  const session = path.join(root, "sessions", "e2e", "sudo.jsonl");
+  const other = path.join(root, "sessions", "e2e", "sudo-mobile.jsonl");
+  await page.goto(`/?${new URLSearchParams({ session: other, session_search: "E2E Sudo" })}`);
+  const row = page.locator(`.session-row[data-session-path="${session}"]`);
+  const meta = row.locator(".session-meta");
+  await expect(row).toBeVisible();
+  const first = gripiSudo(session, ["echo", "first"]);
+  const second = gripiSudo(session, ["echo", "second"]);
+  const pending = async () => (await (await page.request.get(`/events?session=${encodeURIComponent(session)}`)).json()).sudo_requests.length;
+  await expect.poll(pending).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(meta).toHaveText("sudo");
+  await expect(row).toHaveAttribute("data-busy", "false");
+  await expect(row.getByRole("link")).toHaveAccessibleName(/Waiting for sudo approval/);
+  await page.screenshot({ path: test.info().outputPath("waiting-sudo.png") });
+  first.command.kill();
+  await first.ended;
+  await expect.poll(pending).toBe(1);
+  await page.reload();
+  await expect(meta).toHaveText("sudo");
+  await row.getByRole("link").click();
+  await expect(row.locator("a.selected")).toBeVisible();
+  await sudoPrompt(page).getByRole("button", { name: "cancel" }).click();
+  await second.ended;
+  await expect(meta).not.toHaveText("sudo");
+});
+
 test("a reload brings the oldest pending request back from the page, and the next one shows after it", async ({ page, isMobile }) => {
   test.skip(isMobile, "Keyboard flow");
   const session = await openSession(page, "sudo", sessions.sudo);
@@ -226,7 +255,7 @@ test("a remembered password needs only approval for the session's next command",
   test.skip(isMobile, "Keyboard flow");
   const session = await openSession(page, "sudo", sessions.sudo);
   const prompt = sudoPrompt(page);
-  const first = gripiSudo(session, ["echo", "first"]);
+  const first = gripiSudo(session, ["false"]);
   const password = prompt.getByLabel("password");
   await password.fill("remembered password");
   await password.press("Tab");
@@ -235,7 +264,7 @@ test("a remembered password needs only approval for the session's next command",
   await remember.press("Space");
   await remember.press("Enter");
   await expect(prompt).toBeHidden();
-  expect(await first.ended).toMatchObject({ code: 0, stdout: "first\n" });
+  expect(await first.ended).toMatchObject({ code: 1 });
 
   const second = gripiSudo(session, ["echo", "second"]);
   await expect(prompt.getByRole("definition").first()).toHaveText("echo second");
@@ -248,7 +277,8 @@ test("a remembered password needs only approval for the session's next command",
   await expect(prompt).toBeHidden();
   expect(await second.ended).toMatchObject({ code: 0, stdout: "second\n" });
   const hash = createHash("sha256").update("remembered password").digest("hex");
-  expect((await readFile(process.env.GRIPI_E2E_SUDO_HASHES, "utf8")).split("\n").filter((line) => line === hash)).toHaveLength(2);
+  // One validation, then the two approved commands.
+  expect((await readFile(process.env.GRIPI_E2E_SUDO_HASHES, "utf8")).split("\n").filter((line) => line === hash)).toHaveLength(3);
 });
 
 test("the desktop app notifies of a request in a session that you aren't looking at, also when the sidebar doesn't list it", async ({ page, isMobile }) => {

@@ -225,7 +225,7 @@ export class SidebarController {
   }
 
   refreshDelay() {
-    const active = this.element?.querySelector(".session-running-indicator, .session-compacting-indicator, [data-scratch-working]");
+    const active = this.element?.dataset.hermesWaiting || this.element?.querySelector(".is-waiting, .session-running-indicator, .session-compacting-indicator, [data-scratch-working]");
     const metadataDeferred = this.element?.dataset.sidebarMetadataDeferred !== undefined;
     return active || metadataDeferred ? 2500 : 10000;
   }
@@ -584,7 +584,7 @@ export class SidebarController {
     if (!link) return;
     link.classList.add("compacting");
     this.scheduleRefresh(2500);
-    const meta = link.closest(".session-row")?.querySelector(".session-meta");
+    const meta = link.closest(".session-row:not(.is-waiting)")?.querySelector(".session-meta");
     if (!meta || meta.querySelector(".session-compacting-indicator")) return;
     const indicator = this.document.createElement("span");
     indicator.className = "session-compacting-indicator";
@@ -705,7 +705,7 @@ export class SidebarController {
   }
 
   modalIsOpen() {
-    return !!this.document.querySelector("[data-modal]:not([hidden])");
+    return !!this.document.querySelector('[data-modal]:not([hidden], [data-modal="extension-ui-modal"])');
   }
 
   current(epoch, element) {

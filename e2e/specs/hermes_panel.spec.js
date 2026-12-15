@@ -228,8 +228,13 @@ test("shown again, Hermes gives the cursor to the dialog it asks in", async ({ p
 
   await hermesButton(page).click();
   await expect(page.getByLabel("Message to Pi")).toBeFocused();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(hermesButton(page)).toHaveText("approve");
+  await page.screenshot({ path: test.info().outputPath("waiting-hermes.png") });
   await hermesButton(page).click();
   await expect(allow).toBeFocused();
+  await allow.press("Enter");
+  await expect(hermesButton(page)).toHaveText("");
 });
 
 test("typing hermes in Ctrl+K shows the panel, and hides it again from inside it", async ({ page }) => {

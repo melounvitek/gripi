@@ -243,6 +243,12 @@ func (client *client) ask(rpcID json.RawMessage, request permissionRequest) bool
 	return true
 }
 
+func (client *client) HasPendingRequests() bool {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	return len(client.questions) > 0
+}
+
 func (client *client) Answer(_ context.Context, id string, answer agent.Answer) error {
 	client.mu.Lock()
 	index := slices.IndexFunc(client.questions, func(question question) bool { return question.id == id })

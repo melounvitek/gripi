@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log"
 	"mime"
 	"net/http"
@@ -91,13 +92,13 @@ func (view sudoRequestView) target() sudoTarget {
 }
 
 // rememberedPassword is a password that the user asked Gripi to remember for a target. Their approval of the target's
-// requests takes it once a command ran with it, until SudoRememberFor has passed since they entered it or last
+// requests takes it once sudo validated it, until SudoRememberFor has passed since they entered it or last
 // approved a command with it.
 type rememberedPassword struct {
 	target    sudoTarget
 	password  []byte
 	until     time.Time
-	confirmed bool // a command ran with it
+	confirmed bool // sudo -v took and accepted it
 }
 
 // sudoRequests holds the pending requests only in memory. A request leaves as it is answered, so it is never shown again.
@@ -117,26 +118,27 @@ type sudoRun struct {
 	// request is the request that the user last answered for it, whose password sudo's askpass program takes once.
 	request   *sudoRequest
 	delivered bool
+	asking    bool // refuse a second askpass while the first waits for the user or sudo -v
 	ended     bool
+	// validate starts a separate sudo -v on the same machine. It is nil for sudo -v itself.
+	validate func(*sudoRun) bool
 }
 
-// end clears the password of a run that has ended, unless sudo's askpass program took it. A password that the user
-// asked Gripi to remember for the run is remembered only once the command succeeded, which it can't unless sudo took
-// the last password that it got.
-func (requests *sudoRequests) end(run *sudoRun, succeeded bool) {
+// end discards any unused answer and prevents a late answer from reaching sudo.
+func (requests *sudoRequests) end(run *sudoRun) {
 	requests.mu.Lock()
 	defer requests.mu.Unlock()
 	run.ended = true
-	clear(run.request.password)
-	entry := run.request.remembered
-	if entry == nil || entry.confirmed {
-		return
+	requests.discard(run.request)
+}
+
+// discard clears an unused answer. Callers hold mu.
+func (requests *sudoRequests) discard(answer *sudoRequest) {
+	clear(answer.password)
+	answer.password = nil
+	if entry := answer.remembered; entry != nil && !entry.confirmed {
+		requests.forget(entry)
 	}
-	if succeeded && run.delivered && requests.remembered[entry.target] == entry && time.Now().Before(entry.until) {
-		entry.confirmed = true
-		return
-	}
-	requests.forget(entry)
 }
 
 // remember keeps a copy of a password for a target until it goes unused for SudoRememberFor. Callers hold mu.
@@ -164,7 +166,7 @@ func (requests *sudoRequests) remember(target sudoTarget, password []byte) *reme
 	return entry
 }
 
-// recall returns the password that Gripi remembers for a target, if a command ran with it. Callers hold mu.
+// recall returns the validated password that Gripi remembers for a target. Callers hold mu.
 func (requests *sudoRequests) recall(target sudoTarget) *rememberedPassword {
 	if entry := requests.remembered[target]; entry != nil && entry.confirmed && time.Now().Before(entry.until) {
 		return entry
@@ -276,37 +278,70 @@ func (requests *sudoRequests) ask(ctx context.Context, view sudoRequestView) (*s
 // terminal.
 func (requests *sudoRequests) password(ctx context.Context, run *sudoRun) []byte {
 	requests.mu.Lock()
-	if !run.delivered {
-		run.delivered = true
-		password := run.request.password
-		run.request.password = nil
-		requests.mu.Unlock()
-		return password
-	}
-	view := run.request.view
-	if entry := run.request.remembered; entry != nil {
-		requests.forget(entry)
-	}
-	requests.mu.Unlock()
-	view.Again = true
-	answer, err := requests.ask(ctx, view)
-	if answer == nil || err != nil {
+	defer requests.mu.Unlock()
+	if run.ended || run.asking || ctx.Err() != nil {
 		return nil
 	}
-	requests.mu.Lock()
-	defer requests.mu.Unlock()
-	// An answer that comes as the run ends is too late for it.
-	if run.ended {
-		clear(answer.password)
-		if entry := answer.remembered; entry != nil && !entry.confirmed {
+	run.asking = true
+	defer func() { run.asking = false }()
+	if run.delivered {
+		view := run.request.view
+		clear(run.request.password)
+		run.request.password = nil
+		if entry := run.request.remembered; entry != nil {
 			requests.forget(entry)
 		}
-		return nil
+		requests.mu.Unlock()
+		view.Again = true
+		answer, err := requests.ask(ctx, view)
+		requests.mu.Lock()
+		if answer == nil || err != nil {
+			return nil
+		}
+		if run.ended || ctx.Err() != nil {
+			requests.discard(answer)
+			return nil
+		}
+		run.request = answer
 	}
-	run.request = answer
-	password := answer.password
-	answer.password = nil
+	if run.validate == nil {
+		// Keep the last answer for the command, even if the user unticks remember on a retry.
+		run.delivered = len(run.request.password) != 0
+		return bytes.Clone(run.request.password)
+	}
+	if entry := run.request.remembered; entry != nil && !entry.confirmed {
+		requests.validatePassword(ctx, run)
+	}
+	password := run.request.password
+	run.request.password = nil
+	run.delivered = len(password) != 0
 	return password
+}
+
+// validatePassword runs only when the command asks for a password, never for NOPASSWD.
+// sudo -v has a separate askpass token and can retry before the command gets an answer. Callers hold mu.
+func (requests *sudoRequests) validatePassword(ctx context.Context, run *sudoRun) {
+	check := &sudoRun{ctx: ctx, request: run.request}
+	requests.mu.Unlock()
+	ok := run.validate(check)
+	requests.mu.Lock()
+	check.ended = true
+	run.request = check.request
+	if run.ended || ctx.Err() != nil || (!ok && check.delivered) {
+		// Never replay a rejected password against the command.
+		requests.discard(run.request)
+		return
+	}
+	entry := run.request.remembered
+	if entry == nil || entry.confirmed {
+		return
+	}
+	if ok && check.delivered && requests.remembered[entry.target] == entry && time.Now().Before(entry.until) {
+		entry.confirmed = true
+	} else {
+		// sudoers can skip authentication for -v even when the command requires it.
+		requests.forget(entry)
+	}
 }
 
 // start lets sudo's askpass program take the password of a run on main with token, until the run ends.
@@ -420,11 +455,25 @@ func (app *application) sudo(response http.ResponseWriter, request *http.Request
 		return
 	}
 	run := &sudoRun{ctx: request.Context(), request: pending}
-	if view.Worker != "" {
-		app.runSudoOnWorker(response, request, session, view.Worker, cwd, argv, run)
+	defer app.sudoRequests.end(run)
+	run.validate = func(check *sudoRun) bool {
+		code, err := app.runSudo(check, view.target(), cwd, nil, io.Discard, io.Discard)
+		return err == nil && code == 0
+	}
+	var stdout, stderr cappedBuffer
+	code, err := app.runSudo(run, view.target(), cwd, argv, &stdout, &stderr)
+	if request.Context().Err() != nil {
 		return
 	}
-	app.runSudo(response, request, cwd, argv, run)
+	if err != nil {
+		if view.Worker != "" {
+			writeWorkersError(response, "run sudo on a worker", err)
+		} else {
+			writeJSONStatus(response, http.StatusInternalServerError, map[string]string{"error": "cannot run sudo: " + err.Error()})
+		}
+		return
+	}
+	writeJSON(response, SudoResult{ExitCode: code, Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Truncated: stdout.dropped || stderr.dropped})
 }
 
 // notifySudo sends the owners of a request's session a notification of it at once, unlike of a reply, unless a
@@ -486,66 +535,45 @@ func notificationTag(kind, id string) string {
 	return "gripi-" + kind + ":" + hex.EncodeToString(digest[:16])
 }
 
-// runSudoOnWorker runs the command with sudo on the worker that runs the session, as the request said.
-func (app *application) runSudoOnWorker(response http.ResponseWriter, request *http.Request, session, worker, cwd string, argv []string, run *sudoRun) {
-	succeeded := false
-	defer func() { app.sudoRequests.end(run, succeeded) }()
-	password := func(ctx context.Context) []byte { return app.sudoRequests.password(ctx, run) }
-	var stdout, stderr cappedBuffer
-	code, err := app.workers.Sudo(request.Context(), session, worker, cwd, argv, password, &stdout, &stderr)
-	if request.Context().Err() != nil {
-		return
+// runSudo runs the approved command, or sudo -v for an empty argv, with a fresh askpass token.
+func (app *application) runSudo(run *sudoRun, target sudoTarget, cwd string, argv []string, stdout, stderr io.Writer) (int, error) {
+	if target.worker != "" {
+		password := func(ctx context.Context) []byte { return app.sudoRequests.password(ctx, run) }
+		return app.workers.Sudo(run.ctx, target.session, target.worker, target.user, cwd, argv, password, stdout, stderr)
 	}
-	if err != nil {
-		writeWorkersError(response, "run sudo on a worker", err)
-		return
-	}
-	succeeded = code == 0
-	writeJSON(response, SudoResult{ExitCode: code, Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Truncated: stdout.dropped || stderr.dropped})
-}
-
-// runSudo runs the command with sudo, which runs gripi as its askpass program. gripi takes the password from the
-// gateway with a token that works only while sudo runs.
-func (app *application) runSudo(response http.ResponseWriter, request *http.Request, cwd string, argv []string, run *sudoRun) {
-	succeeded := false
-	defer func() { app.sudoRequests.end(run, succeeded) }()
 	token, err := randomBrowserToken()
 	if err != nil {
-		writeInternalError(response, "create a sudo token", err)
-		return
+		return 0, err
 	}
 	defer app.sudoRequests.start(token, run)()
 	executable, err := os.Executable()
 	if err != nil {
-		writeInternalError(response, "find gripi for sudo", err)
-		return
+		return 0, err
 	}
-	command := exec.CommandContext(request.Context(), SudoPath, append([]string{"-A", "-k", "-p", sudoPrompt, "--"}, argv...)...)
+	args := []string{"-A", "-k", "-p", sudoPrompt}
+	if len(argv) == 0 {
+		args = append(args, "-v")
+	} else {
+		args = append(append(args, "--"), argv...)
+	}
+	command := exec.CommandContext(run.ctx, SudoPath, args...)
 	command.Dir = cwd
 	// Stdin stays nil, which reads /dev/null.
 	command.Env = append(agent.ScrubbedEnvironment(os.Environ()), "SUDO_ASKPASS="+executable, "GRIPI_SUDO_TOKEN="+token)
-	var stdout, stderr cappedBuffer
-	command.Stdout, command.Stderr = &stdout, &stderr
+	command.Stdout, command.Stderr = stdout, stderr
 	// sudo passes SIGTERM on to the command. Classic sudo 1.9.5p2 to 1.9.12 drops one from its own process group, so
 	// sudo gets a group of its own, not gripi's.
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
 	command.WaitDelay = 10 * time.Second
-	err = command.Run()
-	if request.Context().Err() != nil {
-		return
-	}
-	if command.ProcessState == nil {
-		writeJSONStatus(response, http.StatusInternalServerError, map[string]string{"error": "cannot run sudo: " + err.Error()})
-		return
+	if err := command.Run(); command.ProcessState == nil {
+		return 0, err
 	}
 	status := command.ProcessState.Sys().(syscall.WaitStatus)
-	code := status.ExitStatus()
 	if status.Signaled() {
-		code = 128 + int(status.Signal())
+		return 128 + int(status.Signal()), nil
 	}
-	succeeded = code == 0
-	writeJSON(response, SudoResult{ExitCode: code, Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Truncated: stdout.dropped || stderr.dropped})
+	return status.ExitStatus(), nil
 }
 
 // cappedBuffer keeps the first sudoOutputLimit bytes of an output and drops the rest.

@@ -24,11 +24,11 @@ exit code. The password goes only to sudo, never to the agent. When sudo
 rejects it, as a wrong one, Gripi asks the user again, as sudo would in a
 terminal.
 
-Each command needs the user's approval, and their password again, unless they
-asked Gripi to remember it for an earlier command of the session that
-succeeded. Gripi then forgets it once it goes unused for 15 minutes, as sudo
-forgets a login in a terminal. The command reads no input, and Gripi keeps
-only the first 16 MiB of each of its outputs.
+Each command needs the user's approval. If they ask Gripi to remember the
+password, Gripi remembers it for this session once sudo validates it, even
+if the command fails. Gripi forgets it after 15 minutes without another
+approval. The command reads no input, and Gripi keeps only the first 16 MiB
+of each of its outputs.
 
 In a session on a worker, the command runs as root on the worker, in the
 session's folders as the session sees them, and sudo there asks for the

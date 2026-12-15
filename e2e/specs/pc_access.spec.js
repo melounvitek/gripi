@@ -315,11 +315,14 @@ test("the session shows the login that the computer asks to approve above the ed
   await page.route(events, (route) => route.abort());
   await page.reload();
   await expect(line).toBeVisible();
+  const meta = page.locator('.session-row[data-current="true"] .session-meta');
+  await expect(meta).toHaveText("pc");
   await page.unroute(events);
 
   approve("once");
   expect((await push).code).toBe(0);
   await expect(line).toBeHidden({ timeout: 10_000 });
+  await expect(meta).not.toHaveText("pc");
 });
 
 test("a phone shows the login that the computer asks to approve, and cancels it with one tap", async ({ browser, page, baseURL, isMobile }) => {

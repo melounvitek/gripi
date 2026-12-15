@@ -209,7 +209,15 @@ func TestSudoInASessionOnAWorkerRunsTheCommandThere(t *testing.T) {
 	workers := &recordedWorkers{
 		location: gateway.WorkerLocation{Worker: "beelink", State: "connected", User: "gripi"},
 		sudo: func(key, worker, cwd string, argv []string, password func() []byte, stdout, stderr io.Writer) (int, error) {
-			ran = append(ran, key, worker, cwd, strings.Join(argv, " "), string(password()), string(password()))
+			if len(argv) == 0 {
+				ran = append(ran, "validate", string(password()))
+				return 0, nil
+			}
+			ran = append(ran, key, worker, cwd, strings.Join(argv, " "), string(password()))
+			if argv[0] == "apt-get" {
+				retry := string(password())
+				ran = append(ran, retry)
+			}
 			io.WriteString(stdout, "out\n")
 			io.WriteString(stderr, "err\n")
 			return 7, nil
@@ -249,13 +257,25 @@ func TestSudoInASessionOnAWorkerRunsTheCommandThere(t *testing.T) {
 	if again["again"] != true || again["worker"] != "beelink" || again["user"] != "gripi" {
 		t.Fatalf("the request after a wrong password = %v", again)
 	}
-	if code := answerSudo(again["id"].(string), "the worker's password", ""); code != http.StatusOK {
+	if code := rememberSudo(again["id"].(string), "the worker's password", ""); code != http.StatusOK {
 		t.Fatalf("second answer = %d", code)
 	}
 	if answered := <-result; answered.code != 7 || answered.stdout != "out\n" || !strings.HasSuffix(answered.stderr, "err\n") {
 		t.Fatalf("gripi sudo = %+v", answered)
 	}
-	if want := []string{alpha, "beelink", cwd, "apt-get install -y ripgrep", "a wrong password", "the worker's password"}; !slices.Equal(ran, want) {
+	if answered := sudoAnsweredBy(t, alpha, func(request map[string]any) int {
+		if request["remembered"] != true {
+			t.Fatalf("after the worker's command failed = %v", request)
+		}
+		return answerSudo(request["id"].(string), "", "")
+	}, "true"); answered.code != 7 {
+		t.Fatalf("gripi sudo = %+v", answered)
+	}
+	if want := []string{
+		alpha, "beelink", cwd, "apt-get install -y ripgrep", "a wrong password",
+		"validate", "the worker's password", "the worker's password",
+		alpha, "beelink", cwd, "true", "the worker's password",
+	}; !slices.Equal(ran, want) {
 		t.Fatalf("the worker ran %q, want %q", ran, want)
 	}
 

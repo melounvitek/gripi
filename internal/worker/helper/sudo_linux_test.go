@@ -25,6 +25,10 @@ import (
 // 1.9.5p2 to 1.9.12, it passes SIGTERM on to the command, but drops one from its own process group, such as from its
 // parent, gripi.
 const fakeSudo = `#!/bin/sh
+if [ "$*" = "-A -k -p gripi -v" ]; then
+	"$SUDO_ASKPASS" "[sudo: gripi] Password: " | sha256sum | cut -d ' ' -f 1
+	exit 0
+fi
 [ "$1 $2 $3 $4 $5" = "-A -k -p gripi --" ] || { echo "fake sudo: unexpected arguments $*" >&2; exit 99; }
 shift 5
 for call in ASKS; do
@@ -120,6 +124,21 @@ func TestSudoRunsTheCommandInTheSessionsViewAndCgroupWithThePasswordFromMain(t *
 	}
 	if answers, _ := os.ReadFile(filepath.Join(filepath.Dir(sudo), "askpass")); !slices.Equal(strings.Fields(string(answers)), []string{hash("secret\n"), hash("")}) {
 		t.Fatalf("askpass answered %q", answers)
+	}
+
+	validation := rig.offerSudo("s1", repository)
+	if !validation.OK || validation.Path != offer.Path || len(validation.Args) != 0 {
+		t.Fatalf("sudo.offer for validation = %+v", validation)
+	}
+	command, _, output, stderr = rig.sudoRun(sudo, validation, "validation")
+	for asked := rig.next(); asked.Type != "sudo.askpass" || asked.Token != "validation"; asked = rig.next() {
+	}
+	if given := rig.request(map[string]any{"type": "sudo.password", "token": "validation", "password": "secret"}); !given.OK {
+		t.Fatalf("sudo.password = %+v", given)
+	}
+	validated, _ := output.ReadString('\n')
+	if err := command.Wait(); err != nil || validated != hash("secret\n")+"\n" {
+		t.Fatalf("sudo -v = %q, %q, %v", validated, stderr, err)
 	}
 
 	// What the command leaves running keeps main waiting at most a few seconds, as on main.
