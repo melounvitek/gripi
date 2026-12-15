@@ -333,12 +333,23 @@ func TestMain(m *testing.M) {
 // command's arguments, environment and input, and runs the command as the user. Like classic sudo 1.9.5p2 to 1.9.12,
 // it passes SIGTERM on to the command, but drops one from its own process group, such as from its parent, gripi.
 const fakeSudoScript = `#!/bin/sh
+if [ "$*" = "-A -k -p gripi -v" ]; then
+	for call in ${FAKE_SUDO_VALIDATE-password}; do
+		answer=$("$SUDO_ASKPASS" "[sudo: gripi] Password: ") || exit 1
+		printf '%s\n' "$answer" | sha256sum | cut -d ' ' -f 1 >> "$FAKE_SUDO_RECORD/validate"
+	done
+	exit "${FAKE_SUDO_VALIDATE_EXIT-0}"
+fi
 [ "$1 $2 $3 $5" = "-A -k -p --" ] || { echo "fake sudo: unexpected arguments $*" >&2; exit 99; }
 marker=$4
 shift 5
 for call in $FAKE_SUDO_ASKPASS; do
+	if [ "$call" = password ]; then
+		answer=$("$SUDO_ASKPASS" "[sudo: $marker] Password: ") || exit 1
+		printf '%s\n' "$answer" | sha256sum | cut -d ' ' -f 1 >> "$FAKE_SUDO_RECORD/askpass"
+		continue
+	fi
 	case $call in
-	password) "$SUDO_ASKPASS" "[sudo: $marker] Password: " ;;
 	otp) "$SUDO_ASKPASS" "[sudo: $marker] Verification code: " ;;
 	visible) "$SUDO_ASKPASS" "[sudo: input needed Password: " ;;
 	unparented) sh -c '"$SUDO_ASKPASS" "$1"; :' sh "[sudo: $marker] Password: " ;;
@@ -579,8 +590,7 @@ func sudoAnsweredBy(t *testing.T, session string, answer func(request map[string
 	return <-result
 }
 
-// Each command needs the user's approval, but only the password that they asked Gripi to remember, once a command of
-// the session ran with it.
+// Each command needs approval. The password is remembered once sudo accepts it, even if the command fails.
 func TestSudoRemembersThePasswordForTheSessionWhenAsked(t *testing.T) {
 	record := fakeSudo(t, "password")
 	alpha, beta := fakePiGateway(t)
@@ -607,16 +617,9 @@ func TestSudoRemembersThePasswordForTheSessionWhenAsked(t *testing.T) {
 		t.Fatalf("gripi sudo = %+v", answered)
 	}
 	refusesApproval(alpha)
-	// Not before a command ran with it.
-	remember := func(password string) func(map[string]any) int {
-		return func(request map[string]any) int { return rememberSudo(request["id"].(string), password, "") }
-	}
-	if answered := sudoAnsweredBy(t, alpha, remember("secret"), "false"); answered.code != 1 {
-		t.Fatalf("gripi sudo = %+v", answered)
-	}
-	refusesApproval(alpha)
-
-	if answered := sudoAnsweredBy(t, alpha, remember("secret"), "true"); answered.code != 0 {
+	if answered := sudoAnsweredBy(t, alpha, func(request map[string]any) int {
+		return rememberSudo(request["id"].(string), "secret", "")
+	}, "false"); answered.code != 1 {
 		t.Fatalf("gripi sudo = %+v", answered)
 	}
 	result := startCLI("sudo", "--", "sh", "-c", "echo approved")
@@ -630,15 +633,90 @@ func TestSudoRemembersThePasswordForTheSessionWhenAsked(t *testing.T) {
 	if answered := <-result; answered.code != 0 || answered.stdout != "approved\n" {
 		t.Fatalf("gripi sudo = %+v", answered)
 	}
-	if answers := askpassAnswers(t, record, "secret"); !slices.Equal(answers, []string{"password", "password", "password", "password"}) {
+	if answers := askpassAnswers(t, record, "secret"); !slices.Equal(answers, []string{"password", "password", "password"}) {
 		t.Fatalf("askpass answered %v", answers)
+	}
+	if validated := strings.Fields(recorded(t, record, "validate")); !slices.Equal(validated, []string{sha256Hex("secret\n")}) {
+		t.Fatalf("validation answers = %v", validated)
 	}
 	// Only for the session.
 	refusesApproval(beta)
 }
 
+func TestSudoRemembersOnlyThePasswordThatPassedValidation(t *testing.T) {
+	record := fakeSudo(t, "password")
+	t.Setenv("FAKE_SUDO_VALIDATE", "password password")
+	alpha, _ := fakePiGateway(t)
+	outsideSessions(t)
+	t.Setenv("PI_SESSION_FILE", alpha)
+	result := startCLI("sudo", "--", "false")
+	for _, password := range []string{"wrong", "right"} {
+		request := sudoRequestsUntil(t, alpha, "", 1)[0]
+		if password == "right" && request["again"] != true {
+			t.Fatalf("retry = %v", request)
+		}
+		if code := rememberSudo(request["id"].(string), password, ""); code != http.StatusOK {
+			t.Fatalf("answer = %d", code)
+		}
+	}
+	if answered := <-result; answered.code != 1 {
+		t.Fatalf("gripi sudo = %+v", answered)
+	}
+	if answered := sudoAnsweredBy(t, alpha, func(request map[string]any) int {
+		return answerSudo(request["id"].(string), "", "")
+	}, "true"); answered.code != 0 {
+		t.Fatalf("gripi sudo = %+v", answered)
+	}
+	if validated := strings.Fields(recorded(t, record, "validate")); !slices.Equal(validated, []string{sha256Hex("wrong\n"), sha256Hex("right\n")}) {
+		t.Fatalf("validation answers = %v", validated)
+	}
+	if answers := askpassAnswers(t, record, "right"); !slices.Equal(answers, []string{"password", "password"}) {
+		t.Fatalf("command answers = %v", answers)
+	}
+}
+
+func TestSudoDoesNotRememberAnUnusedOrUnvalidatedPassword(t *testing.T) {
+	for _, test := range []struct {
+		name, prompts, validation, status string
+		code                              int
+	}{
+		{"NOPASSWD command", "", "password", "0", 0},
+		{"passwordless validation", "password", "", "0", 0},
+		{"validation unavailable", "password", "", "1", 0},
+		{"rejected password", "password", "password", "1", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := fakeSudo(t, test.prompts)
+			t.Setenv("FAKE_SUDO_VALIDATE", test.validation)
+			t.Setenv("FAKE_SUDO_VALIDATE_EXIT", test.status)
+			alpha, _ := fakePiGateway(t)
+			outsideSessions(t)
+			t.Setenv("PI_SESSION_FILE", alpha)
+			if answered := sudoAnsweredBy(t, alpha, func(request map[string]any) int {
+				return rememberSudo(request["id"].(string), "secret", "")
+			}, "true"); answered.code != test.code {
+				t.Fatalf("gripi sudo = %+v", answered)
+			}
+			if test.prompts == "" {
+				if _, err := os.Stat(filepath.Join(record, "validate")); !os.IsNotExist(err) {
+					t.Fatal("validated an unused password")
+				}
+			}
+			result := startCLI("sudo", "--", "true")
+			request := sudoRequestsUntil(t, alpha, "", 1)[0]
+			if request["remembered"] != nil || answerSudo(request["id"].(string), "", "") != http.StatusBadRequest {
+				t.Fatalf("remembered = %v", request)
+			}
+			cancelSudo(request["id"].(string), "")
+			<-result
+		})
+	}
+}
+
 // As sudo keeps a login in a terminal, each use keeps the password for another SudoRememberFor.
 func TestSudoForgetsARememberedPasswordUnusedFor15Minutes(t *testing.T) {
+	// Under -race the two askpass processes otherwise sleep for the whole test interval on exit.
+	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	fakeSudo(t, "password")
 	alpha, _ := fakePiGateway(t)
 	outsideSessions(t)

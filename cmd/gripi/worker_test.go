@@ -474,7 +474,7 @@ func (workers *recordedWorkers) Location(string) (gateway.WorkerLocation, bool) 
 	return workers.location, workers.location.Worker != ""
 }
 
-func (workers *recordedWorkers) Sudo(ctx context.Context, key, worker, cwd string, argv []string, password func(context.Context) []byte, stdout, stderr io.Writer) (int, error) {
+func (workers *recordedWorkers) Sudo(ctx context.Context, key, worker, user, cwd string, argv []string, password func(context.Context) []byte, stdout, stderr io.Writer) (int, error) {
 	return workers.sudo(key, worker, cwd, argv, func() []byte { return password(ctx) }, stdout, stderr)
 }
 

@@ -136,7 +136,7 @@ func TestSudoRunTakesNoAnswerThatComesAsItEnds(t *testing.T) {
 		}
 	}
 
-	requests.end(run, true)
+	requests.end(run)
 	if status := requests.approve(views[0].ID, func(string) bool { return true }, []byte("late"), true); status != http.StatusOK {
 		t.Fatalf("answer = %d", status)
 	}

@@ -13,8 +13,8 @@ import (
 
 // Sudo runs a command as root on worker, which runs a session, in the session's view at cwd, with the worker's sudo,
 // which gets the password of the worker's user from password each time that it asks. It passes the command's outputs
-// to stdout and stderr, stops sudo when ctx ends, and returns sudo's exit status.
-func (manager *Manager) Sudo(ctx context.Context, key, worker, cwd string, argv []string, password func(context.Context) []byte, stdout, stderr io.Writer) (int, error) {
+// to stdout and stderr, stops sudo when ctx ends, and returns sudo's exit status. Empty argv validates with sudo -v.
+func (manager *Manager) Sudo(ctx context.Context, key, worker, user, cwd string, argv []string, password func(context.Context) []byte, stdout, stderr io.Writer) (int, error) {
 	placement, placed := manager.options.Placements.Find(key)
 	if !placed {
 		return 0, refuse("the session runs on main now; run the command again")
@@ -35,13 +35,17 @@ func (manager *Manager) Sudo(ctx context.Context, key, worker, cwd string, argv 
 	if conn == nil {
 		return 0, fmt.Errorf("worker %s disconnected; run the command again once Gripi reaches it", placement.Worker)
 	}
+	// The worker can reconnect as a different user between approval, the command and validation.
+	if conn.User() != user {
+		return 0, refuse("the user on worker %s changed; run the command again", worker)
+	}
 	return conn.Sudo(ctx, sessionID(key), cwd, argv, password, stdout, stderr)
 }
 
 // Sudo runs a command as root in the view of a session on the worker, at cwd, with the worker's sudo, which
 // `gripi worker sudo` runs outside the views, in the session's cgroup. Its askpass program gets the password from
 // password, through the helper, each time that sudo asks. It passes the command's outputs to stdout and stderr, stops
-// sudo when ctx ends, and returns sudo's exit status.
+// sudo when ctx ends, and returns sudo's exit status. Empty argv validates with sudo -v.
 func (conn *Conn) Sudo(ctx context.Context, session, cwd string, argv []string, password func(context.Context) []byte, stdout, stderr io.Writer) (int, error) {
 	random := make([]byte, 16)
 	rand.Read(random)

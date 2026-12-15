@@ -226,7 +226,7 @@ test("a remembered password needs only approval for the session's next command",
   test.skip(isMobile, "Keyboard flow");
   const session = await openSession(page, "sudo", sessions.sudo);
   const prompt = sudoPrompt(page);
-  const first = gripiSudo(session, ["echo", "first"]);
+  const first = gripiSudo(session, ["false"]);
   const password = prompt.getByLabel("password");
   await password.fill("remembered password");
   await password.press("Tab");
@@ -235,7 +235,7 @@ test("a remembered password needs only approval for the session's next command",
   await remember.press("Space");
   await remember.press("Enter");
   await expect(prompt).toBeHidden();
-  expect(await first.ended).toMatchObject({ code: 0, stdout: "first\n" });
+  expect(await first.ended).toMatchObject({ code: 1 });
 
   const second = gripiSudo(session, ["echo", "second"]);
   await expect(prompt.getByRole("definition").first()).toHaveText("echo second");
@@ -248,7 +248,8 @@ test("a remembered password needs only approval for the session's next command",
   await expect(prompt).toBeHidden();
   expect(await second.ended).toMatchObject({ code: 0, stdout: "second\n" });
   const hash = createHash("sha256").update("remembered password").digest("hex");
-  expect((await readFile(process.env.GRIPI_E2E_SUDO_HASHES, "utf8")).split("\n").filter((line) => line === hash)).toHaveLength(2);
+  // One validation, then the two approved commands.
+  expect((await readFile(process.env.GRIPI_E2E_SUDO_HASHES, "utf8")).split("\n").filter((line) => line === hash)).toHaveLength(3);
 });
 
 test("the desktop app notifies of a request in a session that you aren't looking at, also when the sidebar doesn't list it", async ({ page, isMobile }) => {

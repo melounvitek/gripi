@@ -31,7 +31,8 @@ const askpassSocket = "askpass.sock"
 // sudoPrompt is the prompt that gripi sudo gives sudo, which gripi, as askpass, answers (server.SudoAskpassPrompts).
 const sudoPrompt = "gripi"
 
-// askpassTimeout bounds how long sudo's askpass program waits for main, which waits at most 2 minutes for the user.
+// The command's askpass can wait through sudo -v and its retries. Five minutes covers the two
+// usual retries, each of which gives the user two minutes to answer.
 const askpassTimeout = 5 * time.Minute
 
 // SudoRun is what `gripi worker sudo` gets from main on the first line of its input.
@@ -39,20 +40,23 @@ type SudoRun struct {
 	Sudo   string   `json:"sudo,omitempty"` // /usr/bin/sudo when empty; tests use a fake one
 	Token  string   `json:"token"`          // with which sudo's askpass program asks main for the password
 	Cgroup string   `json:"cgroup"`         // the session's
-	Args   []string `json:"args"`           // what sudo runs as root
+	Args   []string `json:"args"`           // what sudo runs as root, empty for sudo -v
 }
 
 // offerSudo returns the cgroup of a session for which main runs a command as root, and what sudo runs: nsenter, which
 // runs the command at cwd in the mount namespace of the session's Pi.
 func (s *server) offerSudo(request Message) (cgroup string, args []string, err error) {
-	if len(request.Args) == 0 || !filepath.IsAbs(request.Cwd) {
-		return "", nil, errors.New("sudo.offer needs a command and an absolute folder")
+	if !filepath.IsAbs(request.Cwd) {
+		return "", nil, errors.New("sudo.offer needs an absolute folder")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current := s.sessions[request.Session]
 	if current == nil || current.pi == nil {
 		return "", nil, errors.New("the session's Pi doesn't run on the worker")
+	}
+	if len(request.Args) == 0 {
+		return current.cgroup, nil, nil // sudo -v runs no command, not even nsenter.
 	}
 	nsenter := []string{"nsenter", "--target", strconv.Itoa(current.pi.Process.Pid), "--mount", "--wdns=" + request.Cwd, "--"}
 	return current.cgroup, append(nsenter, request.Args...), nil
@@ -140,7 +144,13 @@ func Sudo(runtimeDir string, input io.Reader, stdout, stderr io.Writer) (int, er
 		io.Copy(io.Discard, lines)
 		cancel()
 	}()
-	command := exec.CommandContext(ctx, cmp.Or(run.Sudo, "/usr/bin/sudo"), append([]string{"-A", "-k", "-p", sudoPrompt, "--"}, run.Args...)...)
+	args := []string{"-A", "-k", "-p", sudoPrompt}
+	if len(run.Args) == 0 {
+		args = append(args, "-v")
+	} else {
+		args = append(append(args, "--"), run.Args...)
+	}
+	command := exec.CommandContext(ctx, cmp.Or(run.Sudo, "/usr/bin/sudo"), args...)
 	// Stdin stays nil, which reads /dev/null.
 	command.Env = append(os.Environ(), "SUDO_ASKPASS="+executable, "GRIPI_SUDO_TOKEN="+run.Token, "GRIPI_SOCKET_PATH="+filepath.Join(runtimeDir, askpassSocket))
 	// Through pipes, which WaitDelay stops reading, so that what the command leaves running can't keep main waiting.

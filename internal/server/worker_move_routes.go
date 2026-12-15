@@ -41,7 +41,7 @@ type Workers interface {
 	// Sudo runs a command as root on worker, which runs a session, in the session's folders there, at cwd, with the
 	// worker's sudo, which gets the worker user's password from password each time that it asks. It passes the
 	// command's outputs to stdout and stderr, stops it when ctx ends, and returns sudo's exit status.
-	Sudo(ctx context.Context, key, worker, cwd string, argv []string, password func(context.Context) []byte, stdout, stderr io.Writer) (int, error)
+	Sudo(ctx context.Context, key, worker, user, cwd string, argv []string, password func(context.Context) []byte, stdout, stderr io.Writer) (int, error)
 }
 
 // refused reports whether an error of Workers refuses what was asked, such as moving a session that is on a worker
