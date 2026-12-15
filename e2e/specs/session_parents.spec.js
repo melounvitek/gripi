@@ -152,24 +152,28 @@ for (const touch of [false, true]) {
       await expect(fold(page, linked.parent).locator("summary")).toHaveText("Sub-sessions: 2 done");
     });
 
-    test("a running sub-session is counted and folds first", async ({ page, linked }) => {
+    test("a sub-session waiting for input is counted and folds first", async ({ page, linked }) => {
       const running = linked.workers[2];
       // It runs until someone answers its dialog.
       await gripi("send", running.file, prompts.extension);
       try {
         await openSidebar(page, linked.parent);
         const summary = fold(page, linked.parent).locator("summary");
-        await expect(summary).toHaveText("Sub-sessions: 1 running · 2 done");
+        await expect(summary).toHaveText("Sub-sessions: 1 waiting · 2 done");
         await expect(row(page, running)).toBeHidden();
+        await page.screenshot({ path: test.info().outputPath("waiting-folded.png") });
 
         await press(summary);
-        // The running row takes the line's place under the pointer, whose hover would swap its spinner for the row's controls.
+        // Hover would swap the label for the row's controls.
         if (!touch) await page.mouse.move(0, 0);
-        await expect(row(page, running).getByRole("img", { name: "Pi is working" })).toBeVisible();
+        await expect(row(page, running).getByText("input", { exact: true })).toBeVisible();
+        await expect(row(page, running).getByRole("link")).toHaveAccessibleName(/Waiting for input/);
+        await page.screenshot({ path: test.info().outputPath("waiting-sub-session.png") });
         expect(await summary.evaluate((element) => element.nextElementSibling?.dataset.sessionPath)).toBe(running.file);
       } finally {
         await gripi("stop", running.file);
       }
+      await expect(row(page, running).locator(".session-meta")).not.toHaveText("input");
     });
 
     test("an unread sub-session is counted in bold, as its row is, until it is opened", async ({ page, linked }) => {

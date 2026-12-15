@@ -173,6 +173,7 @@ type ModelChoice struct {
 
 // Responder is a client whose agent asks the user questions, such as Pi's extension dialogs.
 type Responder interface {
+	HasPendingRequests() bool
 	Answer(ctx context.Context, id string, answer Answer) error
 }
 

@@ -68,13 +68,21 @@ export class HermesPanelController {
         this.sync();
       }
     });
+    this.document.addEventListener("gripi:sidebar-replaced", () => this.sync());
     if (this.storedOpen()) this.open();
+    else this.sync();
   }
 
   sync() {
     const toggle = this.document.querySelector("[data-hermes-toggle]");
     toggle.setAttribute("aria-expanded", String(!this.panel.hidden));
-    toggle.title = this.document.body.classList.contains("hermes-replied") ? "Hermes replied · ctrl+h" : "Hermes · ctrl+h";
+    const sidebar = this.document.querySelector(".session-sidebar");
+    toggle.querySelector(".hermes-tab-waiting").textContent = sidebar.dataset.hermesWaiting || "";
+    if (sidebar.dataset.hermesDescription) {
+      toggle.title = `Hermes · ${sidebar.dataset.hermesDescription} · ctrl+h`;
+    } else {
+      toggle.title = this.document.body.classList.contains("hermes-replied") ? "Hermes replied · ctrl+h" : "Hermes · ctrl+h";
+    }
   }
 
   toggle() {

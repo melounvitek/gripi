@@ -101,6 +101,9 @@
     .hermes-tab svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .hermes-tab-line { width: 0.22rem; height: 2.4rem; border-radius: 1rem; background: var(--border-strong); transition: background 120ms ease; }
     body.hermes-replied .hermes-tab-line { background: var(--accent); }
+    .hermes-tab-waiting:empty { display: none; }
+    .hermes-tab-waiting { position: absolute; top: 100%; right: 0.35rem; writing-mode: vertical-rl; font: 600 0.68rem var(--mono); text-transform: none; }
+    body .hermes-tab:has(.hermes-tab-waiting:not(:empty)) .hermes-tab-line { background: var(--gold); }
     body.hermes-panel-open .hermes-tab { right: calc(var(--hermes-panel-shown-width) + var(--conversation-gutter, 0px)); }
     .hermes-tab:hover, .hermes-panel-back:hover, .hermes-panel-loading button:hover { background: transparent; }
     /* The tab's focus shows on its line, as on hover, instead of in a ring around it. */
@@ -555,10 +558,11 @@
     .session-row.is-worker .session-title { color: var(--muted); font-family: var(--mono); font-size: 0.78rem; }
     .session-row.is-worker > a.session::before, .worker-fold > :is(summary, .worker-fold-more, .worker-fold-hide)::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 0.45rem; border-left: 1px solid var(--border-strong); background: linear-gradient(var(--border-strong), var(--border-strong)) 0 50% / 100% 1px no-repeat; }
     .session-row.is-worker:not(:has(+ .is-worker, + .worker-fold, + .worker-fold-more, + .worker-fold-hide)) > a.session::before, .worker-fold > :is(summary, .worker-fold-hide)::before { bottom: 50%; background-position: 0 100%; }
-    /* Sub-sessions fold into one quiet line on the same guide, which counts those that run, are unread or are done.
+    /* Sub-sessions fold into one quiet line on the same guide, which counts those that wait, run, are unread or are done.
        Unfolded, that line gives way to their rows, and a hide line after them folds them again. Past the first ten rows,
        a more line shows the rest. */
     .worker-fold > :is(summary, .worker-fold-more, .worker-fold-hide) { position: relative; display: flex; align-items: center; gap: 0.4rem; min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; border-radius: 0.25rem; color: var(--muted-soft); font-family: var(--mono); font-size: 0.72rem; list-style: none; cursor: pointer; }
+    .worker-fold > summary:has(.worker-fold-waiting) { flex-wrap: wrap; gap: 0 0.2rem; white-space: nowrap; font-size: 0.68rem; }
     .worker-fold > summary::-webkit-details-marker { display: none; }
     .worker-fold[open] > summary { display: none; }
     .worker-fold:not(.is-expanded) > .worker-fold-more ~ .session-row, .worker-fold.is-expanded > .worker-fold-more { display: none; }
@@ -618,10 +622,14 @@
     .session-delete-explanation, .gateway-update-failure-note { color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
     .session-action-error { color: var(--danger); font-size: 0.85rem; }
     .session-row:has(a.session.selected) { background: var(--panel-soft); box-shadow: inset 0 0 0 1px var(--border-strong); }
+    .session-row.is-waiting { background: #f0c67414; box-shadow: inset 2px 0 var(--gold); }
+    .session-row.is-waiting:has(a.session.selected) { box-shadow: inset 2px 0 var(--gold), inset 0 0 0 1px var(--border-strong); }
+    .session-row.is-waiting .session-title { color: var(--text); }
     .session-row.is-marked { background: var(--accent-tint-04); }
     .session-row.is-marked::before { content: ""; position: absolute; top: 0.3rem; bottom: 0.3rem; left: 0; width: 2px; border-radius: 1px; background: var(--accent); }
     a.session.unread .session-title { color: var(--text); font-weight: 700; }
     .session-row:has(a.session.unread) .session-meta { color: var(--accent); font-weight: 600; }
+    .session-row.is-waiting .session-meta span, .worker-fold-waiting { color: var(--gold); font-weight: 600; }
     .session-content { flex: 1 1 auto; min-width: 0; }
     .session-indicators { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.35rem; }
     .session-indicators:empty { display: none; }

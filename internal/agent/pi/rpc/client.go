@@ -1421,6 +1421,18 @@ func (client *Client) QueuedMessagesForStop() (map[string][]string, bool) {
 	return queued, true
 }
 
+func (client *Client) HasPendingRequests() bool {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	client.pruneExpiredDialogsLocked()
+	for _, dialog := range client.pendingDialogs {
+		if !dialog.answering {
+			return true
+		}
+	}
+	return false
+}
+
 func (client *Client) LiveSnapshot() LiveSnapshot {
 	client.mu.Lock()
 	defer client.mu.Unlock()

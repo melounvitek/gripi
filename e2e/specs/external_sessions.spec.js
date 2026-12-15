@@ -370,7 +370,7 @@ for (const touch of [false, true]) {
       await expect(page.locator("#live-output")).toHaveAttribute("data-session-sync-mode", "managed");
     });
 
-    test("unread highlight and badge wait for settled handoff while working stays visible", async ({ page, copiedSession }, testInfo) => {
+    test("unread highlight and badge wait for settled handoff while the input request stays visible", async ({ page, copiedSession }, testInfo) => {
       test.setTimeout(60_000);
       const fakeLog = process.env.GRIPI_E2E_FAKE_PI_LOG;
       test.skip(!fakeLog, "requires the managed fake Pi runtime");
@@ -414,7 +414,7 @@ for (const touch of [false, true]) {
             await page.waitForResponse(/\/sidebar(?:\?|$)/);
           }
           await openSidebar(page, touch);
-          await expect(link.locator("..").locator('[aria-label="Pi is working"]')).toBeVisible({ timeout: 15_000 });
+          await expect(link.locator("..").getByText("input", { exact: true })).toBeVisible({ timeout: 15_000 });
           await expect(link.locator("..")).toHaveAttribute("data-busy", "true");
           await expect(link).not.toHaveClass(/\bunread\b/);
           await expect(sidebar).toHaveAttribute("data-unread-session-count", String(unreadCount));
@@ -432,7 +432,8 @@ for (const touch of [false, true]) {
         await expect(sidebar).toHaveAttribute("data-unread-session-count", String(unreadCount + 1));
         await expectBadge(unreadCount + 1);
         await openSidebar(page, touch);
-        await expect(link.locator("..").locator('[aria-label="Pi is working"]')).toHaveCount(0);
+        await expect(link.locator("..")).toHaveAttribute("data-busy", "false");
+        await expect(link.locator("..").locator(".session-meta")).not.toHaveText("input");
         await expect(link.locator(".session-title")).toHaveCSS("font-weight", "700");
         if (touch) await expect(sidebar).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
         await page.screenshot({ path: testInfo.outputPath("settled-unread.png") });

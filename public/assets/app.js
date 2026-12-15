@@ -3428,7 +3428,9 @@ function openModal(modal) {
   // A Ctrl held on into a dialog would otherwise keep the sidebar's numbers, and their digits, on behind it.
   exitSessionShortcutMode();
   clearTimeout(eventPollTimer);
-  sidebarController.pause();
+  // An extension dialog is itself a waiting session, so keep the sidebar current behind it.
+  if (modal === extensionUiModal) sidebarController.requestRefresh();
+  else sidebarController.pause();
   browserAccessController.pause();
   workspaceAccessController.pause();
   abortEventPoll();

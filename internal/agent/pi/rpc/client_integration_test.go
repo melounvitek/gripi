@@ -1070,6 +1070,19 @@ func TestClientBoundsCompletedSubagentSnapshotsAndLabelsErrorFallbacks(t *testin
 	t.Fatal("newer running subagent snapshot is missing")
 }
 
+func TestClientStopsWaitingWhenTheDialogExpires(t *testing.T) {
+	now := time.Now()
+	client, emit := snapshotTestClient(t, ClientOptions{Now: func() time.Time { return now }})
+	emit(map[string]any{"type": "extension_ui_request", "id": "question", "method": "input", "timeout": 1000})
+	if !client.HasPendingRequests() {
+		t.Fatal("missing pending dialog")
+	}
+	now = now.Add(time.Second)
+	if client.HasPendingRequests() {
+		t.Fatal("expired dialog still pending")
+	}
+}
+
 func TestClientAllowsOnlyOneExtensionUIAnswer(t *testing.T) {
 	stdinReader, stdinWriter := io.Pipe()
 	stdoutReader, stdoutWriter := io.Pipe()
@@ -1091,6 +1104,9 @@ func TestClientAllowsOnlyOneExtensionUIAnswer(t *testing.T) {
 			break
 		}
 		time.Sleep(time.Millisecond)
+	}
+	if client.HasPendingRequests() {
+		t.Error("dialog still pending while the answer is being sent")
 	}
 	second, err := client.ExtensionUIResponse(context.Background(), "confirm-1", nil, &confirmed, false)
 	if err != nil || second["success"] != false {

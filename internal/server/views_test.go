@@ -2,6 +2,7 @@ package server
 
 import (
 	"html/template"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,49 @@ import (
 	"github.com/melounvitek/gripi/internal/agent"
 	"github.com/melounvitek/gripi/internal/rendering"
 )
+
+type sidebarClient struct {
+	remapClient
+	agent.Responder
+	pending bool
+}
+
+func (client *sidebarClient) HasPendingRequests() bool { return client.pending }
+func (*sidebarClient) LiveSnapshot() agent.LiveSnapshot {
+	panic("the sidebar should not snapshot the conversation")
+}
+
+func TestSidebarKeepsWaitingUntilTheLastPromptEnds(t *testing.T) {
+	root := t.TempDir()
+	path := writeNotificationSession(t, root, "Background session")
+	app := notificationTestApplication(t, root, false, true, nil)
+	client := &sidebarClient{pending: true}
+	if err := app.rpcClients.Register(path, client); err != nil {
+		t.Fatal(err)
+	}
+	pc := &pcWaiter{asking: true, approval: pcApproval{session: path, ExpiresAt: time.Now().Add(time.Minute)}}
+	app.pcLinks.byID = map[string]*pcLink{"desktop": {waiting: map[string]*pcWaiter{"request": pc}}}
+	check := func(want string) {
+		t.Helper()
+		view, err := app.preparePage(httptest.NewRequest("GET", "/sidebar?no_session=1", nil), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var label string
+		if prompt := view.SidebarActivity[path].Waiting; prompt != nil {
+			label = prompt.Label
+		}
+		if label != want || view.SessionsWorking {
+			t.Fatalf("waiting = %q, working = %t; want %q, false", label, view.SessionsWorking, want)
+		}
+	}
+	check("pc")
+	// The computer's dialog expired before it reported the dismissal.
+	pc.approval.ExpiresAt = time.Now().Add(-time.Second)
+	check("input")
+	client.pending = false
+	check("")
+}
 
 func TestCompactRelativeTime(t *testing.T) {
 	for _, test := range []struct {

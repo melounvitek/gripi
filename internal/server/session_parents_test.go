@@ -113,12 +113,14 @@ func TestSidebarNestsLinkedSessionsUnderTheirParent(t *testing.T) {
 		}
 	})
 
-	t.Run("running sub-sessions fold first", func(t *testing.T) {
-		// It runs until someone answers its dialog.
+	t.Run("sub-sessions waiting for input fold ahead of running ones", func(t *testing.T) {
+		if response := postPrompt(handler, browserHost, url.Values{"session": {continued}, "message": {"Start the abort scenario"}}); response.Code != http.StatusOK {
+			t.Fatalf("prompt = %d %s", response.Code, response.Body.String())
+		}
 		if response := postPrompt(handler, browserHost, url.Values{"session": {older}, "message": {"Ask me for release approval"}}); response.Code != http.StatusOK {
 			t.Fatalf("prompt = %d %s", response.Code, response.Body.String())
 		}
-		want := []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done", "parent", "  ▸ Sub-sessions: 1 running · 2 done", "    older", "    continued", "    done", "beta", "alpha"}
+		want := []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done", "parent", "  ▸ Sub-sessions: 1 waiting · 1 running · 1 done", "    older", "    continued", "    done", "beta", "alpha"}
 		var html string
 		for deadline := time.Now().Add(5 * time.Second); !reflect.DeepEqual(sidebarRows(html), want); time.Sleep(25 * time.Millisecond) {
 			if time.Now().After(deadline) {
@@ -128,8 +130,8 @@ func TestSidebarNestsLinkedSessionsUnderTheirParent(t *testing.T) {
 		}
 		_, row, _ := strings.Cut(html, `data-session-path="`+older+`"`)
 		row, _, _ = strings.Cut(row, `<div class="session-row`)
-		if !strings.Contains(row, "session-running-indicator") {
-			t.Errorf("the running sub-session shows no activity: %s", row)
+		if !strings.Contains(row, `data-busy="true"`) || !strings.Contains(row, `>input</`) || strings.Contains(row, "session-running-indicator") {
+			t.Errorf("the busy sub-session should show input in place of its spinner: %s", row)
 		}
 	})
 }
