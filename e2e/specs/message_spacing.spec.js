@@ -96,10 +96,14 @@ async function expectMessageTimes(page, touch) {
     const body = await card.locator(".message-body").boundingBox();
     expect(time.baseline).toBeGreaterThan(body.y + body.height);
   }
-  const answerTime = await answer.locator(".message-meta").boundingBox();
-  const copy = await answer.getByRole("button", { name: "Copy" }).boundingBox();
-  expect(copy.x).toBeGreaterThan(answerTime.x + answerTime.width);
-  expect(Math.abs((copy.y + copy.height / 2) - (answerTime.y + answerTime.height / 2))).toBeLessThanOrEqual(1);
+  // The transcript can still be scrolling, so measure both controls in the same frame.
+  const { gap, offset } = await answer.getByRole("button", { name: "Copy" }).evaluate((button) => {
+    const time = button.parentElement.querySelector(".message-meta").getBoundingClientRect();
+    const copy = button.getBoundingClientRect();
+    return { gap: copy.left - time.right, offset: (copy.y + copy.height / 2) - (time.y + time.height / 2) };
+  });
+  expect(gap).toBeGreaterThan(0);
+  expect(Math.abs(offset)).toBeLessThanOrEqual(1);
 
   // Other rows keep their time in the DOM, revealed only by desktop hover at the end of the first line.
   const toolTime = toolCard.locator(".message-meta");
