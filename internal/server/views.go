@@ -904,7 +904,7 @@ func templateFunctions(markdownRenderer interface{ Render(string) string }) temp
 			}
 			return value.Local().Format("2006-01-02 15:04")
 		},
-		"sessionURL": sessionURL, "sessionClasses": sessionClasses, "unreadLabel": unreadLabel,
+		"sessionURL": sessionURL, "sessionHash": sessions.SessionHash, "sessionClasses": sessionClasses, "unreadLabel": unreadLabel,
 		"sessionData": func(view *pageView, session *agent.Session, shortcut int) sidebarSessionData {
 			return sidebarSessionData{View: view, Session: session, Shortcut: shortcut}
 		},

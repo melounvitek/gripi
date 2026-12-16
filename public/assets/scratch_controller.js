@@ -21,12 +21,29 @@ export class ScratchController {
     this.returnFocus = null;
     this.working = false;
     this.sidebarSession = null;
+    this.seenInWindow = false;
+    this.channel = null;
     this.draft = "";
   }
 
   initialize() {
     if (this.page) this.initializePage();
     else this.initializeOverlay();
+    if (this.framed || (!this.page && !this.overlay) || !this.window.BroadcastChannel) return;
+    this.channel = new this.window.BroadcastChannel("gripi-scratch");
+    if (this.page) {
+      for (const event of ["pageshow", "focus", "visibilitychange"]) {
+        this.window.addEventListener(event, () => this.reportSeen());
+      }
+    } else {
+      this.channel.addEventListener("message", ({ data }) => {
+        const session = this.frame.contentDocument?.body?.dataset.scratchSession || this.sidebarSession;
+        if (!session || data?.session !== session) return;
+        // The window can show the reply before the sidebar catches up, or start another turn between refreshes.
+        this.seenInWindow = !data.working && this.document.body.classList.contains("scratch-working");
+        if (!data.working) this.document.body.classList.remove("scratch-done");
+      });
+    }
   }
 
   initializeOverlay() {
@@ -139,11 +156,12 @@ export class ScratchController {
     this.hide();
   }
 
-  // The button shows that Pi works, and then that it finished while the overlay was hidden, until the overlay shows.
+  // The button shows that Pi works, and then that it finished out of sight.
   // The body keeps this, as the sidebar, with its button, is rendered again as it refreshes.
   markWorking(working) {
     const body = this.document.body;
-    if (!working && body.classList.contains("scratch-working") && !this.shown()) body.classList.add("scratch-done");
+    if (!working && body.classList.contains("scratch-working") && !this.shown() && !this.seenInWindow) body.classList.add("scratch-done");
+    if (!working) this.seenInWindow = false;
     body.classList.toggle("scratch-working", working);
   }
 
@@ -159,6 +177,7 @@ export class ScratchController {
   }
 
   clearActivity() {
+    this.seenInWindow = false;
     this.document.body.classList.remove("scratch-working", "scratch-done");
   }
 
@@ -256,6 +275,13 @@ export class ScratchController {
     if (!this.page || working === this.working) return;
     this.working = working;
     this.tellOverlay(working ? "gripi:scratch-working" : "gripi:scratch-idle");
+    if (working) this.channel?.postMessage({ session: this.document.body.dataset.scratchSession, working });
+    else this.reportSeen();
+  }
+
+  reportSeen() {
+    if (this.working || this.document.hidden || !this.document.hasFocus()) return;
+    this.channel?.postMessage({ session: this.document.body.dataset.scratchSession, working: false });
   }
 
   // The session ended, such as with its Pi or in another tab.
