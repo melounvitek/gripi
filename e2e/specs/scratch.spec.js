@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { nativeBash, prompts, replies, sessions } from "../support/contract.mjs";
-import { expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
+import { continueScenario, expectRunFinished, message, selectSession, sendPrompt } from "../support/ui.mjs";
 
 // Each test starts with a new scratch session, which ends an incognito one.
 test.beforeEach(async ({ page }) => {
@@ -447,6 +447,59 @@ test("a hidden scratch session shows on its button that Pi works, and then that 
   await expect.poll(() => scratchButtonState(page)).toBe("working");
   expect((await page.request.post("/scratch/open", { form: { new: "1" }, headers: { Accept: "application/json" } })).ok()).toBe(true);
   await expect.poll(() => scratchButtonState(page)).toBe("idle");
+});
+
+test("a popped-out quick session clears the finished dot when viewed", async ({ page }) => {
+  await openScratch(page);
+  await sendPrompt(scratch(page), "Pop this session out");
+  await expectRunFinished(scratch(page));
+  const popup = page.waitForEvent("popup");
+  await scratch(page).getByRole("link", { name: "Open in new window" }).click();
+  const sessionWindow = await popup;
+  await expect(overlay(page)).toBeHidden();
+
+  // Hold each run until the main page has seen it working, then refresh its sidebar after the reply.
+  async function run() {
+    await sendPrompt(sessionWindow, prompts.extension);
+    await expect(sessionWindow.getByRole("dialog", { name: "Approve release?" })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => scratchButtonState(page)).toBe("working");
+    await continueScenario(sessionWindow, "Approve release?");
+    await expectRunFinished(sessionWindow);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  }
+  await run();
+  await expect.poll(() => scratchButtonState(page)).toBe("idle");
+
+  // A later reply in the background still gets a dot, until the window regains focus.
+  await sessionWindow.evaluate(() => { document.hasFocus = () => false; });
+  await run();
+  await expect.poll(() => scratchButtonState(page)).toBe("finished");
+  await sessionWindow.evaluate(() => {
+    delete document.hasFocus;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.poll(() => scratchButtonState(page)).toBe("idle");
+});
+
+test("viewing an older quick session in a window leaves the current session's dot alone", async ({ page, context }) => {
+  await openScratch(page);
+  const frame = scratch(page);
+  await sendPrompt(frame, "An older quick session");
+  await expectRunFinished(frame);
+  const older = await frame.getByRole("link", { name: "Open in new window" }).getAttribute("href");
+  const key = await scratchKey(page);
+  await frame.getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, key);
+  await sendPrompt(frame, prompts.abortStart);
+  await frame.getByRole("button", { name: "Close the quick session" }).click();
+  await expect.poll(() => scratchButtonState(page)).toBe("working");
+
+  const sessionWindow = await context.newPage();
+  await sessionWindow.goto(older);
+  await expect(message(sessionWindow, "user", "An older quick session")).toBeVisible();
+  expect((await page.request.post("/abort", { form: { session: await scratchKey(page) } })).ok()).toBe(true);
+  await expect.poll(() => scratchButtonState(page)).toBe("finished");
 });
 
 test("a scratch session that works elsewhere shows on its button before its overlay ever opened", async ({ page, context }) => {
