@@ -546,6 +546,16 @@ test("keeps the start of a long answer in view when the page shrinks below it", 
   await expect.poll(() => topOffset(card)).toBeLessThan(40);
 });
 
+test("a streaming blockquote shows one cursor after the quoted text", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  await deliver({ type: "agent_start" }, { type: "message_start", message: assistant([]) }, answer("> Quoted text\n\n"));
+  const quote = page.locator(".message--streaming blockquote");
+  await expect(quote).toHaveText("Quoted text");
+  const after = (element) => getComputedStyle(element, "::after").content;
+  expect(await quote.locator("p").evaluate(after)).toBe('""');
+  expect(await quote.evaluate(after)).toBe("none");
+});
+
 test("a streaming code block shows its finished lines without moving them", async ({ page }) => {
   const deliver = await liveEvents(page);
   const answer = (text) => ({ type: "message_update", message: assistant([{ type: "text", text: `Run this:\n\n\`\`\`sh\n${text}` }]), assistantMessageEvent: { type: "text_delta", contentIndex: 0 } });
