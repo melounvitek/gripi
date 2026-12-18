@@ -227,16 +227,14 @@ func (registry *Registry) LiveSnapshot(path string) LiveSnapshot {
 
 func (registry *Registry) BusySessionCount() int {
 	registry.mu.Lock()
-	clients := make([]Client, 0, len(registry.clients))
+	defer registry.mu.Unlock()
+	return registry.busySessionCountLocked()
+}
+
+func (registry *Registry) busySessionCountLocked() int {
+	count := len(registry.creating)
 	for _, entry := range registry.clients {
-		if !entry.retiring {
-			clients = append(clients, entry.client)
-		}
-	}
-	registry.mu.Unlock()
-	count := 0
-	for _, client := range clients {
-		if client.Busy() {
+		if entry.activeRequests > 0 || working(entry.client) {
 			count++
 		}
 	}
@@ -848,13 +846,8 @@ func (registry *Registry) DrainIfIdle() bool {
 	if registry.closed {
 		return true
 	}
-	if len(registry.creating) > 0 {
+	if registry.busySessionCountLocked() > 0 {
 		return false
-	}
-	for _, entry := range registry.clients {
-		if entry.activeRequests > 0 || working(entry.client) {
-			return false
-		}
 	}
 	registry.closed = true
 	return true

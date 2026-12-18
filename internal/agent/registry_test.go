@@ -66,12 +66,18 @@ func TestDrainIfIdleAtomicallyStopsNewWork(t *testing.T) {
 		})
 	}()
 	<-started
+	if got := registry.BusySessionCount(); got != 1 {
+		t.Errorf("busy sessions during an admitted operation = %d, want 1", got)
+	}
 	if registry.DrainIfIdle() {
 		t.Fatal("registry drained while an operation was admitted")
 	}
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	if got := registry.BusySessionCount(); got != 0 {
+		t.Fatalf("busy sessions after the operation = %d, want 0", got)
 	}
 	if !registry.DrainIfIdle() {
 		t.Fatal("idle registry did not start draining")

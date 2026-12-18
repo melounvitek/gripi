@@ -195,7 +195,7 @@ func (coordinator *Coordinator) performUpdate(ctx context.Context) {
 		if result.State != "waiting" {
 			break
 		}
-		// An in-flight request can prevent cutover even with no busy sessions.
+		// The work that blocked cutover may already have finished. Pause even then.
 		if !coordinator.waitBeforeRetry(ctx, coordinator.activeSessionCount()) {
 			break
 		}

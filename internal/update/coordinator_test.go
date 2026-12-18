@@ -273,17 +273,20 @@ func TestCoordinatorRetriesAfterPiBlocksCutover(t *testing.T) {
 		coordinator.Start()
 		synctest.Wait()
 
-		// An in-flight request can block cutover even with no busy sessions.
 		if snapshot := coordinator.CachedStatus(); snapshot.State != "waiting" || snapshot.ActiveSessionCount != nil || updater.updateCalls != 1 {
 			t.Fatalf("snapshot = %+v, updates = %d", snapshot, updater.updateCalls)
 		}
 		active.Store(1)
+		// Waiting for Pi must not consume the next attempt's timeout.
 		time.Sleep(coordinator.updateTimeout + coordinator.waitInterval)
 		synctest.Wait()
 		if snapshot := coordinator.CachedStatus(); snapshot.State != "waiting" || snapshot.ActiveSessionCount == nil || *snapshot.ActiveSessionCount != 1 {
 			t.Fatalf("snapshot = %+v", snapshot)
 		}
 
+		if restarts != 0 {
+			t.Fatal("restarted while Pi was active")
+		}
 		updater.mu.Lock()
 		updater.result = Result{State: "updated"}
 		updater.mu.Unlock()
