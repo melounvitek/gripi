@@ -43,14 +43,7 @@ export class SidebarController {
     if (!this.element) return null;
 
     this.projectSelectController.initialize(this.element);
-    this.element.querySelectorAll("[data-worker-fold-toggle]").forEach((toggle) => {
-      const id = toggle.getAttribute("aria-controls");
-      if (!this.openWorkerFolds.has(id)) return;
-      const fold = this.document.getElementById(id);
-      toggle.setAttribute("aria-expanded", "true");
-      fold.hidden = false;
-      fold.classList.toggle("is-expanded", this.openWorkerFolds.get(id) === "all");
-    });
+    this.element.querySelectorAll("[data-worker-fold-toggle]").forEach((toggle) => this.syncWorkerFold(toggle));
     if (this.document.body.classList.contains("session-pin-operation-active")) {
       this.element.querySelectorAll("[data-session-pin-toggle]").forEach((control) => { control.disabled = true; });
     }
@@ -59,6 +52,15 @@ export class SidebarController {
     this.gatewayUpdateController.apply();
     this.syncPiSearch();
     return this.element;
+  }
+
+  syncWorkerFold(toggle) {
+    const id = toggle.getAttribute("aria-controls");
+    const mode = this.openWorkerFolds.get(id);
+    const fold = this.document.getElementById(id);
+    toggle.setAttribute("aria-expanded", String(!!mode));
+    fold.hidden = !mode;
+    fold.classList.toggle("is-expanded", mode === "all");
   }
 
   applyDesktopVisibilityPreference() {
@@ -142,27 +144,17 @@ export class SidebarController {
       const foldControl = event.target.closest?.(WORKER_FOLD_CONTROL);
       if (foldControl) {
         event.preventDefault();
-        const focused = foldControl === this.document.activeElement;
-        if (foldControl.matches("[data-worker-fold-more]")) {
-          const fold = foldControl.parentElement;
-          this.openWorkerFolds.set(fold.id, "all");
-          fold.classList.add("is-expanded");
-          if (focused) foldControl.nextElementSibling.querySelector("a.session").focus();
-          return;
-        }
         const toggle = foldControl.matches("[data-worker-fold-toggle]") ? foldControl : this.element.querySelector(`[aria-controls="${foldControl.parentElement.id}"]`);
-        const fold = this.document.getElementById(toggle.getAttribute("aria-controls"));
-        fold.hidden = !fold.hidden;
-        toggle.setAttribute("aria-expanded", String(!fold.hidden));
-        if (fold.hidden) {
-          this.openWorkerFolds.delete(fold.id);
-          fold.classList.remove("is-expanded");
-        } else {
-          this.openWorkerFolds.set(fold.id, "first");
-        }
-        // Keyboard users can move straight through the children. A tap on the parent shouldn't scroll it away.
-        if (focused && fold.hidden) toggle.focus();
-        if (focused && !fold.hidden && event.detail === 0) fold.querySelector("a.session").focus();
+        const id = toggle.getAttribute("aria-controls");
+        const more = foldControl.matches("[data-worker-fold-more]");
+        if (more) this.openWorkerFolds.set(id, "all");
+        else if (this.openWorkerFolds.has(id)) this.openWorkerFolds.delete(id);
+        else this.openWorkerFolds.set(id, "first");
+
+        // Only the more and hide lines disappear when pressed.
+        const moveFocus = foldControl !== toggle && foldControl === this.document.activeElement;
+        this.syncWorkerFold(toggle);
+        if (moveFocus) (more ? foldControl.nextElementSibling.querySelector("a.session") : toggle).focus();
         return;
       }
 

@@ -553,20 +553,21 @@
     .session-row .session-project { order: -1; flex: 0 0 0.875rem; margin: 0; font-size: 0.7rem; }
     .session-row.is-external .session-project { display: none; }
     /* Extend into the sidebar margin so the chevron and project slot share one target without moving the title. */
-    .worker-fold-toggle { position: absolute; inset: 0 auto 0 -0.75rem; z-index: 2; display: flex; align-items: center; width: 2.625rem; padding: 0 0 0 0.25rem; border: 0; background: none; color: #8e8e98; }
+    .worker-fold-toggle { position: absolute; inset: 0 auto 0 -0.75rem; z-index: 2; display: flex; align-items: center; width: 2.625rem; padding: 0 0 0 0.25rem; border: 0; background: none; }
+    .worker-fold-toggle, .worker-tally span { color: #909099; }
     .worker-fold-toggle:hover, .worker-fold > button:hover { background: none; }
     .worker-fold-toggle svg { width: 5px; height: 8px; fill: none; stroke: currentColor; stroke-width: 1.55; }
     .worker-fold-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
     .worker-fold-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
     .worker-fold-toggle[aria-expanded="true"] + a .worker-tally { display: none; }
-    .worker-tally { position: absolute; z-index: 1; left: 1.875rem; top: calc(50% + 0.6875rem); display: flex; align-items: center; gap: 2.5px; height: 2px; color: #80808a; }
+    .worker-tally { position: absolute; z-index: 1; left: 1.875rem; top: calc(50% + 0.6875rem); display: flex; align-items: center; gap: 2.5px; height: 2px; color: var(--muted); }
     .worker-tally i { width: 7px; height: 2px; border-radius: 0.5px; background: currentColor; }
     .worker-tally .waiting { color: var(--gold); }
     .worker-tally .running { color: var(--success); }
     @keyframes tally-pulse { 50% { opacity: 0.6; } }
     @media (prefers-reduced-motion: no-preference) { .worker-tally .running { animation: tally-pulse 1.8s ease-in-out infinite; } }
     .worker-tally .unread { color: var(--accent); }
-    .worker-tally span { margin-left: 2px; color: #909099; font: 10px/1 var(--mono); }
+    .worker-tally span { margin-left: 2px; font: 10px/1 var(--mono); }
     /* A worker is a compact line under its parent, joined to it by a tree guide. The row's ::before marks a selected row. */
     .session-row.is-worker { min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; }
     .session-row.is-worker :is(.session-project, .session-external-indicator) { display: none; }

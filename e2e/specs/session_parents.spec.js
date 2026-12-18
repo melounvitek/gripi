@@ -247,19 +247,22 @@ for (const touch of [false, true]) {
   });
 }
 
-test("the keyboard focus stays with sub-sessions as they unfold and fold", async ({ page, linked }) => {
+test("keyboard focus stays on the disclosure and returns there from the hide line", async ({ page, linked }) => {
   await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
   const fold = workerFold(page, linked.parent);
-  await toggle(page, linked.parent).focus();
-  await page.keyboard.press("Enter");
-  await expect(fold.locator("a.session").first()).toBeFocused();
-
-  await fold.getByRole("button", { name: "Hide sub-sessions" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(toggle(page, linked.parent)).toBeFocused();
-  await expect(fold).toBeHidden();
+  const control = toggle(page, linked.parent);
+  await control.press("Enter");
+  await expect(control).toBeFocused();
+  await expect(control).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Space");
-  await expect(fold.locator("a.session").first()).toBeFocused();
+  await expect(control).toBeFocused();
+  await expect(fold).toBeHidden();
+
+  await page.keyboard.press("Space");
+  await expect(fold).toBeVisible();
+  await fold.getByRole("button", { name: "Hide sub-sessions" }).press("Enter");
+  await expect(control).toBeFocused();
+  await expect(control).toHaveAttribute("aria-expanded", "false");
 });
 
 test.describe("past ten sub-sessions", () => {
