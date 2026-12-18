@@ -541,14 +541,20 @@
     .worker-fold-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
     .worker-fold-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
     .worker-fold-toggle[aria-expanded="true"] + a .worker-tally { display: none; }
-    .worker-tally { position: absolute; z-index: 1; left: 1.875rem; top: calc(50% + 0.6875rem); display: flex; align-items: center; gap: 2.5px; height: 2px; color: var(--muted); }
-    .worker-tally i { width: 7px; height: 2px; border-radius: 0.5px; background: currentColor; }
+    .worker-tally { position: absolute; z-index: 1; left: -6px; bottom: 3px; display: flex; align-items: center; gap: 2.5px; height: 4px; color: #80808a; }
+    .worker-tally::before { content: ""; width: 9px; height: 6px; margin-top: -5px; border: solid #64646c; border-width: 0 0 1px 1px; border-bottom-left-radius: 2px; }
+    .worker-tally i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
     .worker-tally .waiting { color: var(--gold); }
     .worker-tally .running { color: var(--success); }
     @keyframes tally-pulse { 50% { opacity: 0.6; } }
     @media (prefers-reduced-motion: no-preference) { .worker-tally .running { animation: tally-pulse 1.8s ease-in-out infinite; } }
     .worker-tally .unread { color: var(--accent); }
-    .worker-tally span { margin-left: 2px; font: 10px/1 var(--mono); }
+    .worker-tally:has(span) .done { display: none; }
+    .worker-tally span { font: 10px/1 var(--mono); }
+    /* Active dots can push the total under the title. Keep it below the descenders on compact rows. */
+    @media (min-width: 761px) and (pointer: fine) {
+      .worker-tally i:not(.done) ~ span { margin-top: 3px; font: 8px/6px var(--mono); }
+    }
     /* A worker is a compact line under its parent, joined to it by a tree guide. The row's ::before marks a selected row. */
     .session-row.is-worker { min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; }
     .session-row.is-worker :is(.session-project, .session-external-indicator) { display: none; }
@@ -1249,8 +1255,8 @@
       .session-row.is-worker .session-actions-toggle { height: 2.5rem; }
       .worker-fold > button { min-height: 2.5rem; font-size: 0.78rem; }
       .worker-fold-toggle { padding-left: 0.375rem; }
-      .worker-tally { top: calc(50% + 0.8125rem); gap: 3px; }
-      .worker-tally i { width: 8px; }
+      .worker-tally { left: -4px; bottom: 5px; }
+      .worker-tally::before { height: 11px; margin-top: -10px; }
       .session-pin-toggle { display: none; }
       .session-actions-toggle { top: 0; right: 0.15rem; width: 2.75rem; height: 2.75rem; opacity: 0.7; transform: none; }
       .session-shortcut { right: calc(0.15rem + (2.75rem - 1.35rem) / 2); }
