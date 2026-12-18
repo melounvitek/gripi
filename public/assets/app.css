@@ -738,7 +738,7 @@
     .message--error, .message--tool-error, .gateway-update-failure-output { background: var(--danger-soft); color: #e8a9a9; }
     /* Every block shares one padding. */
     .message--user, .message--compact, .message--error, .message--tool-preparation, .message[data-role="custom"] { padding-block: 0.65rem; border-radius: 0.35rem; box-shadow: inset 0 0 0 1px #ffffff0d; }
-    .message--assistant.message--streaming .message-body--markdown > :last-child:not(.message-code-block):not(ul):not(ol)::after,
+    .message--assistant.message--streaming .message-body--markdown > :last-child:not(.message-code-block, ul, ol, blockquote)::after,
     .message--assistant.message--streaming .message-body--markdown > ul:last-child > li:last-child::after,
     .message--assistant.message--streaming .message-body--markdown > ol:last-child > li:last-child::after,
     .message--assistant.message--streaming .message-body--markdown > blockquote:last-child > :last-child::after { content: ""; display: inline-block; width: 0.55em; height: 1.05em; margin-left: 0.15rem; background: var(--accent-bright); vertical-align: -0.15em; animation: streaming-caret-blink 1000ms steps(1) infinite; }
@@ -1231,7 +1231,7 @@
     /* revealGrowth in dom.js wipes newly streamed blocks in from the top by animating this soft edge. */
     @property --reveal-edge { syntax: "<length>"; inherits: false; initial-value: 0px; }
     .message-body--revealing { -webkit-mask-image: linear-gradient(to bottom, #000 calc(var(--reveal-edge) - 32px), transparent var(--reveal-edge)); mask-image: linear-gradient(to bottom, #000 calc(var(--reveal-edge) - 32px), transparent var(--reveal-edge)); }
-    @media (prefers-reduced-motion: reduce) { body.scratch-working .sidebar-scratch-button, .sidebar-pi-search-dot, .jump-button.is-loading::after, .session-pin-toggle.is-loading::after, .voice-call-view[data-state] .voice-call-state::before, .voice-call-view[data-state] .voice-call-bars span, .composer-stop-button.is-visible:not(:disabled)::before, .message--assistant.message--streaming .message-body--markdown > :last-child:not(.message-code-block):not(ul):not(ol)::after, .message--assistant.message--streaming .message-body--markdown > ul:last-child > li:last-child::after, .message--assistant.message--streaming .message-body--markdown > ol:last-child > li:last-child::after, .message--assistant.message--streaming .message-body--markdown > blockquote:last-child > :last-child::after { animation: none; opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { body.scratch-working .sidebar-scratch-button, .sidebar-pi-search-dot, .jump-button.is-loading::after, .session-pin-toggle.is-loading::after, .voice-call-view[data-state] .voice-call-state::before, .voice-call-view[data-state] .voice-call-bars span, .composer-stop-button.is-visible:not(:disabled)::before, .message--assistant.message--streaming .message-body--markdown > :last-child:not(.message-code-block, ul, ol, blockquote)::after, .message--assistant.message--streaming .message-body--markdown > ul:last-child > li:last-child::after, .message--assistant.message--streaming .message-body--markdown > ol:last-child > li:last-child::after, .message--assistant.message--streaming .message-body--markdown > blockquote:last-child > :last-child::after { animation: none; opacity: 1; } }
     @media (max-width: 760px), (pointer: coarse) {
       /* Touch rows: one line with the leading slot, title, time and the 44px actions button, whose menu holds Pin. */
       .session-row { min-height: 2.75rem; padding: 0 2.9rem 0 0.5rem; }
