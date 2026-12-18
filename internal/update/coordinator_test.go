@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -256,6 +257,46 @@ func TestCoordinatorWaitsForActiveSessionsAndRestartsOnce(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("update calls = %d", calls)
 	}
+}
+
+func TestCoordinatorRetriesAfterPiBlocksCutover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		updater := &fakeUpdater{result: Result{State: "waiting"}}
+		var active atomic.Int32
+		restarts := 0
+		coordinator := NewCoordinator(updater, func(context.Context) error {
+			restarts++
+			return nil
+		}, func() int { return int(active.Load()) }, nil)
+		defer coordinator.Close(context.Background())
+		coordinator.restartDelay = 0
+		coordinator.Start()
+		synctest.Wait()
+
+		if snapshot := coordinator.CachedStatus(); snapshot.State != "waiting" || snapshot.ActiveSessionCount != nil || updater.updateCalls != 1 {
+			t.Fatalf("snapshot = %+v, updates = %d", snapshot, updater.updateCalls)
+		}
+		active.Store(1)
+		// Waiting for Pi must not consume the next attempt's timeout.
+		time.Sleep(coordinator.updateTimeout + coordinator.waitInterval)
+		synctest.Wait()
+		if snapshot := coordinator.CachedStatus(); snapshot.State != "waiting" || snapshot.ActiveSessionCount == nil || *snapshot.ActiveSessionCount != 1 {
+			t.Fatalf("snapshot = %+v", snapshot)
+		}
+
+		if restarts != 0 {
+			t.Fatal("restarted while Pi was active")
+		}
+		updater.mu.Lock()
+		updater.result = Result{State: "updated"}
+		updater.mu.Unlock()
+		active.Store(0)
+		time.Sleep(coordinator.waitInterval)
+		synctest.Wait()
+		if updater.updateCalls != 2 || restarts != 1 {
+			t.Fatalf("updates = %d, restarts = %d", updater.updateCalls, restarts)
+		}
+	})
 }
 
 func TestCoordinatorWaitsForRestartAdmissionAfterTheIdleCheck(t *testing.T) {

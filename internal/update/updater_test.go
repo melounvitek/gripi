@@ -174,7 +174,7 @@ func TestDefaultValidationReportsTheFailedCheck(t *testing.T) {
 	}
 }
 
-func TestUpdaterRequiresFreshCutoverAdmissionAndResumesItAfterFailure(t *testing.T) {
+func TestUpdaterWaitsWithoutChangingCheckoutWhenPiBecomesActiveDuringValidation(t *testing.T) {
 	fixture := newGitFixture(t)
 	installFixtureBinary(t, fixture.checkout, "old binary\n")
 	old := gitOutput(t, fixture.checkout, "rev-parse", "HEAD")
@@ -190,12 +190,13 @@ func TestUpdaterRequiresFreshCutoverAdmissionAndResumesItAfterFailure(t *testing
 
 	result := updater.Update(context.Background())
 
-	if result.State != "error" || !strings.Contains(result.Message, "Active Pi work") || resumed {
+	if result.State != "waiting" || resumed {
 		t.Fatalf("result = %+v, resumed = %v", result, resumed)
 	}
 	if got := gitOutput(t, fixture.checkout, "rev-parse", "HEAD"); got != old {
 		t.Fatalf("HEAD = %s, want %s", got, old)
 	}
+	assertNoUpdateStages(t, fixture.root)
 }
 
 func TestUpdaterRefusesCutoverWhenLiveCheckoutChangesDuringValidation(t *testing.T) {

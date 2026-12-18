@@ -182,18 +182,24 @@ func (coordinator *Coordinator) background(ctx context.Context, restart bool) {
 }
 
 func (coordinator *Coordinator) performUpdate(ctx context.Context) {
-	if !coordinator.waitForIdle(ctx) {
-		coordinator.finishFailure(ctx.Err(), "cancelled")
-		return
-	}
-	coordinator.mu.Lock()
-	if coordinator.closed {
+	var result Result
+	for coordinator.waitForIdle(ctx) {
+		coordinator.mu.Lock()
+		if coordinator.closed {
+			coordinator.mu.Unlock()
+			return
+		}
+		coordinator.snapshot = progressSnapshot(coordinator.snapshot)
 		coordinator.mu.Unlock()
-		return
+		result = coordinator.runUpdate(ctx)
+		if result.State != "waiting" {
+			break
+		}
+		// The work that blocked cutover may already have finished. Pause even then.
+		if !coordinator.waitBeforeRetry(ctx, coordinator.activeSessionCount()) {
+			break
+		}
 	}
-	coordinator.snapshot = progressSnapshot(coordinator.snapshot)
-	coordinator.mu.Unlock()
-	result := coordinator.runUpdate(ctx)
 	if ctx.Err() != nil {
 		coordinator.finishFailure(ctx.Err(), "cancelled")
 		return
@@ -335,17 +341,21 @@ func (coordinator *Coordinator) waitForIdle(ctx context.Context) bool {
 		if active <= 0 {
 			return true
 		}
-		coordinator.mu.Lock()
-		if coordinator.closed {
-			coordinator.mu.Unlock()
-			return false
-		}
-		coordinator.snapshot = waitingSnapshot(coordinator.snapshot, active)
-		coordinator.mu.Unlock()
-		if !waitFor(ctx, coordinator.waitInterval) {
+		if !coordinator.waitBeforeRetry(ctx, active) {
 			return false
 		}
 	}
+}
+
+func (coordinator *Coordinator) waitBeforeRetry(ctx context.Context, active int) bool {
+	coordinator.mu.Lock()
+	if coordinator.closed {
+		coordinator.mu.Unlock()
+		return false
+	}
+	coordinator.snapshot = waitingSnapshot(coordinator.snapshot, active)
+	coordinator.mu.Unlock()
+	return waitFor(ctx, coordinator.waitInterval)
 }
 
 func waitFor(ctx context.Context, duration time.Duration) bool {
@@ -416,14 +426,14 @@ func restartingSnapshot(previous Snapshot) Snapshot {
 }
 
 func waitingSnapshot(previous Snapshot, active int) Snapshot {
-	sessions := "sessions"
-	if active == 1 {
-		sessions = "session"
-	}
 	previous.State = "waiting"
 	previous.Reason = nil
-	previous.Message = stringPointer(fmt.Sprintf("Waiting for %d active Pi %s to finish before updating…", active, sessions))
-	previous.ActiveSessionCount = intPointer(active)
+	previous.Message = stringPointer("Waiting for Pi to finish before updating…")
+	previous.ActiveSessionCount = nil
+	if active > 0 {
+		previous.Message = stringPointer(fmt.Sprintf("Waiting for %d active Pi session%s to finish before updating…", active, plural(active)))
+		previous.ActiveSessionCount = intPointer(active)
+	}
 	previous.Failure = nil
 	return previous
 }
