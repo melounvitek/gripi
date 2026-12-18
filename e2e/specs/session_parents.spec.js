@@ -71,7 +71,9 @@ for (const touch of [false, true]) {
       const hide = fold.getByRole("button", { name: "Hide sub-sessions" });
       const tally = parentRow.locator(".worker-tally");
       await expect(summary).toHaveAccessibleName(/Sub-sessions: 3 done/);
-      await expect(tally.locator("i.done")).toHaveCount(3);
+      const dots = tally.locator("i.done:visible");
+      await expect(dots).toHaveCount(3);
+      await expect(dots.first()).toHaveCSS("border-radius", "50%");
       await expect(tally).toHaveText("");
       await expect(fold).toBeHidden();
       for (const worker of linked.workers) await expect(row(page, worker)).toBeHidden();
@@ -83,6 +85,12 @@ for (const touch of [false, true]) {
         return [element.offsetHeight, title.left, title.width + time.width];
       });
       expect(await layout(parentRow)).toEqual(await layout(ordinary));
+      const initials = await parentRow.locator(".project-monogram").boundingBox();
+      const title = await parentRow.locator(".session-title").boundingBox();
+      const dot = await dots.first().boundingBox();
+      expect(dot.x).toBeLessThan(initials.x + initials.width);
+      expect(dot.y).toBeGreaterThanOrEqual(initials.y + initials.height);
+      expect((await dots.last().boundingBox()).x + dot.width).toBeLessThan(title.x);
 
       await press(summary);
       await expect(tally).toBeHidden();
@@ -128,8 +136,9 @@ for (const touch of [false, true]) {
         await openSidebar(page, linked.parent);
         const parentFold = workerFold(page, linked.parent);
         const tally = row(page, linked.parent).locator(".worker-tally");
-        await expect(tally.locator("i")).toHaveCount(8);
-        await expect(tally).toHaveText("12");
+        await expect(tally.locator("i:visible")).toHaveCount(0);
+        await expect(tally.locator("span")).toHaveText("12");
+        await expect(tally.locator("span")).toBeVisible();
         await expect(tally).toHaveAttribute("title", "Sub-sessions: 12 done");
         const visibleRows = parentFold.locator(".session-row").filter({ visible: true });
         const more = parentFold.getByRole("button", { name: "Show 2 more sub-sessions" });
@@ -209,7 +218,7 @@ for (const touch of [false, true]) {
       await expect(row(page, running).locator(".session-meta")).not.toHaveText("input");
     });
 
-    test("an unread sub-session has an orange dash and a bold title until it is opened", async ({ page, linked }) => {
+    test("an unread sub-session has an orange dot and a bold title until it is opened", async ({ page, linked }) => {
       const [unread] = linked.workers;
       // Unlike its parent's, a message of the user's own leaves a reply to read.
       await gripi("send", unread.file, prompts.standard);
@@ -284,8 +293,16 @@ test.describe("past ten sub-sessions", () => {
       await expect(control).toHaveAttribute("title", /Sub-sessions: 1 running · 11 done/);
       await expect(control).toBeFocused();
       await expect(sidebar).toHaveJSProperty("scrollTop", 36);
-      await expect(tally).toHaveText("12");
-      const running = tally.locator("i").first();
+      const total = tally.locator("span");
+      await expect(total).toHaveText("12");
+      const running = tally.locator("i:visible");
+      await expect(running).toHaveCount(1);
+      const count = await total.boundingBox();
+      const title = await row(page, linked.parent).locator(".session-title").boundingBox();
+      const parent = await row(page, linked.parent).boundingBox();
+      expect((await running.boundingBox()).x).toBeLessThan(count.x);
+      expect(count.y).toBeGreaterThanOrEqual(title.y + title.height);
+      expect(count.y + count.height).toBeLessThanOrEqual(parent.y + parent.height);
       await expect(running).toHaveCSS("background-color", "rgb(181, 189, 104)");
       await expect(running).not.toHaveCSS("animation-name", "none");
       await page.emulateMedia({ reducedMotion: "reduce" });
