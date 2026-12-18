@@ -164,7 +164,24 @@ for (const touch of [false, true]) {
       await openSidebar(page, open);
       await expect(row(page, open).locator("a.session.selected")).toBeVisible();
       expect(await row(page, linked.parent).evaluate((element) => element.nextElementSibling?.dataset.sessionPath)).toBe(open.file);
-      await expect(toggle(page, linked.parent)).toHaveAccessibleName(/Sub-sessions: 2 done/);
+      const control = toggle(page, linked.parent);
+      await expect(control).toHaveAccessibleName(/Sub-sessions: 2 done/);
+      const parent = row(page, linked.parent);
+      const initials = await parent.locator(".project-monogram").boundingBox();
+      const button = await control.boundingBox();
+      expect(button.width).toBeGreaterThanOrEqual(40);
+      const point = { x: initials.x + initials.width / 2 - button.x, y: button.height / 2 };
+      if (touch) await control.tap({ position: point });
+      else await control.click({ position: point });
+      await expect(control).toHaveAttribute("aria-expanded", "true");
+      await expect(workerFold(page, linked.parent).locator(".session-row:visible")).toHaveCount(2);
+      await press(control.locator("svg"));
+      await expect(control).toHaveAttribute("aria-expanded", "false");
+      await expect(row(page, open).locator("a.session.selected")).toBeVisible();
+      await press(parent.locator(".session-title"));
+      await expect(page.getByRole("heading", { level: 1, name: linked.parent.title })).toBeVisible();
+      await expect(control).toHaveAccessibleName(/Sub-sessions: 3 done/);
+      await expect(control).toHaveAttribute("aria-expanded", "false");
     });
 
     test("a sub-session waiting for input is counted and folds first", async ({ page, linked }) => {
@@ -175,6 +192,7 @@ for (const touch of [false, true]) {
         await openSidebar(page, linked.parent);
         const summary = toggle(page, linked.parent);
         await expect(summary).toHaveAccessibleName(/Sub-sessions: 1 waiting · 2 done/);
+        await expect(row(page, linked.parent).locator(".worker-tally i").first()).toHaveCSS("background-color", "rgb(240, 198, 116)");
         await expect(row(page, running)).toBeHidden();
         await page.screenshot({ path: test.info().outputPath("waiting-folded.png") });
 
@@ -240,10 +258,39 @@ test("the keyboard focus stays with sub-sessions as they unfold and fold", async
   await page.keyboard.press("Enter");
   await expect(toggle(page, linked.parent)).toBeFocused();
   await expect(fold).toBeHidden();
+  await page.keyboard.press("Space");
+  await expect(fold.locator("a.session").first()).toBeFocused();
 });
 
 test.describe("past ten sub-sessions", () => {
   test.use({ subSessionCount: 12 });
+
+  test("a running sub-session moves into the tally on refresh without losing focus or scroll", async ({ page, linked }) => {
+    await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
+    const control = toggle(page, linked.parent);
+    const tally = row(page, linked.parent).locator(".worker-tally");
+    const sidebar = page.locator(".session-sidebar-content");
+    await expect(control).toHaveAccessibleName(/Sub-sessions: 12 done/);
+    await control.focus();
+    await sidebar.evaluate((list) => { list.scrollTop = 36; });
+    const last = await workerFold(page, linked.parent).locator(".session-row").last().getAttribute("data-session-path");
+    await gripi("send", last, prompts.abortStart);
+    try {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(control).toHaveAccessibleName(/Sub-sessions: 1 running · 11 done/);
+      await expect(control).toHaveAttribute("title", /Sub-sessions: 1 running · 11 done/);
+      await expect(control).toBeFocused();
+      await expect(sidebar).toHaveJSProperty("scrollTop", 36);
+      await expect(tally).toHaveText("12");
+      const running = tally.locator("i").first();
+      await expect(running).toHaveCSS("background-color", "rgb(181, 189, 104)");
+      await expect(running).not.toHaveCSS("animation-name", "none");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(running).toHaveCSS("animation-name", "none");
+    } finally {
+      await gripi("stop", last);
+    }
+  });
 
   test("the keyboard focus stays on the more line as the sidebar redraws, and moves to the first sub-session that it shows", async ({ page, linked }) => {
     await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
