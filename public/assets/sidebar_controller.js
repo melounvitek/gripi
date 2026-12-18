@@ -3,8 +3,7 @@ import { newSessionModalUrl, sessionUrl, withReadState } from "./urls.js";
 
 const DESKTOP_SIDEBAR_HIDDEN_KEY = "gripi:desktop-sidebar-hidden";
 const DESKTOP_SIDEBAR_MEDIA = "(min-width: 761px)";
-// The line that unfolds a parent's sub-sessions, and the one after them that folds them again.
-const WORKER_FOLD_CONTROL = "[data-worker-fold] > summary, [data-worker-fold-more], [data-worker-fold-hide]";
+const WORKER_FOLD_CONTROL = "[data-worker-fold-toggle], [data-worker-fold-more], [data-worker-fold-hide]";
 
 export class SidebarController {
   constructor(document, window, projectSelectController, gatewayUpdateController, notify) {
@@ -23,9 +22,8 @@ export class SidebarController {
     this.filterOperationActive = false;
     this.notifiedFinalReplyKeys = new Set();
     this.notifiedSudoRequests = new Set();
-    // The parents whose sub-sessions are unfolded, and those that show all of them, which every redraw of the sidebar keeps.
-    this.openWorkerFolds = new Set();
-    this.expandedWorkerFolds = new Set();
+    // Keep each open group on its first ten or all sub-sessions across sidebar redraws.
+    this.openWorkerFolds = new Map();
     this.listenersBound = false;
     // Pi's search for the sessions about the search's text, and what it said about the last one.
     this.piSearch = null;
@@ -45,10 +43,7 @@ export class SidebarController {
     if (!this.element) return null;
 
     this.projectSelectController.initialize(this.element);
-    this.element.querySelectorAll("details[data-worker-fold]").forEach((fold) => {
-      fold.open = this.openWorkerFolds.has(fold.dataset.workerFold);
-      fold.classList.toggle("is-expanded", this.expandedWorkerFolds.has(fold.dataset.workerFold));
-    });
+    this.element.querySelectorAll("[data-worker-fold-toggle]").forEach((toggle) => this.syncWorkerFold(toggle));
     if (this.document.body.classList.contains("session-pin-operation-active")) {
       this.element.querySelectorAll("[data-session-pin-toggle]").forEach((control) => { control.disabled = true; });
     }
@@ -57,6 +52,15 @@ export class SidebarController {
     this.gatewayUpdateController.apply();
     this.syncPiSearch();
     return this.element;
+  }
+
+  syncWorkerFold(toggle) {
+    const id = toggle.getAttribute("aria-controls");
+    const mode = this.openWorkerFolds.get(id);
+    const fold = this.document.getElementById(id);
+    toggle.setAttribute("aria-expanded", String(!!mode));
+    fold.hidden = !mode;
+    fold.classList.toggle("is-expanded", mode === "all");
   }
 
   applyDesktopVisibilityPreference() {
@@ -140,15 +144,17 @@ export class SidebarController {
       const foldControl = event.target.closest?.(WORKER_FOLD_CONTROL);
       if (foldControl) {
         event.preventDefault();
-        const fold = foldControl.parentElement;
-        // The more line shows all the sub-sessions until they fold, and they unfold showing only the first ten.
+        const toggle = foldControl.matches("[data-worker-fold-toggle]") ? foldControl : this.element.querySelector(`[aria-controls="${foldControl.parentElement.id}"]`);
+        const id = toggle.getAttribute("aria-controls");
         const more = foldControl.matches("[data-worker-fold-more]");
-        if (more) this.expandedWorkerFolds.add(fold.dataset.workerFold);
-        else this.expandedWorkerFolds.delete(fold.dataset.workerFold);
-        fold.classList.toggle("is-expanded", more);
-        if (!more) fold.open = !fold.open;
-        // The pressed line hides, so its focus moves to the sub-session after it, or back to the folded line.
-        if (foldControl === this.document.activeElement) (fold.open ? foldControl.nextElementSibling.querySelector("a.session") : fold.querySelector("summary")).focus();
+        if (more) this.openWorkerFolds.set(id, "all");
+        else if (this.openWorkerFolds.has(id)) this.openWorkerFolds.delete(id);
+        else this.openWorkerFolds.set(id, "first");
+
+        // Only the more and hide lines disappear when pressed.
+        const moveFocus = foldControl !== toggle && foldControl === this.document.activeElement;
+        this.syncWorkerFold(toggle);
+        if (moveFocus) (more ? foldControl.nextElementSibling.querySelector("a.session") : toggle).focus();
         return;
       }
 
@@ -284,17 +290,13 @@ export class SidebarController {
     const previousSearchQuery = previousSearchInput?.value;
     const previousSearchOpen = previousSearchForm?.classList.contains("is-open");
     const focusedControl = oldElement.contains(this.document.activeElement) ? this.document.activeElement : null;
-    const focusedControlSelector = ["a.session", "[data-session-pin-toggle]", "[data-session-actions-toggle]"].find((selector) => focusedControl?.matches(selector));
-    const focusedFoldControl = ["summary", "[data-worker-fold-more]", "[data-worker-fold-hide]"].find((selector) => focusedControl?.matches(`[data-worker-fold] > ${selector}`));
-    const focusedFold = focusedFoldControl && focusedControl.parentElement.dataset.workerFold;
+    const focusedControlSelector = ["a.session", "[data-worker-fold-toggle]", "[data-session-pin-toggle]", "[data-session-actions-toggle]"].find((selector) => focusedControl?.matches(selector));
+    const focusedFoldControl = ["[data-worker-fold-more]", "[data-worker-fold-hide]"].find((selector) => focusedControl?.matches(selector));
+    const focusedFold = focusedFoldControl && focusedControl.parentElement.id;
     const focusedSessionPath = focusedControl?.closest(".session-row")?.dataset.sessionPath;
     const focusedVisibilityToggle = this.document.activeElement?.closest?.("[data-sidebar-visibility-toggle]");
     const visibilityToggleFocused = !!focusedVisibilityToggle && oldElement.contains(focusedVisibilityToggle);
     this.projectSelectController.destroy(oldElement);
-    oldElement.querySelectorAll("details[data-worker-fold]").forEach((fold) => {
-      if (fold.open) this.openWorkerFolds.add(fold.dataset.workerFold);
-      else this.openWorkerFolds.delete(fold.dataset.workerFold);
-    });
     if (previousSearchInput !== this.document.activeElement || !this.replaceAround(previousSearchInput, html)) oldElement.outerHTML = html;
     this.bind(this.document.querySelector(".session-sidebar"));
     if (!this.element) return null;
@@ -308,7 +310,7 @@ export class SidebarController {
     if (resourceUsage) this.element.querySelector("[data-resource-usage]")?.replaceWith(resourceUsage);
     if (blockedWindows) this.element.querySelector("[data-blocked-windows]")?.replaceWith(blockedWindows);
     if (focusedFold) {
-      const fold = [...this.element.querySelectorAll("details[data-worker-fold]")].find((element) => element.dataset.workerFold === focusedFold);
+      const fold = this.document.getElementById(focusedFold);
       // The more line goes once ten or fewer sub-sessions are left.
       (fold?.querySelector(`:scope > ${focusedFoldControl}`) || fold?.querySelector(":scope > [data-worker-fold-hide]"))?.focus({ preventScroll: true });
     } else if (focusedControlSelector) {
@@ -360,6 +362,8 @@ export class SidebarController {
       const title = row.querySelector(".session-title");
       title.textContent = name;
       title.title = name;
+      const toggle = row.querySelector("[data-worker-fold-toggle]");
+      if (toggle) toggle.setAttribute("aria-label", `${row.querySelector(".worker-tally").title} · ${name}`);
       row.querySelector("[data-session-actions-toggle]")?.setAttribute("aria-label", `Session actions for ${name}`);
       row.querySelector("[data-session-pin-toggle]")?.setAttribute("aria-label", `${row.dataset.pinned === "true" ? "Unpin" : "Pin"} session ${name}`);
       if (row.dataset.current === "true") {
