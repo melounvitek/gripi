@@ -230,7 +230,7 @@ func (updater *Updater) Update(ctx context.Context) Result {
 	completed := false
 	if updater.AdmitCutover != nil {
 		if !updater.AdmitCutover() {
-			return Result{State: "error", Status: precondition, Message: "Active Pi work started during validation; retry the update when it is idle"}
+			return Result{State: "waiting", Status: precondition}
 		}
 		defer func() {
 			if !completed && updater.ResumeCutover != nil {
