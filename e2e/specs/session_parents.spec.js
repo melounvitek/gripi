@@ -44,6 +44,10 @@ const test = base.extend({
   },
 });
 
+const row = (page, session) => page.locator(`.session-row[data-session-path="${session.file}"]`);
+const toggle = (page, session) => row(page, session).locator("[data-worker-fold-toggle]");
+const workerFold = (page, session) => page.locator(`[data-worker-fold="${session.file}"]`);
+
 for (const touch of [false, true]) {
   test.describe(touch ? "mobile touch" : "desktop", () => {
     test.use(touch ? { viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true } : {});
@@ -57,23 +61,31 @@ for (const touch of [false, true]) {
         await expect(page.locator(".session-sidebar")).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
       }
     }
-    const row = (page, session) => page.locator(`.session-row[data-session-path="${session.file}"]`);
-    const fold = (page, session) => page.locator(`details[data-worker-fold="${session.file}"]`);
 
-    test("sub-sessions fold into a line under their parent that counts them, open on the first tap, stay open and fold again from after them", async ({ page, linked }, testInfo) => {
+    test("sub-sessions fit in the parent row, open on the first tap, stay open and fold again from after them", async ({ page, linked }, testInfo) => {
       await page.clock.install();
       await openSidebar(page, linked.parent);
       const parentRow = row(page, linked.parent);
-      const summary = fold(page, linked.parent).locator("summary");
-      const hide = fold(page, linked.parent).getByRole("button", { name: "Hide sub-sessions" });
-      expect(await parentRow.evaluate((element) => element.nextElementSibling?.dataset.workerFold)).toBe(linked.parent.file);
-      await expect(summary).toHaveText("Sub-sessions: 3 done");
+      const summary = toggle(page, linked.parent);
+      const fold = workerFold(page, linked.parent);
+      const hide = fold.getByRole("button", { name: "Hide sub-sessions" });
+      const tally = parentRow.locator(".worker-tally");
+      await expect(summary).toHaveAccessibleName(/Sub-sessions: 3 done/);
+      await expect(tally.locator("i.done")).toHaveCount(3);
+      await expect(tally).toHaveText("");
+      await expect(fold).toBeHidden();
       for (const worker of linked.workers) await expect(row(page, worker)).toBeHidden();
-      const summaryBox = await summary.boundingBox();
+      // A folded family takes exactly as much space as a normal session.
+      const ordinary = page.locator(".sessions-list > .session-row:not(.is-worker, :has([data-worker-fold-toggle], .session-fork-indicator))").first();
+      const layout = (row) => row.evaluate((element) => {
+        const title = element.querySelector(".session-content").getBoundingClientRect();
+        const time = element.querySelector(".session-meta").getBoundingClientRect();
+        return [element.offsetHeight, title.left, title.width + time.width];
+      });
+      expect(await layout(parentRow)).toEqual(await layout(ordinary));
 
-      // The counting line gives way to the rows, and a quiet hide line after them folds them again.
       await press(summary);
-      await expect(summary).toBeHidden();
+      await expect(tally).toBeHidden();
       for (const worker of linked.workers) await expect(row(page, worker)).toBeVisible();
       await expect(hide).toHaveText("hide");
       await expect(hide).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -84,29 +96,28 @@ for (const touch of [false, true]) {
       // Lower than a normal row, yet still easy to tap on a phone.
       const [workerBox, hideBox, parentBox] = await Promise.all([workerRow.boundingBox(), hide.boundingBox(), parentRow.boundingBox()]);
       expect(workerBox.height).toBeCloseTo(touch ? 40 : 28.8, 0);
-      expect(summaryBox.height).toBeCloseTo(workerBox.height, 0);
       expect(hideBox.height).toBeCloseTo(workerBox.height, 0);
       expect(hideBox.width).toBeCloseTo(workerBox.width, 0);
       expect(workerBox.height).toBeLessThan(parentBox.height);
       expect(workerBox.x).toBeGreaterThan(parentBox.x);
 
       // The sidebar redraws itself every ten seconds.
-      await fold(page, linked.parent).evaluate((element) => { element.dataset.drawnBefore = ""; });
+      await fold.evaluate((element) => { element.dataset.drawnBefore = ""; });
       await page.clock.runFor(11_000);
-      await expect(page.locator("details[data-drawn-before]")).toHaveCount(0);
-      await expect(fold(page, linked.parent)).toHaveAttribute("open", "");
+      await expect(page.locator("[data-drawn-before]")).toHaveCount(0);
+      await expect(fold).toBeVisible();
       await workerRow.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath("sub-sessions.png") });
 
       await press(hide);
-      await expect(summary).toBeVisible();
+      await expect(tally).toBeVisible();
       for (const worker of linked.workers) await expect(row(page, worker)).toBeHidden();
       await press(summary);
 
       // Opening one redraws the sidebar too.
       await press(workerRow.locator("a.session"));
       await expect(page.getByRole("heading", { level: 1, name: linked.workers[0].title })).toBeVisible();
-      await expect(fold(page, linked.parent)).toHaveAttribute("open", "");
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
     });
 
     test.describe("past ten sub-sessions", () => {
@@ -115,11 +126,15 @@ for (const touch of [false, true]) {
       test("only the first ten unfold, with a more line under them that shows the rest on the first tap until they fold again", async ({ page, linked }) => {
         await page.clock.install();
         await openSidebar(page, linked.parent);
-        const parentFold = fold(page, linked.parent);
+        const parentFold = workerFold(page, linked.parent);
+        const tally = row(page, linked.parent).locator(".worker-tally");
+        await expect(tally.locator("i")).toHaveCount(8);
+        await expect(tally).toHaveText("12");
+        await expect(tally).toHaveAttribute("title", "Sub-sessions: 12 done");
         const visibleRows = parentFold.locator(".session-row").filter({ visible: true });
         const more = parentFold.getByRole("button", { name: "Show 2 more sub-sessions" });
         const hide = parentFold.getByRole("button", { name: "Hide sub-sessions" });
-        await press(parentFold.locator("summary"));
+        await press(toggle(page, linked.parent));
         await expect(visibleRows).toHaveCount(10);
         await expect(more).toHaveText("2 more");
         expect(await more.evaluate((element) => [element.previousElementSibling.checkVisibility(), element.nextElementSibling.checkVisibility()])).toEqual([true, false]);
@@ -134,11 +149,11 @@ for (const touch of [false, true]) {
         // The sidebar redraws itself every ten seconds.
         await parentFold.evaluate((element) => { element.dataset.drawnBefore = ""; });
         await page.clock.runFor(11_000);
-        await expect(page.locator("details[data-drawn-before]")).toHaveCount(0);
+        await expect(page.locator("[data-drawn-before]")).toHaveCount(0);
         await expect(visibleRows).toHaveCount(12);
 
         await press(hide);
-        await press(parentFold.locator("summary"));
+        await press(toggle(page, linked.parent));
         await expect(visibleRows).toHaveCount(10);
         await expect(more).toBeVisible();
       });
@@ -149,7 +164,7 @@ for (const touch of [false, true]) {
       await openSidebar(page, open);
       await expect(row(page, open).locator("a.session.selected")).toBeVisible();
       expect(await row(page, linked.parent).evaluate((element) => element.nextElementSibling?.dataset.sessionPath)).toBe(open.file);
-      await expect(fold(page, linked.parent).locator("summary")).toHaveText("Sub-sessions: 2 done");
+      await expect(toggle(page, linked.parent)).toHaveAccessibleName(/Sub-sessions: 2 done/);
     });
 
     test("a sub-session waiting for input is counted and folds first", async ({ page, linked }) => {
@@ -158,8 +173,8 @@ for (const touch of [false, true]) {
       await gripi("send", running.file, prompts.extension);
       try {
         await openSidebar(page, linked.parent);
-        const summary = fold(page, linked.parent).locator("summary");
-        await expect(summary).toHaveText("Sub-sessions: 1 waiting · 2 done");
+        const summary = toggle(page, linked.parent);
+        await expect(summary).toHaveAccessibleName(/Sub-sessions: 1 waiting · 2 done/);
         await expect(row(page, running)).toBeHidden();
         await page.screenshot({ path: test.info().outputPath("waiting-folded.png") });
 
@@ -169,14 +184,14 @@ for (const touch of [false, true]) {
         await expect(row(page, running).getByText("input", { exact: true })).toBeVisible();
         await expect(row(page, running).getByRole("link")).toHaveAccessibleName(/Waiting for input/);
         await page.screenshot({ path: test.info().outputPath("waiting-sub-session.png") });
-        expect(await summary.evaluate((element) => element.nextElementSibling?.dataset.sessionPath)).toBe(running.file);
+        await expect(workerFold(page, linked.parent).locator(".session-row").first()).toHaveAttribute("data-session-path", running.file);
       } finally {
         await gripi("stop", running.file);
       }
       await expect(row(page, running).locator(".session-meta")).not.toHaveText("input");
     });
 
-    test("an unread sub-session is counted in bold, as its row is, until it is opened", async ({ page, linked }) => {
+    test("an unread sub-session has an orange dash and a bold title until it is opened", async ({ page, linked }) => {
       const [unread] = linked.workers;
       // Unlike its parent's, a message of the user's own leaves a reply to read.
       await gripi("send", unread.file, prompts.standard);
@@ -185,9 +200,9 @@ for (const touch of [false, true]) {
         expect(JSON.parse(stdout).find((session) => session.path === unread.file)).toMatchObject({ state: "idle", unread: true });
       }).toPass();
       await openSidebar(page, linked.parent);
-      const summary = fold(page, linked.parent).locator("summary");
-      await expect(summary).toHaveText("Sub-sessions: 1 unread · 2 done");
-      await expect(summary.getByText("1 unread")).toHaveCSS("font-weight", "700");
+      const summary = toggle(page, linked.parent);
+      await expect(summary).toHaveAccessibleName(/Sub-sessions: 1 unread · 2 done/);
+      await expect(row(page, linked.parent).locator(".worker-tally i.unread")).toHaveCSS("background-color", "rgb(255, 90, 31)");
 
       await press(summary);
       const link = row(page, unread).locator("a.session");
@@ -196,15 +211,15 @@ for (const touch of [false, true]) {
       await press(link);
       await expect(page.getByRole("heading", { level: 1, name: unread.title })).toBeVisible();
       await openSidebar(page, linked.parent);
-      await expect(summary).toHaveText("Sub-sessions: 3 done");
+      await expect(summary).toHaveAccessibleName(/Sub-sessions: 3 done/);
     });
 
     test("a pinned parent folds its sub-sessions too", async ({ page, linked }) => {
       await gripi("pin", linked.parent.file);
       try {
         await openSidebar(page, linked.parent);
-        const summary = page.locator(".pinned-sessions-list").locator(`details[data-worker-fold="${linked.parent.file}"] summary`);
-        await expect(summary).toHaveText("Sub-sessions: 3 done");
+        const summary = toggle(page.locator(".pinned-sessions-list"), linked.parent);
+        await expect(summary).toHaveAccessibleName(/Sub-sessions: 3 done/);
         await press(summary);
         for (const worker of linked.workers) await expect(row(page, worker)).toBeVisible();
       } finally {
@@ -216,15 +231,15 @@ for (const touch of [false, true]) {
 
 test("the keyboard focus stays with sub-sessions as they unfold and fold", async ({ page, linked }) => {
   await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
-  const fold = page.locator(`details[data-worker-fold="${linked.parent.file}"]`);
-  await fold.locator("summary").focus();
+  const fold = workerFold(page, linked.parent);
+  await toggle(page, linked.parent).focus();
   await page.keyboard.press("Enter");
   await expect(fold.locator("a.session").first()).toBeFocused();
 
   await fold.getByRole("button", { name: "Hide sub-sessions" }).focus();
   await page.keyboard.press("Enter");
-  await expect(fold.locator("summary")).toBeFocused();
-  await expect(fold).not.toHaveAttribute("open", "");
+  await expect(toggle(page, linked.parent)).toBeFocused();
+  await expect(fold).toBeHidden();
 });
 
 test.describe("past ten sub-sessions", () => {
@@ -232,8 +247,8 @@ test.describe("past ten sub-sessions", () => {
 
   test("the keyboard focus stays on the more line as the sidebar redraws, and moves to the first sub-session that it shows", async ({ page, linked }) => {
     await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
-    const fold = page.locator(`details[data-worker-fold="${linked.parent.file}"]`);
-    await fold.locator("summary").focus();
+    const fold = workerFold(page, linked.parent);
+    await toggle(page, linked.parent).focus();
     await page.keyboard.press("Enter");
     const more = fold.getByRole("button", { name: "Show 2 more sub-sessions" });
     await more.focus();
@@ -241,7 +256,7 @@ test.describe("past ten sub-sessions", () => {
     // Focus redraws the sidebar at once.
     await fold.evaluate((element) => { element.dataset.drawnBefore = ""; });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(page.locator("details[data-drawn-before]")).toHaveCount(0);
+    await expect(page.locator("[data-drawn-before]")).toHaveCount(0);
     await expect(more).toBeFocused();
 
     await page.keyboard.press("Enter");
@@ -250,16 +265,16 @@ test.describe("past ten sub-sessions", () => {
 
   test("as the sidebar redraws, the focus moves to the more line from a sub-session that went behind it, and to the hide line once the more line goes", async ({ page, linked }) => {
     await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
-    const fold = page.locator(`details[data-worker-fold="${linked.parent.file}"]`);
+    const fold = workerFold(page, linked.parent);
     const rows = fold.locator(".session-row");
     const more = fold.getByRole("button", { name: "Show 2 more sub-sessions" });
     // Focus redraws the sidebar at once.
     const redraw = async () => {
       await fold.evaluate((element) => { element.dataset.drawnBefore = ""; });
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect(page.locator("details[data-drawn-before]")).toHaveCount(0);
+      await expect(page.locator("[data-drawn-before]")).toHaveCount(0);
     };
-    await fold.locator("summary").focus();
+    await toggle(page, linked.parent).focus();
     await page.keyboard.press("Enter");
     await rows.nth(9).locator("a.session").focus();
 
@@ -292,8 +307,8 @@ test.describe("past ten sub-sessions", () => {
 
   test("a Shift+click range leaves out the sub-sessions behind the more line", async ({ page, linked }) => {
     await page.goto(`/?session=${encodeURIComponent(linked.parent.file)}`);
-    const fold = page.locator(`details[data-worker-fold="${linked.parent.file}"]`);
-    await fold.locator("summary").click();
+    const fold = workerFold(page, linked.parent);
+    await toggle(page, linked.parent).click();
     const tenth = fold.locator(".session-row").nth(9);
     const nextPath = await page.evaluate((parentPath) => {
       const rows = [...document.querySelectorAll(".sessions-list .session-row:not(.is-worker)")];

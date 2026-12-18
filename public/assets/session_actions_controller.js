@@ -123,7 +123,7 @@ export class SessionActionsController {
 
   mark(row, range) {
     // A range leaves out the sub-sessions folded out of sight, or behind a more line.
-    const rows = Array.from(this.document.querySelectorAll(".session-sidebar .session-row")).filter((candidate) => !candidate.closest("details:not([open])") && candidate.getClientRects().length);
+    const rows = Array.from(this.document.querySelectorAll(".session-sidebar .session-row")).filter((candidate) => candidate.getClientRects().length);
     const index = rows.indexOf(row);
     const anchor = rows.findIndex((candidate) => candidate.dataset.sessionPath === this.markAnchor);
     const path = row.dataset.sessionPath;

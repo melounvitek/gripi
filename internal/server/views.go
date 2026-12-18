@@ -440,10 +440,9 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 		if key := app.hermes.current(); key != "" {
 			view.HermesWaiting = app.sidebarPrompt(key, pendingSudo)
 		}
-		states := []string{"waiting", "running", "unread", "done"}
 		for _, workers := range view.FoldedWorkers {
 			slices.SortStableFunc(workers, func(a, b *agent.Session) int {
-				return slices.Index(states, workerState(view, a)) - slices.Index(states, workerState(view, b))
+				return slices.Index(workerStates, workerState(view, a)) - slices.Index(workerStates, workerState(view, b))
 			})
 		}
 	}
@@ -763,7 +762,7 @@ func (view *pageView) prepareSidebar() {
 	for _, session := range append(slices.Clone(view.PinnedSessions), view.SidebarSessions...) {
 		parents[session.Path] = true
 	}
-	// The open sub-session shows under its parent, and the others fold into one line.
+	// The open sub-session shows under its parent and stays out of the tally.
 	view.SidebarWorkers = make(map[string][]*agent.Session)
 	view.FoldedWorkers = make(map[string][]*agent.Session)
 	for _, session := range view.Sessions {
@@ -802,6 +801,22 @@ func (app *application) sidebarPrompt(path string, pendingSudo map[string]sudoRe
 		return &sidebarPrompt{"approve", "Waiting for permission"}
 	}
 	return &sidebarPrompt{"input", "Waiting for input"}
+}
+
+var workerStates = []string{"waiting", "running", "unread", "done"}
+
+func workerSummary(view *pageView, workers []*agent.Session) string {
+	counts := make(map[string]int)
+	for _, worker := range workers {
+		counts[workerState(view, worker)]++
+	}
+	var parts []string
+	for _, state := range workerStates {
+		if counts[state] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", counts[state], state))
+		}
+	}
+	return "Sub-sessions: " + strings.Join(parts, " · ")
 }
 
 func workerState(view *pageView, session *agent.Session) string {
@@ -911,7 +926,8 @@ func templateFunctions(markdownRenderer interface{ Render(string) string }) temp
 		"workerData": func(view *pageView, session *agent.Session) sidebarSessionData {
 			return sidebarSessionData{View: view, Session: session, Worker: true}
 		},
-		"sessionParent": sessionParent, "sessionChildren": sessionChildren, "sessionRoot": sessionRoot, "workerState": workerState,
+		"sessionParent": sessionParent, "sessionChildren": sessionChildren, "sessionRoot": sessionRoot,
+		"workerState": workerState, "workerSummary": workerSummary,
 		"relationData": func(view *pageView, session, current *agent.Session) relationData {
 			return relationData{view, session, current}
 		},

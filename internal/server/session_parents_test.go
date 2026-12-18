@@ -17,10 +17,8 @@ import (
 	gateway "github.com/melounvitek/gripi/internal/server"
 )
 
-// sidebarRow finds the rows of a sidebar, and where the fold of sub-sessions starts, with what it says, and ends.
-var sidebarRow = regexp.MustCompile(`<div class="session-row([^"]*)" data-session-path="([^"]*)"|<details class="worker-fold"[^>]*><summary>(.*?)</summary>|</details>`)
-
-var htmlTag = regexp.MustCompile(`<[^>]*>`)
+// Find rows, their tally summaries, and the start and end of each hidden group.
+var sidebarRow = regexp.MustCompile(`<div class="session-row([^"]*)" data-session-path="([^"]*)"|class="worker-tally" title="([^"]+)"|<div class="worker-fold"|data-worker-fold-hide`)
 
 // sidebarRows lists the rows of a sidebar in order: a sub-session indented under its parent, and the fold of its
 // sub-sessions with those it holds.
@@ -31,9 +29,10 @@ func sidebarRows(html string) []string {
 		id := strings.TrimSuffix(filepath.Base(match[2]), ".jsonl")
 		switch {
 		case match[3] != "":
-			result = append(result, "  ▸ "+htmlTag.ReplaceAllString(match[3], ""))
+			result = append(result, "  ▸ "+match[3])
+		case match[0] == `<div class="worker-fold"`:
 			indent = "    "
-		case match[0] == "</details>":
+		case match[0] == "data-worker-fold-hide":
 			indent = "  "
 		case strings.Contains(match[1], "is-worker"):
 			result = append(result, indent+id)
@@ -98,7 +97,7 @@ func TestSidebarNestsLinkedSessionsUnderTheirParent(t *testing.T) {
 	})
 
 	t.Run("the open sub-session stays listed though it is done", func(t *testing.T) {
-		want := []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done", "parent", "  done", "  ▸ Sub-sessions: 2 done", "    continued", "    older", "beta", "alpha"}
+		want := []string{"pinned-parent", "  ▸ Sub-sessions: 1 done", "    pinned-done", "parent", "  ▸ Sub-sessions: 2 done", "  done", "    continued", "    older", "beta", "alpha"}
 		if got := sidebarRows(sidebar(t, url.Values{"session": {done}})); !reflect.DeepEqual(got, want) {
 			t.Fatalf("rows = %q, want %q", got, want)
 		}
@@ -127,6 +126,9 @@ func TestSidebarNestsLinkedSessionsUnderTheirParent(t *testing.T) {
 				t.Fatalf("rows = %q, want %q", sidebarRows(html), want)
 			}
 			html = sidebar(t, url.Values{"no_session": {"1"}})
+		}
+		if !strings.Contains(html, `<i class="waiting"></i><i class="running"></i><i class="done"></i>`) {
+			t.Error("the tally should show waiting, running and done in order")
 		}
 		_, row, _ := strings.Cut(html, `data-session-path="`+older+`"`)
 		row, _, _ = strings.Cut(row, `<div class="session-row`)
@@ -193,6 +195,9 @@ func TestASubSessionShowsTheUsersTurnAsUnreadUntilOpened(t *testing.T) {
 	sidebar := serveAction(handler, getActionRequest("/sidebar?no_session=1")).Body.String()
 	if got, want := sidebarRows(sidebar), []string{"parent", "  ▸ Sub-sessions: 1 unread", "    alpha", "beta"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("rows = %q, want %q", got, want)
+	}
+	if !strings.Contains(sidebar, `<i class="unread"></i>`) {
+		t.Error("the tally should show an unread reply")
 	}
 	_, row, _ := strings.Cut(sidebar, `data-session-path="`+alpha+`"`)
 	if row, _, _ = strings.Cut(row, "</a>"); !strings.Contains(row, `class="session recent-session unread"`) {
