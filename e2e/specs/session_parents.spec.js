@@ -168,6 +168,18 @@ for (const touch of [false, true]) {
       });
     });
 
+    test("pressing the current parent title opens and closes its sub-sessions", async ({ page, linked }) => {
+      await openSidebar(page, linked.parent);
+      const title = row(page, linked.parent).locator(".session-title");
+      const control = toggle(page, linked.parent);
+      await press(title);
+      await expect(control).toHaveAttribute("aria-expanded", "true");
+      await expect(row(page, linked.workers[0])).toBeInViewport();
+      await press(title);
+      await expect(workerFold(page, linked.parent)).toBeHidden();
+      await expect(title).toBeInViewport();
+    });
+
     test("the open sub-session stays listed though it is done", async ({ page, linked }) => {
       const [open] = linked.workers;
       await openSidebar(page, open);

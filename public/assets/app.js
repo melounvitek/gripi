@@ -3997,6 +3997,8 @@ document.addEventListener("click", async (event) => {
   event.preventDefault();
   const findQuery = link.dataset.sessionFindQuery || null;
   if (link.classList.contains("selected")) {
+    const toggle = link.closest(".session-row")?.querySelector("[data-worker-fold-toggle]");
+    if (toggle && !findQuery) return toggle.click();
     sidebarController.closeMobile();
     if (findQuery) currentSessionFindController.show(findQuery).catch(() => {});
     return;
