@@ -193,6 +193,32 @@ for (const touch of [false, true]) {
       await expect(control).toHaveAttribute("aria-expanded", "false");
     });
 
+    test("running sub-sessions show green dashes without expanding the parent row", async ({ page, linked }) => {
+      await openSidebar(page, linked.parent);
+      const parent = row(page, linked.parent);
+      const summary = toggle(page, linked.parent);
+      const chevron = summary.locator("svg");
+      const initialHeight = (await parent.boundingBox()).height;
+      const running = linked.workers.slice(0, 2);
+      try {
+        for (const worker of running) await gripi("send", worker.file, prompts.abortStart);
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(summary).toHaveAccessibleName(/Sub-sessions: 2 running · 1 done/);
+        await expect(chevron).toHaveCSS("color", "rgb(181, 189, 104)");
+        await expect(workerFold(page, linked.parent)).toBeHidden();
+        expect((await parent.boundingBox()).height).toBe(initialHeight);
+        const title = await parent.locator(".session-title").boundingBox();
+        const dash = await parent.locator(".worker-tally .running").last().boundingBox();
+        expect(dash.width).toBeGreaterThan(dash.height);
+        expect(dash.y).toBeGreaterThanOrEqual(title.y + title.height);
+        await page.screenshot({ path: test.info().outputPath("running-folded.png") });
+      } finally {
+        for (const worker of running) await gripi("stop", worker.file);
+      }
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(chevron).toHaveCSS("color", "rgb(144, 144, 153)");
+    });
+
     test("a sub-session waiting for input is counted and folds first", async ({ page, linked }) => {
       const running = linked.workers[2];
       // It runs until someone answers its dialog.
