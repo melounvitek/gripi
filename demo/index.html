@@ -526,7 +526,7 @@
     .sidebar-filters-clear { position: relative; margin-left: 0.3rem; color: var(--text); font-family: var(--mono); font-size: 0.68rem; text-decoration-color: var(--muted); text-underline-offset: 2px; }
     .sidebar-filters-clear::after { content: ""; position: absolute; inset: -0.7rem -0.4rem; }
     .sidebar-filters-clear:hover { text-decoration-color: var(--text); }
-    .recent-sessions { margin-bottom: 0.75rem; }
+    .recent-sessions { --worker-guide: -6px; margin-bottom: 0.75rem; }
     .recent-sessions-header { display: flex; align-items: center; gap: 0.4rem; margin: 0.75rem 0 0.5rem; padding-left: 0.5rem; }
     .recent-sessions-header h2, .sessions-day, .sidebar-filter-count, .sidebar-search-empty, .blocked-windows, .session-actions-heading { color: var(--muted); font-family: var(--mono); font-size: 0.68rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
     /* Section headers stand apart from the day labels between sessions. */
@@ -558,18 +558,22 @@
     .worker-fold-toggle:hover, .worker-fold > button:hover { background: none; }
     .worker-fold-toggle svg { width: 5px; height: 8px; fill: none; stroke: currentColor; stroke-width: 1.55; }
     .worker-fold-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+    .worker-fold-toggle[aria-expanded="true"]::after { content: ""; position: absolute; top: calc(50% + 6px); bottom: -1px; left: calc(0.75rem + var(--worker-guide)); border-left: 1px solid var(--border-strong); }
     .worker-fold-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
     .worker-fold-toggle[aria-expanded="true"] + a .worker-tally { display: none; }
-    .worker-tally { position: absolute; z-index: 1; left: -6px; bottom: 3px; display: flex; align-items: center; gap: 2.5px; height: 4px; color: #80808a; }
+    .worker-tally { position: absolute; z-index: 1; left: var(--worker-guide); bottom: 3px; display: flex; align-items: center; gap: 2.5px; height: 4px; color: #80808a; }
     .worker-tally::before { content: ""; width: 9px; height: 6px; margin-top: -5px; border: solid #64646c; border-width: 0 0 1px 1px; border-bottom-left-radius: 2px; }
-    .worker-tally i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
-    .worker-tally .waiting { color: var(--gold); }
-    .worker-fold-toggle[aria-expanded="false"]:has(+ a .worker-tally .running) svg { width: 7px; height: 10px; color: var(--success); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
-    .worker-tally:has(.running)::before { border-color: var(--success); }
-    .worker-tally .running { width: 14px; height: 4px; margin-top: 1px; border-radius: 1px; color: var(--success); }
+    .worker-tally i, .worker-marker { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+    .worker-tally .waiting, .worker-marker.waiting { color: var(--gold); }
+    .session-row:has(.worker-tally .running), .session-row:has(.worker-fold-toggle[aria-expanded="true"]):has(+ .is-worker .worker-marker.running) {
+      & .worker-fold-toggle svg { width: 7px; height: 10px; color: var(--success); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+      & .worker-fold-toggle::after, & .worker-tally::before { border-color: var(--success); }
+    }
+    .worker-tally .running { margin-top: 1px; }
+    .worker-tally .running, .worker-marker.running { width: 14px; height: 4px; border-radius: 1px; color: var(--success); }
     @keyframes tally-pulse { 50% { opacity: 0.6; } }
-    @media (prefers-reduced-motion: no-preference) { .worker-tally .running { animation: tally-pulse 1.8s ease-in-out infinite; } }
-    .worker-tally .unread { color: var(--accent); }
+    @media (prefers-reduced-motion: no-preference) { .worker-tally .running, .worker-marker.running { animation: tally-pulse 1.8s ease-in-out infinite; } }
+    .worker-tally .unread, .worker-marker.unread { color: var(--accent); }
     .worker-tally:has(span) .done { display: none; }
     .worker-tally span { font: 10px/1 var(--mono); }
     /* Active dots can push the total under the title. Keep it below the descenders on compact rows. */
@@ -577,13 +581,24 @@
       .worker-tally i:not(.done) ~ span { margin-top: 3px; font: 8px/6px var(--mono); }
     }
     /* A worker is a compact line under its parent, joined to it by a tree guide. The row's ::before marks a selected row. */
-    .session-row.is-worker { min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; }
+    .session-row.is-worker, .worker-fold > button { min-height: 1.8rem; margin: 0 0 0 0.5rem; padding: 0 0.5rem 0 1.375rem; }
+    .worker-marker { position: absolute; left: 0.4375rem; transform: translateX(-50%); color: #80808a; }
+    .session-row.is-worker:has(.worker-marker.running) .session-title { color: var(--copy); }
     .session-row.is-worker :is(.session-project, .session-external-indicator) { display: none; }
     .session-row.is-worker .session-title { color: var(--muted); font-family: var(--mono); font-size: 0.78rem; }
-    .session-row.is-worker > a.session::before, .worker-fold > button::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 0.45rem; border-left: 1px solid var(--border-strong); background: linear-gradient(var(--border-strong), var(--border-strong)) 0 50% / 100% 1px no-repeat; }
-    .session-row.is-worker:not(:has(+ .is-worker, + .worker-fold:not([hidden]), + .worker-fold-more, + .worker-fold-hide)) > a.session::before, .worker-fold > .worker-fold-hide::before { bottom: 50%; background-position: 0 100%; }
+    .session-row.is-worker > a.session::before, .worker-fold > button::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--worker-guide) - 0.5rem); width: 10px; border-left: 1px solid var(--border-strong); background: linear-gradient(var(--border-strong), var(--border-strong)) 0 50% / 100% 1px no-repeat; }
+    .is-worker > a:has(.worker-marker.running)::before { border-image: linear-gradient(var(--success) 50%, var(--border-strong) 50%) 1; background-image: linear-gradient(var(--success), var(--success)); }
+    .is-worker:has(~ .is-worker .worker-marker.running, + .worker-fold:not([hidden]) .worker-marker.running) > a.session::before { border-color: var(--success); border-image: none; }
+    .worker-fold > button::before { width: 1.65rem; }
+    .worker-fold > .worker-fold-hide::before { bottom: 50%; background-position: 0 100%; }
+    /* The open sub-session stays listed even when its siblings are folded. */
+    .is-worker[data-current="true"]:not(:has(+ .worker-fold:not([hidden]))) {
+      margin-left: 0.95rem; padding-left: 0.7rem;
+      & .worker-marker { display: none; }
+      & > a.session::before { left: 0; bottom: 50%; width: 0.45rem; border-image: none; background: linear-gradient(var(--border-strong), var(--border-strong)) 0 100% / 100% 1px no-repeat; }
+    }
     .worker-fold:not(.is-expanded) > .worker-fold-more ~ .session-row, .worker-fold.is-expanded > .worker-fold-more { display: none; }
-    .worker-fold > button { position: relative; display: flex; align-items: center; gap: 0.4rem; width: calc(100% - 0.95rem); min-height: 1.8rem; margin: 0 0 0 0.95rem; padding: 0 0.5rem 0 0.7rem; border: 0; border-radius: 0.25rem; background: none; color: var(--muted-soft); font: 400 0.72rem var(--mono); letter-spacing: 0; text-transform: none; }
+    .worker-fold > button { position: relative; display: flex; align-items: center; gap: 0.4rem; width: calc(100% - 0.5rem); border: 0; border-radius: 0.25rem; background: none; color: var(--muted-soft); font: 400 0.72rem var(--mono); letter-spacing: 0; text-transform: none; }
     .worker-fold > .worker-fold-more::after { content: "▾"; order: -1; }
     .worker-fold > .worker-fold-hide::after { content: "▴"; order: -1; }
     .worker-fold > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -1271,12 +1286,13 @@
       /* Touch rows: one line with the leading slot, title, time and the 44px actions button, whose menu holds Pin. */
       .session-row { min-height: 2.75rem; padding: 0 2.9rem 0 0.5rem; }
       .session-row .session-title { font-size: 0.95rem; }
-      .session-row.is-worker { min-height: 2.5rem; padding: 0 2.9rem 0 0.7rem; }
+      .session-row.is-worker { min-height: 2.5rem; padding-right: 2.9rem; }
       .session-row.is-worker .session-title { font-size: 0.85rem; }
       .session-row.is-worker .session-actions-toggle { height: 2.5rem; }
       .worker-fold > button { min-height: 2.5rem; font-size: 0.78rem; }
       .worker-fold-toggle { padding-left: 0.375rem; }
-      .worker-tally { left: -4px; bottom: 5px; }
+      .recent-sessions { --worker-guide: -4px; }
+      .worker-tally { bottom: 5px; }
       .worker-tally::before { height: 11px; margin-top: -10px; }
       .session-pin-toggle { display: none; }
       .session-actions-toggle { top: 0; right: 0.15rem; width: 2.75rem; height: 2.75rem; opacity: 0.7; transform: none; }
