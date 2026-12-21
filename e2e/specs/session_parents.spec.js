@@ -211,7 +211,6 @@ for (const touch of [false, true]) {
         const dash = await parent.locator(".worker-tally .running").last().boundingBox();
         expect(dash.width).toBeGreaterThan(dash.height);
         expect(dash.y).toBeGreaterThanOrEqual(title.y + title.height);
-        await page.screenshot({ path: test.info().outputPath("running-folded.png") });
       } finally {
         for (const worker of running) await gripi("stop", worker.file);
       }
