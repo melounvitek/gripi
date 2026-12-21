@@ -112,9 +112,12 @@ for (const count of [6, 7]) {
     await expect(levels).toHaveCount(count);
     for (const width of [416, 375, 320]) {
       await page.setViewportSize({ width, height: 800 });
-      const label = await thinking.getByText("Thinking", { exact: true }).boundingBox();
-      const rows = await levels.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
-      expect(rows[0]).toBeGreaterThanOrEqual(label.y + label.height);
+      // The bottom sheet can move between measurements as the visual viewport resizes.
+      const { labelBottom, rows } = await thinking.getByText("Thinking", { exact: true }).evaluate((label) => ({
+        labelBottom: label.getBoundingClientRect().bottom,
+        rows: Array.from(label.parentElement.querySelectorAll("button"), (button) => button.getBoundingClientRect().top),
+      }));
+      expect(rows[0]).toBeGreaterThanOrEqual(labelBottom);
       const wrap = width === 320 || (count === 7 && width === 375);
       expect(rows.filter((y) => y === rows[0])).toHaveLength(wrap ? count - 3 : count);
       expect(rows.at(-3)).toBe(rows.at(-1));
