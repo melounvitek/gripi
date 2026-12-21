@@ -130,7 +130,7 @@ below its parent, folded with the others into one line that counts those
 that run, have a reply you haven't read, or are done. A linked session
 notifies and shows as unread only for the turns that its parent didn't start,
 such as yours in the browser. Linking a linked session again moves it under
-the new parent.
+the new parent. A quick session can't be a parent.
 
 Arguments:
   session  Session ID, a unique prefix of it, or the session file path

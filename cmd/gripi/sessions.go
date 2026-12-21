@@ -429,7 +429,8 @@ the first message, or with 'gripi send' run in the parent's session. Other
 turns, such as those started in the browser, don't report, but notify and
 show as unread as in any session. A sub-session can't start sub-sessions
 of its own. Nor can a session on a remote machine (see 'gripi worker'),
-because gripi there can't start sessions.
+because gripi there can't start sessions. A quick session can't be a parent;
+start the session without --parent.
 
 --model and --thinking choose the model and thinking level instead of the
 parent's, or instead of Pi's defaults for a session without a parent. Pi
