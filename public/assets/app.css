@@ -545,7 +545,9 @@
     .worker-tally::before { content: ""; width: 9px; height: 6px; margin-top: -5px; border: solid #64646c; border-width: 0 0 1px 1px; border-bottom-left-radius: 2px; }
     .worker-tally i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
     .worker-tally .waiting { color: var(--gold); }
-    .worker-tally .running { color: var(--success); }
+    .worker-fold-toggle[aria-expanded="false"]:has(+ a .worker-tally .running) svg { width: 7px; height: 10px; color: var(--success); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+    .worker-tally:has(.running)::before { border-color: var(--success); }
+    .worker-tally .running { width: 14px; height: 4px; margin-top: 1px; border-radius: 1px; color: var(--success); }
     @keyframes tally-pulse { 50% { opacity: 0.6; } }
     @media (prefers-reduced-motion: no-preference) { .worker-tally .running { animation: tally-pulse 1.8s ease-in-out infinite; } }
     .worker-tally .unread { color: var(--accent); }
