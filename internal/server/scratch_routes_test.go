@@ -279,6 +279,20 @@ func TestScratchSessionsAreSavedAndListedOnlyInTheScratchWindow(t *testing.T) {
 	}
 }
 
+func TestAQuickSessionCannotBeAParentBeforeItsFirstReply(t *testing.T) {
+	cfg, alpha, _, _ := fakePiConfig(t)
+	handler := startGateway(t, cfg)
+	quick := openScratch(t, handler, nil)
+	scratchReady(t, handler, quick.Session, "")
+	for _, route := range []string{"/sessions/new_at_cwd", "/sessions/parent"} {
+		fields := map[string]string{"parent": quick.Session, "cwd": t.TempDir(), "session": alpha}
+		response := serveAction(localHandler(t, handler), formActionRequest(route, fields, true))
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "quick session") {
+			t.Errorf("%s = %d %s", route, response.Code, response.Body.String())
+		}
+	}
+}
+
 // Each workspace has saved scratch sessions of its own, in a folder of its own.
 func TestSavedScratchSessionsBelongToTheirWorkspace(t *testing.T) {
 	cfg, _, _, _ := fakePiConfig(t)

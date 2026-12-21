@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/melounvitek/gripi/internal/config"
 	gateway "github.com/melounvitek/gripi/internal/server"
 )
 
@@ -159,8 +160,8 @@ func TestNewRefusesAParentThatCannotHaveSubSessions(t *testing.T) {
 	if code, stdout, stderr := runCLI("new", directory, "--parent", "zzz"); code != 1 || stdout != "" || !strings.Contains(stderr, "gripi list") {
 		t.Fatalf("gripi new under an unknown parent = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	// A scratch session has no file, so "$PI_SESSION_FILE" names none there.
-	if code, stdout, stderr := runCLI("new", directory, "Run the tests", "--parent", ""); code != 2 || stdout != "" || !strings.Contains(stderr, "--parent") {
+	// An incognito quick session has no file, so "$PI_SESSION_FILE" names none there.
+	if code, stdout, stderr := runCLI("new", directory, "Run the tests", "--parent", ""); code != 2 || stdout != "" || !strings.Contains(stderr, "without --parent") {
 		t.Fatalf("gripi new under an empty parent = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if _, err := os.Stat(os.Getenv("GRIPI_E2E_FAKE_PI_LOG")); !os.IsNotExist(err) {
@@ -184,6 +185,74 @@ func TestNewRefusesAParentThatCannotHaveSubSessions(t *testing.T) {
 	}
 	if _, after, _ := runCLI("list", "--all", "--json"); after != before {
 		t.Fatalf("a failed gripi new left a session:\n%s", after)
+	}
+}
+
+func quickSessionGateway(t *testing.T) (quickPath, parentsFile string) {
+	t.Helper()
+	fakePiGateway(t, func(cfg *config.Config) {
+		cfg.ScratchRoot = t.TempDir()
+		parentsFile = filepath.Join(filepath.Dir(cfg.ReadStatePath), "session-parents.json")
+	})
+	outsideSessions(t)
+	response := browserRequest(http.MethodPost, "/scratch/open", nil, "")
+	var quick struct{ Session string }
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &quick) != nil || quick.Session == "" {
+		t.Fatalf("open quick session = %d %s", response.Code, response.Body.String())
+	}
+	if ready := browserRequest(http.MethodPost, "/scratch/ready", url.Values{"session": {quick.Session}}, ""); ready.Code != http.StatusOK {
+		t.Fatalf("ready = %d %s", ready.Code, ready.Body.String())
+	}
+	form := url.Values{"session": {quick.Session}, "message": {"Show the deterministic browser response"}}
+	if response := browserRequest(http.MethodPost, "/prompt", form, ""); response.Code != http.StatusOK {
+		t.Fatalf("prompt = %d %s", response.Code, response.Body.String())
+	}
+	eventually(t, quick.Session, func(s gateway.LocalSession) bool { return s.State == "idle" })
+	t.Setenv("PI_SESSION_FILE", quick.Session)
+	return quick.Session, parentsFile
+}
+
+func TestAQuickSessionCannotBeAParent(t *testing.T) {
+	quick, _ := quickSessionGateway(t)
+	_, before, _ := runCLI("list", "--all", "--json")
+	if code, _, stderr := runCLI("new", t.TempDir(), "Run the tests", "--parent", quick); code != 1 || !strings.Contains(stderr, "without --parent") {
+		t.Errorf("new under a quick session = %d, stderr %q", code, stderr)
+	}
+	if code, _, stderr := runCLI("link", "0a1-a", quick); code != 1 || !strings.Contains(stderr, "quick session") {
+		t.Errorf("link under a quick session = %d, stderr %q", code, stderr)
+	}
+	if _, after, _ := runCLI("list", "--all", "--json"); after != before {
+		t.Fatal("a refused command changed the session list")
+	}
+}
+
+func TestAQuickSessionLaunchesAnIndependentSession(t *testing.T) {
+	quick, _ := quickSessionGateway(t)
+	code, stdout, stderr := runCLI("new", t.TempDir(), "Show the deterministic browser response", "--name", "Check the tests", "--id")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gripi new = %d, stderr %q", code, stderr)
+	}
+	session := eventually(t, strings.TrimSpace(stdout), func(s gateway.LocalSession) bool { return s.State == "idle" && s.Unread })
+	if session.Parent != "" || !completedReply(t, session.Path) {
+		t.Fatalf("expected an independent session with a completion: %+v", session)
+	}
+	if got := reports(t, quick); len(got) != 0 {
+		t.Fatalf("quick session got reports: %q", got)
+	}
+}
+
+func TestAnOldLinkDoesNotReportBackToAQuickSession(t *testing.T) {
+	quick, parentsFile := quickSessionGateway(t)
+	alpha := eventually(t, "0a1-alpha", func(s gateway.LocalSession) bool { return true })
+	if err := os.WriteFile(parentsFile, []byte(fmt.Sprintf(`{%q: %q}`, alpha.Path, quick)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := runCLI("send", alpha.ID, "Show the deterministic browser response"); code != 0 {
+		t.Fatal(stderr)
+	}
+	eventually(t, alpha.ID, func(s gateway.LocalSession) bool { return s.State == "idle" && s.Unread })
+	if !completedReply(t, alpha.Path) || len(reports(t, quick)) != 0 {
+		t.Fatal("the reply should notify the user instead of reporting to the quick session")
 	}
 }
 
@@ -262,6 +331,19 @@ func TestASubSessionReportsOnlyTheTurnsThatItsParentStarts(t *testing.T) {
 	}
 }
 
+// completedReply checks the completion ID the sidebar uses to notify of a finished reply.
+func completedReply(t *testing.T, path string) bool {
+	t.Helper()
+	sidebar := browserRequest(http.MethodGet, "/sidebar?no_session=1", nil, "").Body.String()
+	_, row, found := strings.Cut(sidebar, `data-session-path="`+path+`"`)
+	if !found {
+		t.Fatalf("the sidebar does not show %s", path)
+	}
+	row, _, _ = strings.Cut(row, "</a>")
+	_, id, _ := strings.Cut(row, `data-completed-reply-id="`)
+	return id != "" && id[0] != '"'
+}
+
 func TestASubSessionShowsOnlyTheUsersTurnsAsUnread(t *testing.T) {
 	_, beta := fakePiGateway(t)
 	outsideSessions(t)
@@ -269,18 +351,6 @@ func TestASubSessionShowsOnlyTheUsersTurnsAsUnread(t *testing.T) {
 	id := strings.TrimSpace(stdout)
 	if code != 0 || stderr != "" {
 		t.Fatalf("gripi new --parent = %d, stderr %q", code, stderr)
-	}
-	// completed tells whether Gripi recorded a finished reply of the sub-session, which it notifies of, from the
-	// sidebar, which notifies when that changes.
-	completed := func(path string) bool {
-		t.Helper()
-		sidebar := browserRequest(http.MethodGet, "/sidebar?no_session=1", nil, "").Body.String()
-		_, row, found := strings.Cut(sidebar, `data-session-path="`+path+`"`)
-		if !found {
-			t.Fatalf("the sidebar does not show %s", path)
-		}
-		row, _, _ = strings.Cut(row, "</a>")
-		return !strings.Contains(row, `data-completed-reply-id=""`)
 	}
 
 	// The parent started the first turn, and starts another with gripi send.
@@ -291,8 +361,8 @@ func TestASubSessionShowsOnlyTheUsersTurnsAsUnread(t *testing.T) {
 		t.Fatalf("gripi send from the parent = %d, stderr %q", code, stderr)
 	}
 	reportsUntil(t, beta, 2)
-	if session = eventually(t, id, func(gateway.LocalSession) bool { return true }); session.Unread || completed(session.Path) {
-		t.Fatalf("a turn that the parent started shows: unread %t, completed %t", session.Unread, completed(session.Path))
+	if session = eventually(t, id, func(gateway.LocalSession) bool { return true }); session.Unread || completedReply(t, session.Path) {
+		t.Fatalf("a turn that the parent started shows: unread %t, completed %t", session.Unread, completedReply(t, session.Path))
 	}
 
 	// The user's own turn shows as in any session.
@@ -301,7 +371,7 @@ func TestASubSessionShowsOnlyTheUsersTurnsAsUnread(t *testing.T) {
 		t.Fatalf("prompt from the browser = %d %s", response.Code, response.Body.String())
 	}
 	eventually(t, id, func(session gateway.LocalSession) bool { return session.State == "idle" && session.Unread })
-	if !completed(session.Path) {
+	if !completedReply(t, session.Path) {
 		t.Fatal("the user's turn has no finished reply to notify of")
 	}
 }

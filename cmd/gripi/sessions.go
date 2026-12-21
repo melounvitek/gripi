@@ -429,7 +429,8 @@ the first message, or with 'gripi send' run in the parent's session. Other
 turns, such as those started in the browser, don't report, but notify and
 show as unread as in any session. A sub-session can't start sub-sessions
 of its own. Nor can a session on a remote machine (see 'gripi worker'),
-because gripi there can't start sessions.
+because gripi there can't start sessions. A quick session can't be a parent;
+start the session without --parent.
 
 --model and --thinking choose the model and thinking level instead of the
 parent's, or instead of Pi's defaults for a session without a parent. Pi
@@ -485,11 +486,11 @@ func newSession(arguments []string, stdin io.Reader, stdout, stderr io.Writer) i
 	if *asJSON && *onlyID {
 		return usageError(stderr, "new", "--id and --json cannot be combined")
 	}
-	// Pi sets no PI_SESSION_FILE in a session that it keeps only in memory, such as a scratch session.
+	// Pi sets no PI_SESSION_FILE in an incognito quick session.
 	emptyParent := false
 	flags.Visit(func(set *flag.Flag) { emptyParent = emptyParent || set.Name == "parent" && *parentReference == "" })
 	if emptyParent {
-		return usageError(stderr, "new", "--parent names no session, as $PI_SESSION_FILE does in an incognito quick session, which has no file")
+		return usageError(stderr, "new", "--parent is empty. In an incognito quick session, run gripi new without --parent to start an independent session.")
 	}
 	message := ""
 	if len(positional) == 2 {

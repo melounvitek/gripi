@@ -33,9 +33,19 @@ These go to the computer where the user last used this session. When `gripi pc` 
 - Link to a session as `[<name>](/sessions/<id>)`, with its full ID. A click on it opens the session in Gripi.
 - Rename, pin or delete a session only when the user asks.
 
+When the user asks you to start a session in a project, start an independent one:
+
+    gripi new <dir> --name "<short title>" --id - <<'EOF'
+    <brief>
+    EOF
+
+Reply with a link using the returned ID and end your turn. The new session notifies the user directly.
+
+Always launch this way from a quick session, saved or incognito. If Gripi says a quick session can't be a parent or `--parent` is empty, retry without `--parent`. Don't link, wait or poll.
+
 ## Sub-sessions
 
-Start sub-sessions only when the user asks for them, such as for orchestration or parallel sessions. When a task looks too big for one session, offer it and wait for a yes. Start each with a brief:
+In a regular session, start sub-sessions only when the user asks for them, such as for orchestration or parallel sessions. When a task looks too big for one session, offer it and wait for a yes. Start each with a brief:
 
     gripi new <dir> --parent "$PI_SESSION_FILE" --name "<short title>" - <<'EOF'
     <brief>

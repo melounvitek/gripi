@@ -512,7 +512,7 @@ func (app *application) lockGatewayStateSession(response http.ResponseWriter, re
 }
 
 func (app *application) gatewayStateSessionPath(path string) (string, bool) {
-	// Gripi keeps nothing about a scratch session, such as its sub-sessions.
+	// Gripi keeps no gateway state for an incognito quick session.
 	if app.scratch.contains(path) {
 		return "", false
 	}

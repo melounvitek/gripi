@@ -815,15 +815,28 @@ func (app *application) newSessionAtCWD(response http.ResponseWriter, request *h
 	app.redirectToNewSession(response, request, newPath, "")
 }
 
-// subSessionParent finds the session that a new sub-session goes under, and the model and thinking level it passes on.
-// It refuses a sub-session, whose own sub-sessions would nest deeper than the sidebar shows.
-func (app *application) subSessionParent(response http.ResponseWriter, request *http.Request, raw string) (string, agent.Status, bool) {
+// requireSessionParent resolves the parent for both gripi new --parent and gripi link.
+func (app *application) requireSessionParent(response http.ResponseWriter, request *http.Request, raw string) (string, bool) {
 	parent, ok := app.requireOwnedSession(response, request, raw)
 	if !ok {
-		return "", agent.Status{}, false
+		return "", false
 	}
 	if parent, ok = app.gatewayStateSessionPath(parent); !ok {
 		http.NotFound(response, request)
+		return "", false
+	}
+	if app.isScratch(parent) {
+		writeJSONStatus(response, http.StatusConflict, map[string]string{"error": "A quick session can't be a parent. Use gripi new without --parent to start an independent session."})
+		return "", false
+	}
+	return parent, true
+}
+
+// subSessionParent finds the session that a new sub-session goes under, and the model and thinking level it passes on.
+// It refuses a sub-session, whose own sub-sessions would nest deeper than the sidebar shows.
+func (app *application) subSessionParent(response http.ResponseWriter, request *http.Request, raw string) (string, agent.Status, bool) {
+	parent, ok := app.requireSessionParent(response, request, raw)
+	if !ok {
 		return "", agent.Status{}, false
 	}
 	links, err := app.gatewayState.SessionParents()

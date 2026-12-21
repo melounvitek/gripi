@@ -42,7 +42,8 @@ func (app *application) reportingParent(request *http.Request, path string) stri
 	if err != nil {
 		return ""
 	}
-	if links, err := app.gatewayState.SessionParents(); err != nil || links[path] != sender {
+	// Older gateways allowed links to saved quick sessions. Keep normal notifications for those turns.
+	if links, err := app.gatewayState.SessionParents(); err != nil || links[path] != sender || app.isScratch(sender) {
 		return ""
 	}
 	return sender
