@@ -485,11 +485,11 @@ func newSession(arguments []string, stdin io.Reader, stdout, stderr io.Writer) i
 	if *asJSON && *onlyID {
 		return usageError(stderr, "new", "--id and --json cannot be combined")
 	}
-	// Pi sets no PI_SESSION_FILE in a session that it keeps only in memory, such as a scratch session.
+	// Pi sets no PI_SESSION_FILE in an incognito quick session.
 	emptyParent := false
 	flags.Visit(func(set *flag.Flag) { emptyParent = emptyParent || set.Name == "parent" && *parentReference == "" })
 	if emptyParent {
-		return usageError(stderr, "new", "--parent names no session, as $PI_SESSION_FILE does in an incognito quick session, which has no file")
+		return usageError(stderr, "new", "--parent is empty. In an incognito quick session, run gripi new without --parent to start an independent session.")
 	}
 	message := ""
 	if len(positional) == 2 {

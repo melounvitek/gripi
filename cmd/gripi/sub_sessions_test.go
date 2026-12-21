@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/melounvitek/gripi/internal/config"
 	gateway "github.com/melounvitek/gripi/internal/server"
 )
 
@@ -159,8 +160,8 @@ func TestNewRefusesAParentThatCannotHaveSubSessions(t *testing.T) {
 	if code, stdout, stderr := runCLI("new", directory, "--parent", "zzz"); code != 1 || stdout != "" || !strings.Contains(stderr, "gripi list") {
 		t.Fatalf("gripi new under an unknown parent = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	// A scratch session has no file, so "$PI_SESSION_FILE" names none there.
-	if code, stdout, stderr := runCLI("new", directory, "Run the tests", "--parent", ""); code != 2 || stdout != "" || !strings.Contains(stderr, "--parent") {
+	// An incognito quick session has no file, so "$PI_SESSION_FILE" names none there.
+	if code, stdout, stderr := runCLI("new", directory, "Run the tests", "--parent", ""); code != 2 || stdout != "" || !strings.Contains(stderr, "without --parent") {
 		t.Fatalf("gripi new under an empty parent = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if _, err := os.Stat(os.Getenv("GRIPI_E2E_FAKE_PI_LOG")); !os.IsNotExist(err) {
@@ -184,6 +185,41 @@ func TestNewRefusesAParentThatCannotHaveSubSessions(t *testing.T) {
 	}
 	if _, after, _ := runCLI("list", "--all", "--json"); after != before {
 		t.Fatalf("a failed gripi new left a session:\n%s", after)
+	}
+}
+
+func quickSessionGateway(t *testing.T) string {
+	t.Helper()
+	fakePiGateway(t, func(cfg *config.Config) { cfg.ScratchRoot = t.TempDir() })
+	outsideSessions(t)
+	response := browserRequest(http.MethodPost, "/scratch/open", nil, "")
+	var quick struct{ Session string }
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &quick) != nil || quick.Session == "" {
+		t.Fatalf("open quick session = %d %s", response.Code, response.Body.String())
+	}
+	if ready := browserRequest(http.MethodPost, "/scratch/ready", url.Values{"session": {quick.Session}}, ""); ready.Code != http.StatusOK {
+		t.Fatalf("ready = %d %s", ready.Code, ready.Body.String())
+	}
+	form := url.Values{"session": {quick.Session}, "message": {"Show the deterministic browser response"}}
+	if response := browserRequest(http.MethodPost, "/prompt", form, ""); response.Code != http.StatusOK {
+		t.Fatalf("prompt = %d %s", response.Code, response.Body.String())
+	}
+	eventually(t, quick.Session, func(s gateway.LocalSession) bool { return s.State == "idle" })
+	t.Setenv("PI_SESSION_FILE", quick.Session)
+	return quick.Session
+}
+
+func TestAQuickSessionCannotBeAParent(t *testing.T) {
+	quick := quickSessionGateway(t)
+	_, before, _ := runCLI("list", "--all", "--json")
+	if code, _, stderr := runCLI("new", t.TempDir(), "Run the tests", "--parent", quick); code != 1 || !strings.Contains(stderr, "without --parent") {
+		t.Errorf("new under a quick session = %d, stderr %q", code, stderr)
+	}
+	if code, _, stderr := runCLI("link", "0a1-a", quick); code != 1 || !strings.Contains(stderr, "quick session") {
+		t.Errorf("link under a quick session = %d, stderr %q", code, stderr)
+	}
+	if _, after, _ := runCLI("list", "--all", "--json"); after != before {
+		t.Fatal("a refused command changed the session list")
 	}
 }
 

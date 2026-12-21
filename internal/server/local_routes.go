@@ -187,12 +187,8 @@ func (app *application) linkSession(response http.ResponseWriter, request *http.
 	if !parseForm(response, request) {
 		return
 	}
-	parent, ok := app.requireOwnedSession(response, request, request.FormValue("parent"))
+	parent, ok := app.requireSessionParent(response, request, request.FormValue("parent"))
 	if !ok {
-		return
-	}
-	if parent, ok = app.gatewayStateSessionPath(parent); !ok {
-		http.NotFound(response, request)
 		return
 	}
 	path, unlock, ok := app.lockGatewayStateSession(response, request, request.FormValue("session"))
