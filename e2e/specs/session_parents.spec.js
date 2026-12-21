@@ -174,6 +174,8 @@ for (const touch of [false, true]) {
       await expect(row(page, open).locator("a.session.selected")).toBeVisible();
       expect(await row(page, linked.parent).evaluate((element) => element.nextElementSibling?.dataset.sessionPath)).toBe(open.file);
       const control = toggle(page, linked.parent);
+      const marker = row(page, open).locator(".worker-marker");
+      await expect(marker).toBeHidden();
       await expect(control).toHaveAccessibleName(/Sub-sessions: 2 done/);
       const parent = row(page, linked.parent);
       const initials = await parent.locator(".project-monogram").boundingBox();
@@ -184,7 +186,9 @@ for (const touch of [false, true]) {
       else await control.click({ position: point });
       await expect(control).toHaveAttribute("aria-expanded", "true");
       await expect(workerFold(page, linked.parent).locator(".session-row:visible")).toHaveCount(2);
+      await expect(marker).toBeVisible();
       await press(control.locator("svg"));
+      await expect(marker).toBeHidden();
       await expect(control).toHaveAttribute("aria-expanded", "false");
       await expect(row(page, open).locator("a.session.selected")).toBeVisible();
       await press(parent.locator(".session-title"));
@@ -211,11 +215,25 @@ for (const touch of [false, true]) {
         const dash = await parent.locator(".worker-tally .running").last().boundingBox();
         expect(dash.width).toBeGreaterThan(dash.height);
         expect(dash.y).toBeGreaterThanOrEqual(title.y + title.height);
+
+        await press(summary);
+        if (!touch) await page.mouse.move(0, 0);
+        await expect(chevron).toHaveCSS("color", "rgb(181, 189, 104)");
+        for (const worker of running) {
+          const marker = row(page, worker).locator(".worker-marker");
+          await expect(marker).toHaveCSS("background-color", "rgb(181, 189, 104)");
+          const box = await marker.boundingBox();
+          expect(box.width).toBe(dash.width);
+          const workerTitle = await row(page, worker).locator(".session-title").boundingBox();
+          expect(box.x + box.width).toBeLessThan(workerTitle.x);
+        }
+        await expect(row(page, linked.workers[2]).locator(".worker-marker")).toHaveCSS("background-color", "rgb(128, 128, 138)");
       } finally {
         for (const worker of running) await gripi("stop", worker.file);
       }
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(chevron).toHaveCSS("color", "rgb(144, 144, 153)");
+      await expect(workerFold(page, linked.parent).locator(".worker-marker.running")).toHaveCount(0);
     });
 
     test("a sub-session waiting for input is counted and folds first", async ({ page, linked }) => {
@@ -223,9 +241,10 @@ for (const touch of [false, true]) {
       // It runs until someone answers its dialog.
       await gripi("send", running.file, prompts.extension);
       try {
+        await gripi("send", linked.workers[0].file, prompts.abortStart);
         await openSidebar(page, linked.parent);
         const summary = toggle(page, linked.parent);
-        await expect(summary).toHaveAccessibleName(/Sub-sessions: 1 waiting · 2 done/);
+        await expect(summary).toHaveAccessibleName(/Sub-sessions: 1 waiting · 1 running · 1 done/);
         await expect(row(page, linked.parent).locator(".worker-tally i").first()).toHaveCSS("background-color", "rgb(240, 198, 116)");
         await expect(row(page, running)).toBeHidden();
         await page.screenshot({ path: test.info().outputPath("waiting-folded.png") });
@@ -233,12 +252,16 @@ for (const touch of [false, true]) {
         await press(summary);
         // Hover would swap the label for the row's controls.
         if (!touch) await page.mouse.move(0, 0);
+        await expect(row(page, running).locator(".worker-marker")).toHaveCSS("background-color", "rgb(240, 198, 116)");
+        const guide = await row(page, running).locator("a.session").evaluate((link) => getComputedStyle(link, "::before").borderLeftColor);
+        expect(guide).toBe("rgb(181, 189, 104)");
         await expect(row(page, running).getByText("input", { exact: true })).toBeVisible();
         await expect(row(page, running).getByRole("link")).toHaveAccessibleName(/Waiting for input/);
         await page.screenshot({ path: test.info().outputPath("waiting-sub-session.png") });
         await expect(workerFold(page, linked.parent).locator(".session-row").first()).toHaveAttribute("data-session-path", running.file);
       } finally {
         await gripi("stop", running.file);
+        await gripi("stop", linked.workers[0].file);
       }
       await expect(row(page, running).locator(".session-meta")).not.toHaveText("input");
     });
@@ -257,6 +280,7 @@ for (const touch of [false, true]) {
       await expect(row(page, linked.parent).locator(".worker-tally i.unread")).toHaveCSS("background-color", "rgb(255, 90, 31)");
 
       await press(summary);
+      await expect(row(page, unread).locator(".worker-marker")).toHaveCSS("background-color", "rgb(255, 90, 31)");
       const link = row(page, unread).locator("a.session");
       await expect(link).toHaveClass(/\bunread\b/);
       await expect(link.locator(".session-title")).toHaveCSS("font-weight", "700");
