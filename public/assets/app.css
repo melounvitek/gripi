@@ -176,8 +176,10 @@
       /* The title wraps there, so the controls stay at the top. */
       .scratch-window-controls { grid-row: auto; bottom: auto; }
     }
-    /* An empty scratch session lists the saved ones, like Pi CLI's /resume, and offers incognito in its status line. */
-    .conversation-scroll > .empty.scratch-recent { display: grid; gap: 0.5rem; max-width: 34rem; margin: 1.5rem auto 0; padding: 0; border: 0; background: transparent; font: 0.86rem var(--mono); }
+    /* An empty scratch session lists the saved ones, like Pi CLI's /resume, and offers incognito in its status line.
+       The list sits at the bottom of the conversation, next to the composer, and a long one scrolls from the top. */
+    .conversation-scroll:has(> .scratch-recent) { display: flex; flex-direction: column; }
+    .conversation-scroll > .empty.scratch-recent { display: grid; gap: 0.5rem; width: 100%; max-width: 34rem; margin: auto auto 0; padding: 0; border: 0; background: transparent; font: 0.86rem var(--mono); }
     .picker-row.scratch-recent-row { grid-template-columns: 2ch minmax(0, 1fr) auto; column-gap: 1ch; }
     .scratch-recent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .scratch-recent-age { color: var(--muted); }

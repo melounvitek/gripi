@@ -147,15 +147,15 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   await page.keyboard.press("Escape");
   await expect(page.locator(".session-sidebar")).not.toContainText(question);
 
-  // A new scratch session lists it first, and from the empty composer, the arrow keys and Enter open it again.
+  // A new scratch session lists it last, and from the empty composer, a single ArrowDown and Enter open it again.
   await openScratch(page);
   await scratch(page).getByRole("button", { name: "+ new" }).click();
   await expectStartedOver(page, key);
   await expect(overlay(page)).not.toHaveClass(/is-loading/);
   await expect(composer).toBeFocused();
-  await expect(recentRows(scratch(page)).first()).toContainText(question);
+  await expect(recentRows(scratch(page)).last()).toContainText(question);
   await composer.press("ArrowDown");
-  await expect(recentRows(scratch(page)).first()).toHaveAttribute("aria-selected", "true");
+  await expect(recentRows(scratch(page)).last()).toHaveAttribute("aria-selected", "true");
   await composer.press("Enter");
   await expect.poll(() => scratchKey(page)).toBe(key);
   await expect(message(scratch(page), "user", question)).toBeVisible();
@@ -163,9 +163,42 @@ test("a scratch session opens over the page, is saved, and only a new scratch se
   // So does a click.
   await scratch(page).getByRole("button", { name: "+ new" }).click();
   await expectStartedOver(page, key);
-  await recentRows(scratch(page)).first().click();
+  await recentRows(scratch(page)).last().click();
   await expect.poll(() => scratchKey(page)).toBe(key);
   await expect(message(scratch(page), "user", question)).toBeVisible();
+});
+
+test("recent quick sessions list the earliest first, and either arrow key from the empty composer starts at the latest", async ({ page }) => {
+  await openScratch(page);
+  const frame = scratch(page);
+  const earlier = `Scratch earlier ${Date.now()}`;
+  await sendPrompt(frame, earlier);
+  await expectRunFinished(frame);
+  const earlierKey = await scratchKey(page);
+  await frame.getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, earlierKey);
+  await expect(overlay(page)).not.toHaveClass(/is-loading/);
+  const latest = `Scratch latest ${Date.now()}`;
+  await sendPrompt(scratch(page), latest);
+  await expectRunFinished(scratch(page));
+  const latestKey = await scratchKey(page);
+  await frame.getByRole("button", { name: "+ new" }).click();
+  await expectStartedOver(page, latestKey);
+  await expect(overlay(page)).not.toHaveClass(/is-loading/);
+  const composer = scratch(page).getByLabel(/^Message to Pi$/);
+  await expect(composer).toBeFocused();
+  const rows = recentRows(scratch(page));
+  await expect(rows.last()).toContainText(latest);
+  const above = rows.nth((await rows.count()) - 2);
+  await expect(above).toContainText(earlier);
+  // The list sits at the bottom of the window, so the latest row is close above the composer.
+  const rowBox = await rows.last().boundingBox();
+  const formBox = await scratch(page).locator(".prompt-form").boundingBox();
+  expect(formBox.y - rowBox.y - rowBox.height).toBeLessThan(150);
+  await composer.press("ArrowUp");
+  await expect(rows.last()).toHaveAttribute("aria-selected", "true");
+  await composer.press("ArrowUp");
+  await expect(above).toHaveAttribute("aria-selected", "true");
 });
 
 test("the incognito toggle keeps its size when hovered", async ({ page }) => {
@@ -651,7 +684,7 @@ test("a new scratch session opens while its Pi starts, and takes a message with 
   const frame = scratch(page);
   const composer = frame.getByLabel(/^Message to Pi$/);
   await expect(composer).toBeFocused();
-  await expect(recentRows(frame).first()).toContainText(earlier);
+  await expect(recentRows(frame).last()).toContainText(earlier);
   const key = await scratchKey(page);
   const textarea = await composer.elementHandle();
   const sent = requestPaths(page, ["/prompt"]);

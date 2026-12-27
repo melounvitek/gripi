@@ -154,7 +154,8 @@ type pageView struct {
 	VoiceEnabled bool
 	// ScratchPage is the page of the user's scratch session, which the scratch overlay shows, and ScratchGone tells that
 	// the session has ended. ScratchIncognito tells that Pi keeps it only in memory, and ScratchFresh that it is still
-	// empty, when its page lists ScratchRecent, the user's saved scratch sessions, the latest first.
+	// empty, when its page lists ScratchRecent, the user's saved scratch sessions, the earliest first, so the latest sits
+	// next to the composer.
 	ScratchPage      bool
 	ScratchGone      bool
 	ScratchIncognito bool
@@ -292,6 +293,7 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 			return session.Agent == "hermes" && !(hermesPanel && session.Path == params.Get("session"))
 		})
 	}
+	slices.Reverse(scratchRecent)
 	selectedProject := params.Get("project")
 	knownProjects := make(map[string]bool)
 	for _, session := range all {
