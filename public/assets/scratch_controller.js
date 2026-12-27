@@ -230,7 +230,8 @@ export class ScratchController {
   }
 
   // With the composer empty, the arrow keys move the cursor in the list of recent scratch sessions, and Enter opens the
-  // one it is on, as in the composer's list of slash commands.
+  // one it is on, as in the composer's list of slash commands. The latest session sits at the bottom, so either arrow
+  // key jumps to it first.
   handleComposerKey(event) {
     const list = this.page && this.document.querySelector("[data-scratch-recent]");
     // Images with no text make a message too.
@@ -239,7 +240,9 @@ export class ScratchController {
     const rows = [...list.querySelectorAll("[data-scratch-open]")];
     const current = rows.findIndex((row) => row.getAttribute("aria-selected") === "true");
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      pointPickerCursor(event.target, rows, event.key === "ArrowDown" ? Math.min(current + 1, rows.length - 1) : Math.max(current - 1, 0));
+      const last = rows.length - 1;
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      pointPickerCursor(event.target, rows, current < 0 ? last : Math.max(0, Math.min(current + step, last)));
     } else if (event.key === "Enter" && !event.shiftKey && current >= 0) {
       this.openRecent(rows[current]);
     } else {
