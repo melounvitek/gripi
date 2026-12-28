@@ -577,7 +577,7 @@ func TestSudoStopsAskingAgainWhenGripiSudoEnds(t *testing.T) {
 }
 
 func rememberSudo(id, password, cookie string) int {
-	return browserRequest(http.MethodPost, "/sudo/answer", url.Values{"id": {id}, "password": {password}, "remember": {"1"}}, cookie).Code
+	return browserRequest(http.MethodPost, "/sudo/answer", url.Values{"id": {id}, "password": {password}, "auto_run": {"1"}}, cookie).Code
 }
 
 // sudoAnsweredBy runs gripi sudo and answers its request with answer, once the request is shown.
@@ -590,7 +590,7 @@ func sudoAnsweredBy(t *testing.T, session string, answer func(request map[string
 	return <-result
 }
 
-// Each command needs approval. The password is remembered once sudo accepts it, even if the command fails.
+// The password is remembered once sudo accepts it, even if the command fails.
 func TestSudoRemembersThePasswordForTheSessionWhenAsked(t *testing.T) {
 	record := fakeSudo(t, "password")
 	alpha, beta := fakePiGateway(t)
@@ -613,7 +613,10 @@ func TestSudoRemembersThePasswordForTheSessionWhenAsked(t *testing.T) {
 		t.Setenv("PI_SESSION_FILE", alpha)
 	}
 
-	if answered := sudoWithPassword(t, alpha, "secret", "true"); answered.code != 0 {
+	// An older browser may silently send its saved preference for password reuse, not auto-run.
+	if answered := sudoAnsweredBy(t, alpha, func(request map[string]any) int {
+		return browserRequest(http.MethodPost, "/sudo/answer", url.Values{"id": {request["id"].(string)}, "password": {"secret"}, "remember": {"1"}}, "").Code
+	}, "true"); answered.code != 0 {
 		t.Fatalf("gripi sudo = %+v", answered)
 	}
 	refusesApproval(alpha)
@@ -624,7 +627,7 @@ func TestSudoRemembersThePasswordForTheSessionWhenAsked(t *testing.T) {
 	}
 	result := startCLI("sudo", "--", "sh", "-c", "echo approved")
 	request := sudoRequestsUntil(t, alpha, "", 1)[0]
-	if request["remembered"] != true {
+	if request["remembered"] != true || request["run_at"] == nil {
 		t.Fatalf("the request after a remembered password = %v", request)
 	}
 	if code := approve(request); code != http.StatusOK {
@@ -713,8 +716,7 @@ func TestSudoDoesNotRememberAnUnusedOrUnvalidatedPassword(t *testing.T) {
 	}
 }
 
-// As sudo keeps a login in a terminal, each use keeps the password for another SudoRememberFor.
-func TestSudoForgetsARememberedPasswordUnusedFor15Minutes(t *testing.T) {
+func TestSudoRunNowDoesNotExtendTheRememberedPassword(t *testing.T) {
 	// Under -race the two askpass processes otherwise sleep for the whole test interval on exit.
 	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	fakeSudo(t, "password")
@@ -739,19 +741,13 @@ func TestSudoForgetsARememberedPasswordUnusedFor15Minutes(t *testing.T) {
 		t.Fatalf("gripi sudo = %+v", answered)
 	}
 	time.Sleep(time.Until(entered.Add(gateway.SudoRememberFor)))
-	if answered := sudoAnsweredBy(t, alpha, approve, "true"); answered.code != 0 {
-		t.Fatalf("gripi sudo = %+v", answered)
-	}
-	used := time.Now()
-
-	time.Sleep(time.Until(used.Add(gateway.SudoRememberFor)))
 	result := startCLI("sudo", "--", "true")
 	request := sudoRequestsUntil(t, alpha, "", 1)[0]
 	if _, remembered := request["remembered"]; remembered {
-		t.Fatalf("the request once unused for 15 minutes = %v", request)
+		t.Fatalf("the request after 15 minutes = %v", request)
 	}
 	if code := answerSudo(request["id"].(string), "", ""); code != http.StatusBadRequest {
-		t.Fatalf("approval once unused for 15 minutes = %d", code)
+		t.Fatalf("approval after 15 minutes = %d", code)
 	}
 	cancelSudo(request["id"].(string), "")
 	<-result

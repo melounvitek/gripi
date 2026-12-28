@@ -27,8 +27,7 @@ import (
 // SudoTimeout is how long a command of 'gripi sudo' waits for the user's answer. Tests shorten it.
 var SudoTimeout = 2 * time.Minute
 
-// SudoRememberFor is how long Gripi remembers a password that the user asked it to remember, from when they entered
-// it or last approved a command with it, as sudo keeps a login in a terminal. Tests shorten it.
+// SudoRememberFor runs from password entry, never from a later command. Tests shorten it.
 var SudoRememberFor = 15 * time.Minute
 
 // SudoPath is the sudo that runs the commands. Tests use a fake one.
@@ -58,7 +57,7 @@ type SudoResult struct {
 // sudoRequest is a command that an agent asked to run as root, waiting for the user's answer in the browser.
 type sudoRequest struct {
 	view sudoRequestView
-	// answered closes when the user answers, with the password or, when they cancel, without one.
+	// answered closes when the request leaves pending, with or without a password.
 	answered chan struct{}
 	password []byte
 	// remembered is the remembered password that the answer took, or that the user asked Gripi to remember with it.
@@ -78,9 +77,9 @@ type sudoRequestView struct {
 	Worker string `json:"worker,omitempty"`
 	User   string `json:"user,omitempty"`
 	// Again says that sudo asks for the password again, which it does after it rejected one, such as a wrong one.
-	Again bool `json:"again,omitempty"`
-	// Remembered says that Gripi remembers the password, so the user only approves the command.
-	Remembered bool `json:"remembered,omitempty"`
+	Again      bool       `json:"again,omitempty"`
+	Remembered bool       `json:"remembered,omitempty"`
+	RunAt      *time.Time `json:"run_at,omitempty"`
 }
 
 // sudoTarget is where a request's command runs as root, which takes one password: on main, the session's, or on a
@@ -91,9 +90,7 @@ func (view sudoRequestView) target() sudoTarget {
 	return sudoTarget{view.Session, view.Worker, view.User}
 }
 
-// rememberedPassword is a password that the user asked Gripi to remember for a target. Their approval of the target's
-// requests takes it once sudo validated it, until SudoRememberFor has passed since they entered it or last
-// approved a command with it.
+// Only requests made after validation may use this password.
 type rememberedPassword struct {
 	target    sudoTarget
 	password  []byte
@@ -141,7 +138,7 @@ func (requests *sudoRequests) discard(answer *sudoRequest) {
 	}
 }
 
-// remember keeps a copy of a password for a target until it goes unused for SudoRememberFor. Callers hold mu.
+// remember keeps a copy for a fixed interval. Callers hold mu.
 func (requests *sudoRequests) remember(target sudoTarget, password []byte) *rememberedPassword {
 	if requests.remembered == nil {
 		requests.remembered = make(map[sudoTarget]*rememberedPassword)
@@ -151,18 +148,11 @@ func (requests *sudoRequests) remember(target sudoTarget, password []byte) *reme
 	}
 	entry := &rememberedPassword{target: target, password: bytes.Clone(password), until: time.Now().Add(SudoRememberFor)}
 	requests.remembered[target] = entry
-	var expire func()
-	expire = func() {
+	time.AfterFunc(SudoRememberFor, func() {
 		requests.mu.Lock()
 		defer requests.mu.Unlock()
-		// approve keeps it longer with each use.
-		if left := time.Until(entry.until); left > 0 {
-			time.AfterFunc(left, expire)
-			return
-		}
 		requests.forget(entry)
-	}
-	time.AfterFunc(SudoRememberFor, expire)
+	})
 	return entry
 }
 
@@ -183,15 +173,39 @@ func (requests *sudoRequests) forget(entry *rememberedPassword) {
 }
 
 // add shows a request, which gets an ID and expires after SudoTimeout.
-func (requests *sudoRequests) add(view sudoRequestView) (*sudoRequest, error) {
+func (requests *sudoRequests) add(ctx context.Context, view sudoRequestView) (*sudoRequest, error) {
 	id, err := randomBrowserToken()
 	if err != nil {
 		return nil, err
 	}
-	view.ID, view.ExpiresAt = id, time.Now().Add(SudoTimeout)
-	request := &sudoRequest{view: view, answered: make(chan struct{})}
 	requests.mu.Lock()
 	defer requests.mu.Unlock()
+	// Never start a countdown behind another prompt. Bind it to the original grant, not
+	// to a password entered while this command was waiting or retrying.
+	entry := requests.recall(view.target())
+	if view.Again {
+		entry = nil
+	}
+	view.ID, view.ExpiresAt, view.RunAt = id, time.Now().Add(SudoTimeout), nil
+	if entry != nil {
+		for ahead := requests.inSession(view.Session); ahead != nil; ahead = requests.inSession(view.Session) {
+			requests.mu.Unlock()
+			select {
+			case <-ahead.answered:
+			case <-ctx.Done():
+			case <-time.After(time.Until(view.ExpiresAt)):
+			}
+			requests.mu.Lock()
+			if ctx.Err() != nil || !time.Now().Before(view.ExpiresAt) {
+				return nil, nil
+			}
+		}
+		runAt := time.Now().Add(10 * time.Second)
+		if requests.recall(view.target()) == entry && runAt.Before(entry.until) && runAt.Before(view.ExpiresAt) {
+			view.RunAt = &runAt
+		}
+	}
+	request := &sudoRequest{view: view, answered: make(chan struct{}), remembered: entry}
 	if requests.pending == nil {
 		requests.pending = make(map[string]*sudoRequest)
 	}
@@ -199,13 +213,14 @@ func (requests *sudoRequests) add(view sudoRequestView) (*sudoRequest, error) {
 	return request, nil
 }
 
-// remove reports whether the request was still pending, which it is not once the user has answered.
-func (requests *sudoRequests) remove(id string) bool {
-	requests.mu.Lock()
-	defer requests.mu.Unlock()
-	_, pending := requests.pending[id]
-	delete(requests.pending, id)
-	return pending
+// inSession returns any request still ahead of a new countdown. Callers hold mu.
+func (requests *sudoRequests) inSession(session string) *sudoRequest {
+	for _, request := range requests.pending {
+		if request.view.Session == session {
+			return request
+		}
+	}
+	return nil
 }
 
 // cancel ends the request without a password if it is pending and allowed accepts its session, and reports whether it
@@ -230,18 +245,19 @@ func (requests *sudoRequests) approve(id string, allowed func(session string) bo
 	requests.mu.Lock()
 	defer requests.mu.Unlock()
 	request, pending := requests.pending[id]
-	if !pending || !allowed(request.view.Session) {
+	if !pending || !allowed(request.view.Session) || !time.Now().Before(request.view.ExpiresAt) {
 		return http.StatusConflict
 	}
 	switch {
 	case len(password) == 0:
-		if request.remembered = requests.recall(request.view.target()); request.remembered == nil {
+		if request.remembered == nil || request.remembered != requests.recall(request.view.target()) {
 			return http.StatusBadRequest
 		}
-		request.remembered.until = time.Now().Add(SudoRememberFor)
 		password = bytes.Clone(request.remembered.password)
 	case remember:
 		request.remembered = requests.remember(request.view.target(), password)
+	default:
+		request.remembered = nil
 	}
 	delete(requests.pending, id)
 	request.password = password
@@ -251,9 +267,15 @@ func (requests *sudoRequests) approve(id string, allowed func(session string) bo
 
 // ask shows a request until the user answers it, which it returns, or until it expires or ctx ends, when it returns nil.
 func (requests *sudoRequests) ask(ctx context.Context, view sudoRequestView) (*sudoRequest, error) {
-	pending, err := requests.add(view)
-	if err != nil {
+	pending, err := requests.add(ctx, view)
+	if pending == nil {
 		return nil, err
+	}
+	if deadline := pending.view.RunAt; deadline != nil {
+		timer := time.AfterFunc(time.Until(*deadline), func() {
+			requests.approve(pending.view.ID, func(string) bool { return ctx.Err() == nil }, nil, false)
+		})
+		defer timer.Stop()
 	}
 	if requests.notify != nil {
 		go requests.notify(pending.view)
@@ -266,7 +288,7 @@ func (requests *sudoRequests) ask(ctx context.Context, view sudoRequestView) (*s
 	case <-ctx.Done():
 	}
 	// The user's answer takes the request away, so it wins even when it comes with the timeout.
-	if requests.remove(pending.view.ID) {
+	if requests.cancel(pending.view.ID, func(string) bool { return true }) {
 		return nil, nil
 	}
 	return pending, nil
@@ -372,7 +394,10 @@ func (requests *sudoRequests) of(session string) []sudoRequestView {
 	for _, request := range requests.pending {
 		if request.view.Session == session {
 			view := request.view
-			view.Remembered = requests.recall(view.target()) != nil
+			view.Remembered = request.remembered != nil && request.remembered == requests.recall(view.target())
+			if !view.Remembered {
+				view.RunAt = nil
+			}
 			views = append(views, view)
 		}
 	}
@@ -644,7 +669,7 @@ func (app *application) answerSudo(response http.ResponseWriter, request *http.R
 		return
 	}
 	owned := func(session string) bool { return app.validOwnedSessionPath(request, session) }
-	switch status := app.sudoRequests.approve(request.PostForm.Get("id"), owned, []byte(password), request.PostForm.Get("remember") != ""); status {
+	switch status := app.sudoRequests.approve(request.PostForm.Get("id"), owned, []byte(password), request.PostForm.Get("auto_run") == "1"); status {
 	case http.StatusConflict:
 		writeJSONStatus(response, status, map[string]string{"error": sudoRequestGone})
 	case http.StatusBadRequest:
