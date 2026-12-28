@@ -185,7 +185,7 @@ func TestSudoCountdown(t *testing.T) {
 		}
 		synctest.Wait()
 		prompt := requests.of(view.Session)[0]
-		if prompt.Display != "second" || prompt.RunAt == nil || time.Until(*prompt.RunAt) != 10*time.Second {
+		if prompt.Display != "second" || prompt.RunAt == nil || prompt.RunAt.Sub(prompt.ServerNow) != 10*time.Second {
 			t.Fatalf("next countdown = %+v", prompt)
 		}
 		time.Sleep(9 * time.Second)

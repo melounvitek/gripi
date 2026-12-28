@@ -60,7 +60,7 @@ type sudoRequest struct {
 	// answered closes when the request leaves pending, with or without a password.
 	answered chan struct{}
 	password []byte
-	// remembered is the remembered password that the answer took, or that the user asked Gripi to remember with it.
+	// remembered binds a pending request to its original grant, or holds a new password awaiting validation.
 	remembered *rememberedPassword
 }
 
@@ -80,6 +80,7 @@ type sudoRequestView struct {
 	Again      bool       `json:"again,omitempty"`
 	Remembered bool       `json:"remembered,omitempty"`
 	RunAt      *time.Time `json:"run_at,omitempty"`
+	ServerNow  time.Time  `json:"server_now,omitzero"`
 }
 
 // sudoTarget is where a request's command runs as root, which takes one password: on main, the session's, or on a
@@ -146,7 +147,8 @@ func (requests *sudoRequests) remember(target sudoTarget, password []byte) *reme
 	if previous := requests.remembered[target]; previous != nil {
 		clear(previous.password)
 	}
-	entry := &rememberedPassword{target: target, password: bytes.Clone(password), until: time.Now().Add(SudoRememberFor)}
+	// Also check wall time on use: the monotonic timer can pause during system sleep.
+	entry := &rememberedPassword{target: target, password: bytes.Clone(password), until: time.Now().Add(SudoRememberFor).Round(0)}
 	requests.remembered[target] = entry
 	time.AfterFunc(SudoRememberFor, func() {
 		requests.mu.Lock()
@@ -158,8 +160,11 @@ func (requests *sudoRequests) remember(target sudoTarget, password []byte) *reme
 
 // recall returns the validated password that Gripi remembers for a target. Callers hold mu.
 func (requests *sudoRequests) recall(target sudoTarget) *rememberedPassword {
-	if entry := requests.remembered[target]; entry != nil && entry.confirmed && time.Now().Before(entry.until) {
-		return entry
+	if entry := requests.remembered[target]; entry != nil && entry.confirmed {
+		if time.Now().Before(entry.until) {
+			return entry
+		}
+		requests.forget(entry)
 	}
 	return nil
 }
@@ -254,7 +259,7 @@ func (requests *sudoRequests) approve(id string, allowed func(session string) bo
 	requests.mu.Lock()
 	defer requests.mu.Unlock()
 	request, pending := requests.pending[id]
-	if !pending || !allowed(request.view.Session) || !time.Now().Before(request.view.ExpiresAt) {
+	if !pending || !allowed(request.view.Session) || !time.Now().Before(request.view.ExpiresAt.Round(0)) {
 		return http.StatusConflict
 	}
 	switch {
@@ -406,6 +411,8 @@ func (requests *sudoRequests) of(session string) []sudoRequestView {
 			view.Remembered = request.remembered != nil && request.remembered == requests.recall(view.target())
 			if !view.Remembered {
 				view.RunAt = nil
+			} else if view.RunAt != nil {
+				view.ServerNow = time.Now()
 			}
 			views = append(views, view)
 		}

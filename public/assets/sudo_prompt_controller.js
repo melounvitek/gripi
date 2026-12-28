@@ -65,6 +65,10 @@ export class SudoPromptController {
   // Takes the session's pending requests, from its page or its live events, and shows the oldest.
   update(requests) {
     this.requests = Array.isArray(requests) ? requests : [];
+    // Countdown times come from the gateway. A later, slower poll must not add time.
+    const first = this.requests[0];
+    const offset = first?.server_now ? Date.parse(first.server_now) - Date.now() : 0;
+    this.gatewayOffset = first?.server_now && first.id === this.request?.id ? Math.max(this.gatewayOffset, offset) : offset;
     this.render();
   }
 
@@ -85,7 +89,7 @@ export class SudoPromptController {
 
   render(answered = false) {
     if (!this.elements || this.closing) return;
-    const now = Date.now();
+    const now = Date.now() + this.gatewayOffset;
     const request = this.requests.find((each) => !this.finished.has(each.id) && Date.parse(each.expires_at) > now) || null;
     if (request?.id === this.request?.id) {
       // Gripi may forget the password while its request shows.
@@ -139,14 +143,15 @@ export class SudoPromptController {
   }
 
   tick() {
-    const left = Math.ceil((Date.parse(this.request.expires_at) - Date.now()) / 1000);
+    const now = Date.now() + this.gatewayOffset;
+    const left = Math.ceil((Date.parse(this.request.expires_at) - now) / 1000);
     if (left <= 0) {
       this.finished.add(this.request.id);
       this.render();
       return;
     }
     if (this.runAt) {
-      const seconds = Math.ceil((this.runAt - Date.now()) / 1000);
+      const seconds = Math.ceil((this.runAt - now) / 1000);
       this.elements.expiry.textContent = seconds > 0 ? `runs as root in ${seconds}s` : "deadline reached";
       return;
     }
@@ -154,7 +159,7 @@ export class SudoPromptController {
   }
 
   keydown(event) {
-    if (event.isComposing) return;
+    if (event.isComposing || (this.runAt && this.closing)) return;
     if (event.key === "Escape") {
       // Also keeps Escape from stopping the agent.
       event.preventDefault();

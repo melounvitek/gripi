@@ -68,7 +68,7 @@ fun Context.show(server: Server, notification: PushNotification, outcome: String
                         .putExtra("title", notification.title)
                         .putExtra("body", notification.body)
                         .putExtra("url", notification.url)
-                    val action = PendingIntent.getBroadcast(this@show, 0, deny, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    val action = PendingIntent.getBroadcast(this@show, 0, deny, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
                     addAction(Notification.Action.Builder(null, "Deny", action).build())
                 }
             }

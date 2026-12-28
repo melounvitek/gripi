@@ -226,6 +226,20 @@ test("the countdown follows the gateway deadline and never submits a command", a
   assert.deepEqual(sent, [{ url: "/sudo/cancel", body: "id=second" }]);
 });
 
+test("a slow device clock or stale poll cannot add time to a countdown", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: NOW });
+  const { controller, expiry, key } = promptFixture({ replies: [reply(409)] });
+  const pending = { ...request("first"), remembered: true, server_now: new Date(NOW + 8000).toISOString(), run_at: new Date(NOW + 18000).toISOString() };
+  controller.update([pending]);
+  assert.equal(expiry.textContent, "runs as root in 10s");
+  t.mock.timers.tick(5000);
+  controller.update([pending]);
+  assert.equal(expiry.textContent, "runs as root in 5s");
+  key("Escape");
+  await flush();
+  assert.equal(key("Escape").defaultPrevented, false);
+});
+
 test("Escape cancels, and a request that is gone says so before the next one shows", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: NOW });
   const gone = "The sudo request is no longer waiting for an answer.";

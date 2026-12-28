@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -18,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +71,7 @@ class NotificationsTest : AppHarness() {
         val deny = eventually { notifications().single().notification.actions.single() }
         assertEquals("Deny", deny.title.toString())
         deny.actionIntent.send()
+        assertThrows(PendingIntent.CanceledException::class.java) { deny.actionIntent.send() }
         eventually { assertTrue(shown().single().last()!!.startsWith("Denied")) }
         assertTrue(notifications().single().notification.actions.isNullOrEmpty())
         assertEquals(listOf("POST /sudo/cancel id=gripi-sudo-auto%3A${"a".repeat(32)}"), office.sent)
