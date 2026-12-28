@@ -18,7 +18,7 @@ function promptFixture({ replies = [], storage = new Map() } = {}) {
   const form = new FakeElement("form");
   const prompt = new FakeElement("section");
   prompt.hidden = true;
-  const parts = Object.fromEntries(["expiry", "command", "cwd", "worker-term", "worker", "password-field", "password", "remember-field", "remember", "remembered", "error", "run", "cancel"].map((name) => [name, new FakeElement("span", [`[data-sudo-${name}]`])]));
+  const parts = Object.fromEntries(["expiry", "command", "cwd", "worker-term", "worker", "password-field", "password", "remember-field", "remember", "remembered", "error", "run", "cancel", "hint"].map((name) => [name, new FakeElement("span", [`[data-sudo-${name}]`])]));
   prompt.append(...Object.values(parts));
   const window = new FakeEventTarget();
   window.localStorage = {
@@ -151,7 +151,7 @@ test("the user may ask Gripi to remember the password, which a remembered passwo
   remember.checked = true;
   key("Enter", remember);
   await flush();
-  assert.equal(sent[0].body, "id=first&password=secret&remember=1");
+  assert.equal(sent[0].body, "id=first&password=secret&auto_run=1");
 
   controller.update([{ ...request("second"), remembered: true }]);
   assert.equal(field.hidden, true);
@@ -178,7 +178,7 @@ test("the user may ask Gripi to remember the password, which a remembered passwo
 
 test("the browser keeps the user's last choice to remember the password", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: NOW });
-  const storage = new Map();
+  const storage = new Map([["gripi:sudo-remember-password", "true"]]);
   const { controller, remember, fire } = promptFixture({ storage });
   controller.update([request("first")]);
   assert.equal(remember.checked, false);
@@ -190,7 +190,7 @@ test("the browser keeps the user's last choice to remember the password", async 
   next.password.value = "secret";
   next.key("Enter");
   await flush();
-  assert.equal(next.sent[0].body, "id=second&password=secret&remember=1");
+  assert.equal(next.sent[0].body, "id=second&password=secret&auto_run=1");
 
   next.controller.update([request("third")]);
   next.remember.checked = false;
@@ -200,6 +200,30 @@ test("the browser keeps the user's last choice to remember the password", async 
   last.remember.checked = true;
   last.controller.update([request("fourth")]);
   assert.equal(last.remember.checked, false);
+});
+
+test("the countdown follows the gateway deadline and never submits a command", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: NOW });
+  const { controller, expiry, cancel, run, key, sent } = promptFixture();
+  const pending = { ...request("first"), remembered: true, run_at: new Date(NOW + 7500).toISOString() };
+  controller.update([pending]);
+  assert.equal(expiry.textContent, "runs as root in 8s");
+  assert.equal(cancel.textContent, "deny");
+  assert.equal(cancel.focused, true);
+  assert.equal(run.textContent, "run now");
+  t.mock.timers.tick(5000);
+  controller.update([{ ...pending }]);
+  assert.equal(expiry.textContent, "runs as root in 3s");
+  t.mock.timers.tick(3000);
+  assert.equal(expiry.textContent, "deadline reached");
+  assert.deepEqual(sent, []);
+  controller.update([request("first")]);
+  assert.equal(expiry.textContent, "expires in 1:52");
+  assert.equal(run.textContent, "run as root");
+  controller.update([{ ...pending, id: "second" }]);
+  assert.equal(key("Escape", cancel).defaultPrevented, true);
+  await flush();
+  assert.deepEqual(sent, [{ url: "/sudo/cancel", body: "id=second" }]);
 });
 
 test("Escape cancels, and a request that is gone says so before the next one shows", async (t) => {
