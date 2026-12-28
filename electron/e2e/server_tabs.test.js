@@ -22,6 +22,13 @@ test.before(async () => {
       return;
     }
     response.setHeader("Content-Type", "text/html");
+    if (request.url === "/links") {
+      response.end(`<!doctype html><div class="message-body message-body--markdown">
+        <a href="https://example.test/guide?q=1#start" target="_blank">Read <strong>this guide</strong></a>
+        <p><a href="/session" target="_blank">Open session</a></p>
+      </div>`);
+      return;
+    }
     // The page keeps the keys that reach it, other than modifiers.
     response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p><aside class="session-sidebar" ${sidebars[request.url] || ""}></aside><script>
       window.keys = [];
@@ -66,6 +73,39 @@ async function launchDesktop(t, names) {
     savedNames: () => JSON.parse(fs.readFileSync(configPath, "utf8")).gateways.map((gateway) => gateway.name)
   };
 }
+
+// Playwright sees the webview but not the elements inside it.
+async function linkPosition(view, selector) {
+  return view.evaluate((webview, selector) => webview.executeJavaScript(`(() => {
+    const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+  })()`), selector);
+}
+
+test("hovering a history or live link previews its destination until the pointer leaves, also in a session window", async (t) => {
+  const { app, window } = await launchDesktop(t, ["links", "office"]);
+  const view = window.locator('webview[src$="/links"]');
+  const preview = () => view.evaluate((webview) => webview.executeJavaScript('document.querySelector(".gripi-link-preview")?.innerText'));
+  await view.hover({ position: await linkPosition(view, "strong") });
+  await expect.poll(preview).toBe("https://example.test/guide?q=1#start");
+  await view.hover({ position: { x: 1, y: 1 } });
+  await expect.poll(preview).toBeFalsy();
+
+  const opened = app.waitForEvent("window");
+  await view.click({ position: await linkPosition(view, "p a") });
+  const popup = await opened;
+  await popup.waitForURL(`${serverUrl}/session`);
+  await popup.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<a href="/live">Live link</a>'));
+  await popup.getByText("Live link").hover();
+  const status = popup.locator(".gripi-link-preview");
+  await expect(status).toHaveText(`${serverUrl}/live`);
+  await expect(status).toHaveCSS("pointer-events", "none");
+  const box = await status.boundingBox();
+  assert.equal(box.x, 0);
+  assert.equal(box.y + box.height, await popup.evaluate(() => innerHeight));
+  await popup.mouse.move(1, 1);
+  await expect(status).toBeHidden();
+});
 
 test("dragging a tab moves its server and saves the order", async (t) => {
   const { window, tab, savedNames } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
