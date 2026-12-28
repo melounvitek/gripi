@@ -15,6 +15,8 @@ WebView has no `Notification` or `PushManager`, so the app subscribes through [U
 
 The page's bell stays the only switch. The app shows every push of Gripi's notification types: the gateway already skips replies in sessions that are read or focused, and the app couldn't tell a push's session reliably, as a completed reply's push has no `session`.
 
+A `gripi-sudo-auto:` notification offers **Deny**. Its immutable action reaches a private receiver, which posts the notification tag to `/sudo/cancel` on the configured server with its WebView profile’s cookies, without following redirects. The gateway still checks ownership. The tag can’t approve a command. The receiver replaces the notification with the outcome, keeping tap-to-open.
+
 ## The bridge
 
 `public/assets/web_push.js` is the page's side of the bridge, and `Push.kt` the app's. The app adds `window.gripiAndroid` with `WebViewCompat.addWebMessageListener`, for the server's exact origin and the main frame only, whereas `addJavascriptInterface` would give it to every frame of any origin. It is a bridge of its own rather than the desktop app's `gripiElectron`, which would bring the desktop's update banner and `window.open` with it.

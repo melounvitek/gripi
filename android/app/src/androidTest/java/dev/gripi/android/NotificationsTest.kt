@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -18,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +58,24 @@ class NotificationsTest : AppHarness() {
 
         eventually { assertEquals(setOf(listOf("office", "Fix tests", "Done again"), listOf("jb-mac", "Deploy", "Deployed")), shown().toSet()) }
         assertTrue(notifications().all { it.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0 })
+    }
+
+    @Test
+    fun denyFromTheNotificationCancelsOnItsServerWithoutOpeningThePage() {
+        val office = stub("office")
+        val mac = stub("mac")
+        office.pages["/sudo/cancel"] = """{"ok":true}"""
+        saveServers(Server("office", "office", office.url), Server("mac", "mac", mac.url))
+        val tag = "gripi-sudo-auto:${"a".repeat(32)}"
+        push("office", """{"type":"gripi-notification","title":"Setup","body":"sudo auto-run: true","plain":true,"tag":"$tag","url":"${mac.url}"}""")
+        val deny = eventually { notifications().single().notification.actions.single() }
+        assertEquals("Deny", deny.title.toString())
+        deny.actionIntent.send()
+        assertThrows(PendingIntent.CanceledException::class.java) { deny.actionIntent.send() }
+        eventually { assertTrue(shown().single().last()!!.startsWith("Denied")) }
+        assertTrue(notifications().single().notification.actions.isNullOrEmpty())
+        assertEquals(listOf("POST /sudo/cancel id=gripi-sudo-auto%3A${"a".repeat(32)}"), office.sent)
+        assertTrue(mac.paths.isEmpty())
     }
 
     @Test

@@ -385,7 +385,10 @@
     .sudo-prompt-remember input { margin: 0; accent-color: var(--gold); }
     .sudo-prompt-error { margin: 0; color: var(--danger); }
     .sudo-prompt-actions { padding-left: var(--text-inset); }
-    .sudo-prompt-actions .sudo-prompt-run { color: var(--gold); font-weight: 700; }
+    .sudo-prompt:not([data-countdown]) .sudo-prompt-run { color: var(--gold); font-weight: 700; }
+    .sudo-prompt[data-countdown] .sudo-prompt-expiry { color: var(--gold); font-size: inherit; font-weight: 700; }
+    .sudo-prompt[data-countdown] [data-sudo-cancel] { order: -2; color: var(--danger); font-weight: 700; }
+    .sudo-prompt[data-countdown] .picker-separator { order: -1; }
     /* 16px keeps iOS from zooming into the field. */
     @media (max-width: 760px), (pointer: coarse) { .sudo-prompt-field input { min-height: 2.75rem; font-size: 16px; } .sudo-prompt-remember { min-height: 2.75rem; } }
     /* Like the sudo prompt, moving to a worker or back, or losing it, takes the editor's place: gold rules while it moves, red when it needs an answer. */

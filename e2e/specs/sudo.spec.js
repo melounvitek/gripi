@@ -251,15 +251,16 @@ test("a prompt that goes away as the run ends keeps the rest of the password out
 });
 
 // Last of the session's, which the gateway remembers the password for afterwards.
-test("a remembered password needs only approval for the session's next command", async ({ page, isMobile }) => {
+test("a remembered password counts down live and after reload, even with the page closed", async ({ page, isMobile }) => {
   test.skip(isMobile, "Keyboard flow");
+  test.setTimeout(40000);
   const session = await openSession(page, "sudo", sessions.sudo);
   const prompt = sudoPrompt(page);
   const first = gripiSudo(session, ["false"]);
   const password = prompt.getByLabel("password");
   await password.fill("remembered password");
   await password.press("Tab");
-  const remember = prompt.getByLabel("remember for 15 minutes");
+  const remember = prompt.getByRole("checkbox", { name: /remember.*auto-run.*10s.*15 minutes/ });
   await expect(remember).toBeFocused();
   await remember.press("Space");
   await remember.press("Enter");
@@ -271,14 +272,25 @@ test("a remembered password needs only approval for the session's next command",
   await expect(prompt.locator("[data-sudo-remembered]")).toHaveText("passwordremembered");
   await expect(passwordField(page)).toBeHidden();
   await expect(remember).toBeHidden();
-  const run = prompt.getByRole("button", { name: "run as root" });
-  await expect(run).toBeFocused();
-  await run.press("Enter");
+  await expect(prompt.getByText(/runs as root in \d+s/)).toBeVisible();
+  await expect(prompt.getByRole("button", { name: "deny" })).toBeFocused();
+  await prompt.screenshot({ path: test.info().outputPath("sudo-countdown.png") });
+  await prompt.getByRole("button", { name: "run now" }).click();
   await expect(prompt).toBeHidden();
   expect(await second.ended).toMatchObject({ code: 0, stdout: "second\n" });
   const hash = createHash("sha256").update("remembered password").digest("hex");
   // One validation, then the two approved commands.
   expect((await readFile(process.env.GRIPI_E2E_SUDO_HASHES, "utf8")).split("\n").filter((line) => line === hash)).toHaveLength(3);
+
+  const denied = gripiSudo(session, ["echo", "denied"]);
+  await expect(prompt.getByText("echo denied")).toBeVisible();
+  await page.route("**/events?*", (route) => route.abort());
+  await page.reload();
+  await expect(prompt.getByText(/runs as root in \d+s/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await denied.ended).toMatchObject({ code: 1, stdout: "" });
+  await page.close();
+  expect(await gripiSudo(session, ["echo", "away"]).ended).toMatchObject({ code: 0, stdout: "away\n" });
 });
 
 test("the desktop app notifies of a request in a session that you aren't looking at, also when the sidebar doesn't list it", async ({ page, isMobile }) => {
@@ -335,4 +347,23 @@ test("a phone cancels with one tap on actions big enough to tap", async ({ page,
   await cancel.tap();
   await expect(prompt).toBeHidden();
   expect(await ended).toMatchObject({ code: 1, stdout: "" });
+});
+
+test("a phone denies or runs a countdown on the first tap", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Touch flow");
+  const session = await openSession(page, "sudo-mobile", sessions.sudoMobile);
+  const prompt = sudoPrompt(page);
+  const first = gripiSudo(session, ["true"]);
+  await passwordField(page).fill("secret");
+  await prompt.getByRole("checkbox").tap();
+  await prompt.getByRole("button", { name: "run as root" }).tap();
+  expect((await first.ended).code).toBe(0);
+  const denied = gripiSudo(session, ["echo", "never"]);
+  await expect(prompt.getByText("echo never")).toBeVisible();
+  await prompt.screenshot({ path: test.info().outputPath("sudo-touch.png") });
+  await prompt.getByRole("button", { name: "deny" }).tap();
+  expect(await denied.ended).toMatchObject({ code: 1, stdout: "" });
+  const run = gripiSudo(session, ["echo", "now"]);
+  await prompt.getByRole("button", { name: "run now" }).tap();
+  expect(await run.ended).toMatchObject({ code: 0, stdout: "now\n" });
 });

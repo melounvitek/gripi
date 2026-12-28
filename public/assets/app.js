@@ -3921,6 +3921,9 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
+  if (event.key === "Escape" && !event.defaultPrevented && sudoPromptController.shown && sudoPromptController.runAt) {
+    sudoPromptController.keydown(event);
+  }
   if (event.key === "Escape" && !event.defaultPrevented && confirmOrStopRunningTask(event)) return;
 
   if (event.key === "Control") {

@@ -41,6 +41,10 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  if (event.action === "deny") {
+    event.waitUntil(self.gripiDenySudo(event.notification, self));
+    return;
+  }
   const url = event.notification.data?.url || "/";
   event.waitUntil((async () => {
     const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

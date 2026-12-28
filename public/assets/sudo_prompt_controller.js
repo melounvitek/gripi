@@ -1,6 +1,7 @@
 // How long the prompt says that its request is gone before it closes.
 const GONE_NOTICE_MS = 3000;
-const REMEMBER_PASSWORD_KEY = "gripi:sudo-remember-password";
+// The old password-only preference didn't authorize automatic commands.
+const REMEMBER_PASSWORD_KEY = "gripi:sudo-auto-run";
 
 // Owns Gripi's own prompt for the password of a 'gripi sudo' request, which takes the editor's place while the session
 // has a pending request. The password lives only in the prompt's field, which every way out of the prompt clears.
@@ -40,7 +41,9 @@ export class SudoPromptController {
       remember: prompt.querySelector("[data-sudo-remember]"),
       remembered: prompt.querySelector("[data-sudo-remembered]"),
       error: prompt.querySelector("[data-sudo-error]"),
-      run: prompt.querySelector("[data-sudo-run]")
+      run: prompt.querySelector("[data-sudo-run]"),
+      cancel: prompt.querySelector("[data-sudo-cancel]"),
+      hint: prompt.querySelector("[data-sudo-hint]")
     } : null;
     if (!this.elements) return;
     prompt.addEventListener("keydown", (event) => this.keydown(event));
@@ -52,7 +55,7 @@ export class SudoPromptController {
       } catch (_error) {}
     });
     this.elements.run.addEventListener("click", () => this.answer());
-    prompt.querySelector("[data-sudo-cancel]").addEventListener("click", () => this.cancel());
+    this.elements.cancel.addEventListener("click", () => this.cancel());
   }
 
   get shown() {
@@ -62,6 +65,10 @@ export class SudoPromptController {
   // Takes the session's pending requests, from its page or its live events, and shows the oldest.
   update(requests) {
     this.requests = Array.isArray(requests) ? requests : [];
+    // Countdown times come from the gateway. A later, slower poll must not add time.
+    const first = this.requests[0];
+    const offset = first?.server_now ? Date.parse(first.server_now) - Date.now() : 0;
+    this.gatewayOffset = first?.server_now && first.id === this.request?.id ? Math.max(this.gatewayOffset, offset) : offset;
     this.render();
   }
 
@@ -82,11 +89,11 @@ export class SudoPromptController {
 
   render(answered = false) {
     if (!this.elements || this.closing) return;
-    const now = Date.now();
+    const now = Date.now() + this.gatewayOffset;
     const request = this.requests.find((each) => !this.finished.has(each.id) && Date.parse(each.expires_at) > now) || null;
     if (request?.id === this.request?.id) {
       // Gripi may forget the password while its request shows.
-      if (request) this.showRemembered(!!request.remembered);
+      if (request) this.showRemembered(!!request.remembered, request.run_at);
       return;
     }
     const { prompt, form, command, cwd, workerTerm, worker, password, remember, run, error } = this.elements;
@@ -115,33 +122,44 @@ export class SudoPromptController {
     // The box keeps the choice that the user last made in this browser.
     remember.checked = false;
     try { remember.checked = this.window.localStorage.getItem(REMEMBER_PASSWORD_KEY) === "true"; } catch (_error) {}
-    this.showRemembered(!!request.remembered);
     this.ticker = setInterval(() => this.tick(), 1000);
-    this.tick();
+    this.showRemembered(!!request.remembered, request.run_at);
     // The first tick may already find it expired and show the next one.
-    if (focus && this.request === request) (request.remembered ? run : password).focus({ preventScroll: true });
+    const initial = this.runAt ? this.elements.cancel : request.remembered ? run : password;
+    if (focus && this.request === request) initial.focus({ preventScroll: true });
   }
 
-  // With a password that Gripi remembers, the user only approves the command.
-  showRemembered(remembered) {
-    const { passwordField, rememberField, remembered: note } = this.elements;
+  showRemembered(remembered, runAt) {
+    const { prompt, passwordField, rememberField, remembered: note, run, cancel, hint } = this.elements;
     if (remembered) this.clearPassword();
     passwordField.hidden = rememberField.hidden = remembered;
     note.hidden = !remembered;
+    this.runAt = remembered && Date.parse(runAt);
+    prompt.toggleAttribute("data-countdown", !!this.runAt);
+    cancel.textContent = this.runAt ? "deny" : "cancel";
+    run.textContent = this.runAt ? "run now" : "run as root";
+    hint.textContent = this.runAt ? "esc deny" : "enter run · esc cancel";
+    this.tick();
   }
 
   tick() {
-    const left = Math.ceil((Date.parse(this.request.expires_at) - Date.now()) / 1000);
+    const now = Date.now() + this.gatewayOffset;
+    const left = Math.ceil((Date.parse(this.request.expires_at) - now) / 1000);
     if (left <= 0) {
       this.finished.add(this.request.id);
       this.render();
+      return;
+    }
+    if (this.runAt) {
+      const seconds = Math.ceil((this.runAt - now) / 1000);
+      this.elements.expiry.textContent = seconds > 0 ? `runs as root in ${seconds}s` : "deadline reached";
       return;
     }
     this.elements.expiry.textContent = `expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   }
 
   keydown(event) {
-    if (event.isComposing) return;
+    if (event.isComposing || (this.runAt && this.closing)) return;
     if (event.key === "Escape") {
       // Also keeps Escape from stopping the agent.
       event.preventDefault();
@@ -155,7 +173,7 @@ export class SudoPromptController {
   answer() {
     const password = this.elements.password.value;
     this.clearPassword();
-    return this.send("/sudo/answer", this.elements.remember.checked ? { password, remember: "1" } : { password });
+    return this.send("/sudo/answer", password && this.elements.remember.checked ? { password, auto_run: "1" } : { password });
   }
 
   cancel() {
