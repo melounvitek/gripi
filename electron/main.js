@@ -428,6 +428,16 @@ function installGatewayNavigationGuard(guestContents, allowedOrigin, partition) 
     guestContents.send("gateway:link-preview", safeExternalUrl(url) ? url : "");
   });
 
+  guestContents.on("context-menu", (_event, { linkURL, linkText, menuSourceType }) => {
+    if (menuSourceType !== "mouse" || !safeExternalUrl(linkURL)) return;
+
+    Menu.buildFromTemplate([
+      { label: "Open in Browser", click: () => openExternalUrl(linkURL) },
+      { label: "Copy URL", click: () => clipboard.writeText(linkURL) },
+      { label: "Copy Link Text", enabled: Boolean(linkText), click: () => clipboard.writeText(linkText) }
+    ]).popup({ window: BrowserWindow.fromWebContents(guestContents) });
+  });
+
   guestContents.setWindowOpenHandler(({ url }) => {
     if (sameOrigin(url, allowedOrigin)) return openSameOriginPopupWindow(url, allowedOrigin, partition);
 
