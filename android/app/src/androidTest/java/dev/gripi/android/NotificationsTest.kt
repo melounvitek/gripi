@@ -59,6 +59,23 @@ class NotificationsTest : AppHarness() {
     }
 
     @Test
+    fun denyFromTheNotificationCancelsOnItsServerWithoutOpeningThePage() {
+        val office = stub("office")
+        val mac = stub("mac")
+        office.pages["/sudo/cancel"] = """{"ok":true}"""
+        saveServers(Server("office", "office", office.url), Server("mac", "mac", mac.url))
+        val tag = "gripi-sudo-auto:${"a".repeat(32)}"
+        push("office", """{"type":"gripi-notification","title":"Setup","body":"sudo auto-run: true","plain":true,"tag":"$tag","url":"${mac.url}"}""")
+        val deny = eventually { notifications().single().notification.actions.single() }
+        assertEquals("Deny", deny.title.toString())
+        deny.actionIntent.send()
+        eventually { assertTrue(shown().single().last()!!.startsWith("Denied")) }
+        assertTrue(notifications().single().notification.actions.isNullOrEmpty())
+        assertEquals(listOf("POST /sudo/cancel id=gripi-sudo-auto%3A${"a".repeat(32)}"), office.sent)
+        assertTrue(mac.paths.isEmpty())
+    }
+
+    @Test
     fun onlyGripisNotificationsFromConfiguredServersShow() {
         saveServers(Server("office", "office", "http://localhost:1/"))
 

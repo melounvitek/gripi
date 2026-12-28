@@ -228,6 +228,15 @@ func (requests *sudoRequests) inSession(session string) *sudoRequest {
 func (requests *sudoRequests) cancel(id string, allowed func(session string) bool) bool {
 	requests.mu.Lock()
 	defer requests.mu.Unlock()
+	// A push carries only the notification tag, never the ID that /sudo/answer accepts.
+	if strings.HasPrefix(id, "gripi-sudo-auto:") {
+		for _, request := range requests.pending {
+			if request.view.RunAt != nil && notificationTag("sudo-auto", request.view.ID) == id {
+				id = request.view.ID
+				break
+			}
+		}
+	}
 	request, pending := requests.pending[id]
 	if !pending || !allowed(request.view.Session) {
 		return false
@@ -516,8 +525,15 @@ func (app *application) notifySudo(view sudoRequestView) {
 		}
 		return app.notificationPresence.Focused(presenceOwner, view.Session)
 	})
-	// The command shows as it is.
-	app.notifyAtOnce(owners, view.Session, view.ID, "sudo", "sudo: "+view.Display)
+	kind, body := view.notification()
+	app.notifyAtOnce(owners, view.Session, view.ID, kind, body)
+}
+
+func (view sudoRequestView) notification() (kind, body string) {
+	if view.RunAt != nil {
+		return "sudo-auto", "sudo auto-run: " + view.Display
+	}
+	return "sudo", "sudo: " + view.Display
 }
 
 // notifyAtOnce sends owners a notification of a request in session, of the kind given, at once, unlike of a reply, and

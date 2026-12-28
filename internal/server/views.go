@@ -395,7 +395,8 @@ func (app *application) preparePage(request *http.Request, includeConversation b
 	for _, session := range all {
 		listed[session.Path] = true
 		if request, ok := pendingSudo[session.Path]; ok {
-			sudoNotifications = append(sudoNotifications, sudoNotification{Tag: notificationTag("sudo", request.ID), Session: session.Path, Title: session.DisplayName, Body: agent.NotificationBody("sudo: " + request.Display)})
+			kind, body := request.notification()
+			sudoNotifications = append(sudoNotifications, sudoNotification{Tag: notificationTag(kind, request.ID), Session: session.Path, Title: session.DisplayName, Body: agent.NotificationBody(body)})
 		}
 	}
 	view.SudoNotificationsJSON = jsonData(sudoNotifications)

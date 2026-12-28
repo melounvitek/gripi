@@ -59,6 +59,44 @@ test("a plain push shows its body as it is, such as the command of a sudo reques
   assert.equal(shown[0][1].body, "sudo: find /srv -name \"*secret*\" -exec echo `id` <b> {} +");
 });
 
+test("only auto-run pushes offer Deny, with tap to open when actions aren't supported", async () => {
+  const shown = [];
+  const worker = fakeWorker(shown, []);
+  worker.Notification = { maxActions: 1 };
+  const data = { type: "gripi-notification", plain: true, url: "/?session=s", body: "sudo auto-run: true", tag: `gripi-sudo-auto:${"a".repeat(32)}` };
+  await globalThis.gripiDisplayPushNotification(data, worker);
+  assert.deepEqual(shown[0][1].actions, [{ action: "deny", title: "Deny" }]);
+  assert.deepEqual(shown[0][1].data, { url: data.url });
+  await globalThis.gripiDisplayPushNotification({ ...data, tag: "gripi-sudo:manual" }, worker);
+  assert.equal(shown[1][1].actions, undefined);
+  worker.Notification.maxActions = 0;
+  await globalThis.gripiDisplayPushNotification(data, worker);
+  assert.equal(shown[2][1].actions, undefined);
+  assert.deepEqual(shown[2][1].data, { url: data.url });
+});
+
+test("Deny posts only the notification tag to the gateway and reports only confirmed denials", async () => {
+  const shown = [];
+  const worker = fakeWorker(shown, []);
+  const notification = { tag: `gripi-sudo-auto:${"a".repeat(32)}`, title: "Server", body: "sudo auto-run: true", data: { url: "/?session=s" } };
+  const sent = [];
+  const replies = [Response.json({ ok: true }), Response.json({}, { status: 409 }), new Response("login"), null];
+  worker.fetch = async (url, options) => {
+    sent.push([url, options.method, options.redirect, options.body.toString()]);
+    const response = replies.shift();
+    if (!response) throw new Error("offline");
+    return response;
+  };
+  for (const result of ["Denied", "No longer pending", "Denial not confirmed", "Denial not confirmed"]) {
+    await globalThis.gripiDenySudo(notification, worker);
+    assert.deepEqual(sent.at(-1), ["/sudo/cancel", "POST", "error", `id=${encodeURIComponent(notification.tag)}`]);
+    const outcome = shown.at(-1)[1];
+    assert.ok(outcome.body.startsWith(result));
+    assert.equal(outcome.actions, undefined);
+    assert.deepEqual(outcome.data, notification.data);
+  }
+});
+
 test("the gateway's name, which its service worker knows, leads each notification's title", async () => {
   const shown = [];
   const worker = { ...fakeWorker(shown, []), gripiInstanceName: "office" };

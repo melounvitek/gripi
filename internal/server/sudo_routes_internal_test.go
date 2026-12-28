@@ -82,6 +82,34 @@ func TestSudoRequestNotifiesAtOnceUnlessTheSessionIsFocused(t *testing.T) {
 	}
 	stop()
 
+	// A countdown sends a denial-only tag, not the ID that Run now accepts.
+	requests := &handler.app.sudoRequests
+	requests.mu.Lock()
+	requests.remember(sudoTarget{session: other}, []byte("secret")).confirmed = true
+	requests.mu.Unlock()
+	stop = ask(other, "echo", "away")
+	defer stop()
+	auto := next()
+	tag := auto["tag"].(string)
+	prompt := requests.of(other)[0]
+	packed, _ := json.Marshal(auto)
+	if auto["body"] != "sudo auto-run: echo away" || !strings.HasPrefix(tag, "gripi-sudo-auto:") || strings.Contains(string(packed), prompt.ID) {
+		t.Fatalf("auto-run notification = %v", auto)
+	}
+	if requests.cancel(tag, func(string) bool { return false }) {
+		t.Fatal("an unrelated owner denied a request")
+	}
+	post := func(path string) int {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "http://example.com"+path, strings.NewReader(url.Values{"id": {tag}}.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		handler.ServeHTTP(response, request)
+		return response.Code
+	}
+	if post("/sudo/answer") != http.StatusConflict || post("/sudo/cancel") != http.StatusOK || post("/sudo/cancel") != http.StatusConflict {
+		t.Fatal("the notification must only deny the pending command, once")
+	}
+
 	// sudo asking again after a wrong password notifies too.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

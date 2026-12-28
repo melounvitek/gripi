@@ -37,6 +37,25 @@
     return shown.includes(targetSession);
   }
 
+  const sudoCountdown = /^gripi-sudo-auto:[a-f0-9]{32}$/;
+
+  scope.gripiDenySudo = async function denySudo(notification, worker) {
+    if (!sudoCountdown.test(notification.tag)) return;
+    let result = "Denial not confirmed — may have run";
+    try {
+      const response = await worker.fetch("/sudo/cancel", {
+        method: "POST", redirect: "error", body: new URLSearchParams({ id: notification.tag }),
+        headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000)
+      });
+      if (response.status === 409) result = "No longer pending — may have run";
+      else if (response.ok && (await response.json()).ok === true) result = "Denied";
+    } catch (_error) {}
+    await worker.registration.showNotification(notification.title, {
+      body: `${result}: ${notification.body}`, tag: notification.tag, data: notification.data,
+      icon: notification.icon, badge: notification.badge
+    });
+  };
+
   scope.gripiDisplayPushNotification = async function displayPushNotification(data, worker) {
     if (await targetSessionFocused(data, worker)) return false;
 
@@ -44,6 +63,7 @@
     const title = data.title || "Gripi";
     // Tells apart the notifications of several gateways, which /service-worker.js names.
     await worker.registration.showNotification(worker.gripiInstanceName ? `[${worker.gripiInstanceName}] ${title}` : title, {
+      ...(sudoCountdown.test(data.tag) && worker.Notification?.maxActions > 0 ? { actions: [{ action: "deny", title: "Deny" }] } : {}),
       body: data.plain ? data.body : scope.gripiNotificationReplyPreview(data.body || "Notifications are working."),
       tag: data.tag || (test ? "gripi-notification-test" : "gripi-notification"),
       renotify: false,
