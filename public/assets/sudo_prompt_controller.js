@@ -125,8 +125,7 @@ export class SudoPromptController {
     this.ticker = setInterval(() => this.tick(), 1000);
     this.showRemembered(!!request.remembered, request.run_at);
     // The first tick may already find it expired and show the next one.
-    const initial = this.runAt ? this.elements.cancel : request.remembered ? run : password;
-    if (focus && this.request === request) initial.focus({ preventScroll: true });
+    if (focus && this.request === request) (request.remembered ? run : password).focus({ preventScroll: true });
   }
 
   showRemembered(remembered, runAt) {
@@ -164,6 +163,10 @@ export class SudoPromptController {
       // Also keeps Escape from stopping the agent.
       event.preventDefault();
       this.cancel();
+    } else if (this.runAt && event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      const { run, cancel } = this.elements;
+      event.preventDefault();
+      (event.target === run ? cancel : run).focus();
     } else if (event.key === "Enter" && (event.target === this.elements.password || event.target === this.elements.remember)) {
       event.preventDefault();
       this.answer();
