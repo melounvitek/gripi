@@ -22,6 +22,15 @@ test.before(async () => {
       return;
     }
     response.setHeader("Content-Type", "text/html");
+    if (request.url === "/links") {
+      response.end(`<!doctype html><div class="message-body message-body--markdown">
+        <a href="https://example.test/guide?q=1#start" target="_blank">Read <strong>this guide</strong></a>
+        <p><a href="/session" target="_blank">Open session</a></p>
+        <a href="mailto:test@example.test">Email</a>
+        <aside class="session-row" oncontextmenu="event.preventDefault()"><a href="/sidebar">Sidebar</a></aside>
+      </div>`);
+      return;
+    }
     // The page keeps the keys that reach it, other than modifiers.
     response.end(`<!doctype html><title>${request.url}</title><p>${request.url}</p><aside class="session-sidebar" ${sidebars[request.url] || ""}></aside><script>
       window.keys = [];
@@ -66,6 +75,44 @@ async function launchDesktop(t, names) {
     savedNames: () => JSON.parse(fs.readFileSync(configPath, "utf8")).gateways.map((gateway) => gateway.name)
   };
 }
+
+// Playwright sees the webview but not the elements inside it.
+async function linkPosition(view, selector) {
+  return view.evaluate((webview, selector) => webview.executeJavaScript(`(() => {
+    const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+  })()`), selector);
+}
+
+async function openSessionWithLiveLink(app, view) {
+  const opened = app.waitForEvent("window");
+  await view.click({ position: await linkPosition(view, "p a") });
+  const popup = await opened;
+  await popup.waitForURL(`${serverUrl}/session`);
+  await popup.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<a href="/live">Live link</a>'));
+  return popup;
+}
+
+test("hovering a history or live link previews its destination until the pointer leaves, also in a session window", async (t) => {
+  const { app, window } = await launchDesktop(t, ["links", "office"]);
+  const view = window.locator('webview[src$="/links"]');
+  const preview = () => view.evaluate((webview) => webview.executeJavaScript('document.querySelector(".gripi-link-preview")?.innerText'));
+  await view.hover({ position: await linkPosition(view, "strong") });
+  await expect.poll(preview).toBe("https://example.test/guide?q=1#start");
+  await view.hover({ position: await linkPosition(view, 'a[href^="mailto:"]') });
+  await expect.poll(preview).toBeFalsy();
+
+  const popup = await openSessionWithLiveLink(app, view);
+  await popup.getByText("Live link").hover();
+  const status = popup.locator(".gripi-link-preview");
+  await expect(status).toHaveText(`${serverUrl}/live`);
+  await expect(status).toHaveCSS("pointer-events", "none");
+  const box = await status.boundingBox();
+  assert.equal(box.x, 0);
+  assert.equal(box.y + box.height, await popup.evaluate(() => innerHeight));
+  await popup.mouse.move(1, 1);
+  await expect(status).toBeHidden();
+});
 
 test("dragging a tab moves its server and saves the order", async (t) => {
   const { window, tab, savedNames } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
@@ -196,25 +243,62 @@ test("a server added by its URL alone is named after its instance name, or its a
   assert.deepEqual(savedNames(), ["office", "jb-mac", "devbox", address]);
 });
 
-test("right-clicking a tab offers to rename, reload, copy, open in a browser or remove its server", async (t) => {
-  const { app, window, tab, savedNames, fileMenu } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
-  // A native menu has no page to click in, so the test takes the menu that pops up and clicks its items itself.
+// A native menu has no page to click in, so take the menu that pops up and click its items directly.
+async function captureMenus(app) {
   await app.evaluate(({ Menu, shell }) => {
-    Menu.prototype.popup = function () {
-      globalThis.tabMenu = this;
+    globalThis.menuCount = 0;
+    Menu.prototype.popup = function ({ window }) {
+      globalThis.menuCount++;
+      globalThis.menu = this;
+      globalThis.menuWindow = window.webContents.getURL();
     };
     shell.openExternal = async (url) => {
       globalThis.openedUrl = url;
     };
   });
+  return (label) => app.evaluate((_electron, label) => globalThis.menu.items.find((item) => item.label === label).click(), label);
+}
+
+test("right-clicking web links opens a native menu in tabs and session windows without intercepting left-clicks", async (t) => {
+  const { app, window } = await launchDesktop(t, ["links", "office"]);
+  const choose = await captureMenus(app);
+  const view = window.locator('webview[src$="/links"]');
+  const rightClick = async (selector) => view.click({ button: "right", position: await linkPosition(view, selector) });
+  await rightClick("aside a");
+  await rightClick('a[href^="mailto:"]');
+  await rightClick("strong");
+  await expect.poll(() => app.evaluate(() => globalThis.menu?.items.map((item) => item.label))).toEqual(["Open in Browser", "Copy URL", "Copy Link Text"]);
+  assert.equal(await app.evaluate(() => globalThis.menuCount), 1);
+  assert.equal(await app.evaluate(() => globalThis.menuWindow), window.url());
+  await choose("Copy URL");
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), "https://example.test/guide?q=1#start");
+  await choose("Copy Link Text");
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), "Read this guide");
+  await choose("Open in Browser");
+  assert.equal(await app.evaluate(() => globalThis.openedUrl), "https://example.test/guide?q=1#start");
+
+  await app.evaluate(() => delete globalThis.openedUrl);
+  await view.click({ position: await linkPosition(view, "strong") });
+  await expect.poll(() => app.evaluate(() => globalThis.openedUrl)).toBe("https://example.test/guide?q=1#start");
+
+  const popup = await openSessionWithLiveLink(app, view);
+  await popup.getByText("Live link").click({ button: "right" });
+  await expect.poll(() => app.evaluate(() => globalThis.menuWindow)).toBe(popup.url());
+  await choose("Copy URL");
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), `${serverUrl}/live`);
+});
+
+test("right-clicking a tab offers to rename, reload, copy, open in a browser or remove its server", async (t) => {
+  const { app, window, tab, savedNames, fileMenu } = await launchDesktop(t, ["office", "jb-mac", "jb-devbox"]);
+  const clickItem = await captureMenus(app);
   await window.evaluate(() => {
     window.confirm = () => true;
   });
   const choose = async (name, label) => {
-    await app.evaluate(() => delete globalThis.tabMenu);
+    await app.evaluate(() => delete globalThis.menu);
     await tab(name).click({ button: "right" });
-    await expect.poll(() => app.evaluate(() => globalThis.tabMenu?.items.map((item) => item.label))).toEqual(["Rename…", "Reload", "Copy URL", "Open in Browser", "", "Remove…"]);
-    await app.evaluate((_electron, label) => globalThis.tabMenu.items.find((item) => item.label === label).click(), label);
+    await expect.poll(() => app.evaluate(() => globalThis.menu?.items.map((item) => item.label))).toEqual(["Rename…", "Reload", "Copy URL", "Open in Browser", "", "Remove…"]);
+    await clickItem(label);
   };
 
   await choose("jb-mac", "Copy URL");

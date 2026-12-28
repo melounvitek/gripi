@@ -29,7 +29,7 @@ const ROOT_CHECK_THEN = process.platform === "darwin" ? "macOS then asks for an 
 const APP_COMMIT = (app.isPackaged && require("../package.json").gripiCommit) || null;
 const popupWindows = new Set();
 const gatewayWebContents = new Map();
-const downloadHandlerSessions = new WeakSet();
+const configuredSessions = new WeakSet();
 
 let config = null;
 let mainWindow = null;
@@ -422,7 +422,21 @@ function installGatewayNavigationGuard(guestContents, allowedOrigin, partition) 
   gatewayWebContents.set(guestContents.id, { allowedOrigin, gatewayId: gatewayIdFromPartition(partition), partition });
   guestContents.once("destroyed", () => gatewayWebContents.delete(guestContents.id));
   installGatewayPermissionHandlers(partition ? session.fromPartition(partition) : session.defaultSession, allowedOrigin);
-  installGatewayDownloadHandler(partition);
+  configureGatewaySession(guestContents.session);
+
+  guestContents.on("update-target-url", (_event, url) => {
+    guestContents.send("gateway:link-preview", safeExternalUrl(url) ? url : "");
+  });
+
+  guestContents.on("context-menu", (_event, { linkURL, linkText, menuSourceType }) => {
+    if (menuSourceType !== "mouse" || !safeExternalUrl(linkURL)) return;
+
+    Menu.buildFromTemplate([
+      { label: "Open in Browser", click: () => openExternalUrl(linkURL) },
+      { label: "Copy URL", click: () => clipboard.writeText(linkURL) },
+      { label: "Copy Link Text", enabled: Boolean(linkText), click: () => clipboard.writeText(linkText) }
+    ]).popup({ window: BrowserWindow.fromWebContents(guestContents) });
+  });
 
   guestContents.setWindowOpenHandler(({ url }) => {
     if (sameOrigin(url, allowedOrigin)) return openSameOriginPopupWindow(url, allowedOrigin, partition);
@@ -462,11 +476,12 @@ function handleServerShortcut(event, input) {
   event.preventDefault();
 }
 
-function installGatewayDownloadHandler(partition) {
-  const gatewaySession = partition ? session.fromPartition(partition) : session.defaultSession;
-  if (downloadHandlerSessions.has(gatewaySession)) return;
+function configureGatewaySession(gatewaySession) {
+  if (configuredSessions.has(gatewaySession)) return;
 
-  downloadHandlerSessions.add(gatewaySession);
+  configuredSessions.add(gatewaySession);
+  // Session windows share the preview but not the tab's gateway bridge.
+  gatewaySession.registerPreloadScript({ type: "frame", filePath: path.join(__dirname, "link_preview.js") });
   gatewaySession.on("will-download", (_event, item, webContents) => {
     const gateway = gatewayWebContents.get(webContents.id);
     if (!gateway) return;
