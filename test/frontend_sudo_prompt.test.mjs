@@ -209,8 +209,8 @@ test("the countdown follows the gateway deadline and never submits a command", a
   controller.update([pending]);
   assert.equal(expiry.textContent, "runs as root in 8s");
   assert.equal(cancel.textContent, "deny");
-  assert.equal(cancel.focused, true);
   assert.equal(run.textContent, "run now");
+  assert.equal(run.focused, true);
   t.mock.timers.tick(5000);
   controller.update([{ ...pending }]);
   assert.equal(expiry.textContent, "runs as root in 3s");

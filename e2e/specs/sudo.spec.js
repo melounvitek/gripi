@@ -273,20 +273,35 @@ test("a remembered password counts down live and after reload, even with the pag
   await expect(passwordField(page)).toBeHidden();
   await expect(remember).toBeHidden();
   await expect(prompt.getByText(/runs as root in \d+s/)).toBeVisible();
-  await expect(prompt.getByRole("button", { name: "deny" })).toBeFocused();
+  const run = prompt.getByRole("button", { name: "run now" });
+  const deny = prompt.getByRole("button", { name: "deny" });
+  await expect(run).toBeFocused();
   await prompt.screenshot({ path: test.info().outputPath("sudo-countdown.png") });
-  await prompt.getByRole("button", { name: "run now" }).click();
+  for (const key of ["Tab", "Shift+Tab"]) {
+    await page.keyboard.press(key);
+    await expect(deny).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(run).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
   await expect(prompt).toBeHidden();
   expect(await second.ended).toMatchObject({ code: 0, stdout: "second\n" });
   const hash = createHash("sha256").update("remembered password").digest("hex");
   // One validation, then the two approved commands.
   expect((await readFile(process.env.GRIPI_E2E_SUDO_HASHES, "utf8")).split("\n").filter((line) => line === hash)).toHaveLength(3);
 
+  const tabbed = gripiSudo(session, ["echo", "tabbed"]);
+  await expect(run).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  expect(await tabbed.ended).toMatchObject({ code: 1, stdout: "" });
+
   const denied = gripiSudo(session, ["echo", "denied"]);
   await expect(prompt.getByText("echo denied")).toBeVisible();
   await page.route("**/events?*", (route) => route.abort());
   await page.reload();
   await expect(prompt.getByText(/runs as root in \d+s/)).toBeVisible();
+  await expect(run).toBeFocused();
   await page.keyboard.press("Escape");
   expect(await denied.ended).toMatchObject({ code: 1, stdout: "" });
   await page.close();
