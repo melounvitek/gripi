@@ -441,6 +441,25 @@ func TestCoordinatorLeavesUpdatingStateWithUsefulErrorWhenUpdateTimesOut(t *test
 	t.Fatalf("coordinator remained in %+v", coordinator.CachedStatus())
 }
 
+func TestCoordinatorChecksAgainAfterAnUpdateWithNothingToInstall(t *testing.T) {
+	for _, state := range []string{"up_to_date", "blocked"} {
+		t.Run(state, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				updater := &fakeUpdater{result: Result{State: state}, status: Status{State: "available"}}
+				coordinator := NewCoordinator(updater, nil, nil, nil)
+				coordinator.Start()
+				synctest.Wait()
+				if result := coordinator.CachedStatus(); result.State != state {
+					t.Fatalf("update result = %+v", result)
+				}
+				if check := coordinator.Status(t.Context()); check.State != "available" {
+					t.Fatalf("next check = %+v", check)
+				}
+			})
+		})
+	}
+}
+
 func TestCoordinatorReportsTheFailedStepUntilTheUpdateIsRetried(t *testing.T) {
 	failure := &StepFailure{Step: "Check with Pi", ExitStatus: 1, Output: "$ gripi check\nPi exited with status 1"}
 	updater := &fakeUpdater{result: Result{State: "dependency_failed", Message: "The new version failed its check on this machine.", Failure: failure}}
@@ -451,7 +470,7 @@ func TestCoordinatorReportsTheFailedStepUntilTheUpdateIsRetried(t *testing.T) {
 	for coordinator.CachedStatus().State != "dependency_failed" && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if snapshot := coordinator.CachedStatus(); snapshot.Failure != failure {
+	if snapshot := coordinator.Status(t.Context()); snapshot.Failure != failure {
 		t.Fatalf("snapshot = %+v", snapshot)
 	}
 	if retry := coordinator.Start(); retry.State != "updating" || retry.Failure != nil {

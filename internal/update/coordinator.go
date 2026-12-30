@@ -42,7 +42,7 @@ type Coordinator struct {
 	snapshot           Snapshot
 	statusChecking     bool
 	running            bool
-	finished           bool
+	keepFailure        bool
 	restartPending     bool
 	closed             bool
 }
@@ -80,7 +80,7 @@ func (coordinator *Coordinator) Status(requestContext context.Context) Snapshot 
 		coordinator.mu.Unlock()
 		return snapshot
 	}
-	if coordinator.running || coordinator.finished || coordinator.statusChecking {
+	if coordinator.running || coordinator.keepFailure || coordinator.statusChecking {
 		snapshot := coordinator.snapshot
 		coordinator.mu.Unlock()
 		return snapshot
@@ -97,7 +97,7 @@ func (coordinator *Coordinator) Status(requestContext context.Context) Snapshot 
 	result := snapshotFromStatus(status)
 	coordinator.mu.Lock()
 	coordinator.statusChecking = false
-	if requestContext.Err() == nil && !coordinator.running && !coordinator.finished && !coordinator.closed {
+	if requestContext.Err() == nil && !coordinator.running && !coordinator.keepFailure && !coordinator.closed {
 		coordinator.snapshot = result
 	}
 	if requestContext.Err() == nil || coordinator.closed {
@@ -118,7 +118,7 @@ func (coordinator *Coordinator) Start() Snapshot {
 	}
 	active := coordinator.activeSessionCount()
 	coordinator.running = true
-	coordinator.finished = false
+	coordinator.keepFailure = false
 	restart := coordinator.restartPending
 	if active > 0 {
 		coordinator.snapshot = waitingSnapshot(coordinator.snapshot, active)
@@ -391,7 +391,8 @@ func (coordinator *Coordinator) finish(snapshot Snapshot) {
 		coordinator.snapshot = snapshot
 	}
 	coordinator.running = false
-	coordinator.finished = true
+	// Keep installation failures visible until retry, but let later checks discover new commits or a clean checkout.
+	coordinator.keepFailure = snapshot.State != "up_to_date" && snapshot.State != "blocked"
 	coordinator.mu.Unlock()
 }
 
@@ -401,7 +402,7 @@ func (coordinator *Coordinator) finishFailure(err error, reason string) {
 		coordinator.snapshot = failureSnapshot(coordinator.snapshot, err, reason)
 	}
 	coordinator.running = false
-	coordinator.finished = true
+	coordinator.keepFailure = true
 	coordinator.mu.Unlock()
 }
 
