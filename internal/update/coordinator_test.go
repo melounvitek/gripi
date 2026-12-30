@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -441,11 +442,47 @@ func TestCoordinatorLeavesUpdatingStateWithUsefulErrorWhenUpdateTimesOut(t *test
 	t.Fatalf("coordinator remained in %+v", coordinator.CachedStatus())
 }
 
+func TestCoordinatorDoesNotRetryAFailedRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		updater := &fakeUpdater{result: Result{State: "rollback_failed"}}
+		coordinator := NewCoordinator(updater, nil, nil, nil)
+		coordinator.Start()
+		synctest.Wait()
+		if retry := coordinator.Start(); retry.State != "rollback_failed" {
+			t.Fatalf("retry = %+v", retry)
+		}
+		synctest.Wait()
+		if updater.updateCalls != 1 {
+			t.Fatalf("updates = %d", updater.updateCalls)
+		}
+	})
+}
+
+func TestCoordinatorQueuesOnlyTheRestartAfterInstallation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		updater := &fakeUpdater{result: Result{State: "updated", Status: Status{TargetSHA: "bbb"}}}
+		active := 0
+		coordinator := NewCoordinator(updater, func(context.Context) error { return errors.New("restart failed") }, func() int { return active }, nil)
+		defer coordinator.Close(t.Context())
+		coordinator.restartDelay = 0
+		coordinator.Start()
+		synctest.Wait()
+		active = 1
+		retry := coordinator.Start()
+		synctest.Wait()
+		for _, snapshot := range []Snapshot{retry, coordinator.CachedStatus()} {
+			if snapshot.State != "waiting" || snapshot.Reason == nil || *snapshot.Reason != "restart" || snapshot.Message == nil || !strings.Contains(*snapshot.Message, "before restarting") {
+				t.Fatalf("queued restart = %+v", snapshot)
+			}
+		}
+	})
+}
+
 func TestCoordinatorChecksAgainAfterAnUpdateWithNothingToInstall(t *testing.T) {
-	for _, state := range []string{"up_to_date", "blocked"} {
+	for _, state := range []string{"up_to_date", "blocked", "error"} {
 		t.Run(state, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				updater := &fakeUpdater{result: Result{State: state}, status: Status{State: "available"}}
+				updater := &fakeUpdater{result: Result{State: state, Status: Status{State: state}}, status: Status{State: "available"}}
 				coordinator := NewCoordinator(updater, nil, nil, nil)
 				coordinator.Start()
 				synctest.Wait()

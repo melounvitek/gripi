@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/melounvitek/gripi/internal/update"
 )
 
 const updateHelp = `Usage:
@@ -22,7 +24,7 @@ waits for installation, not for the gateway to come back. Only bin/start or
 
 type updateStatus struct {
 	State, Reason, Message, CurrentSHA, TargetSHA string
-	Failure                                       *struct{ Output string }
+	Failure                                       *update.StepFailure
 }
 
 func updateGateway(arguments []string, _ io.Reader, stdout, stderr io.Writer) int {
@@ -59,7 +61,11 @@ func updateGateway(arguments []string, _ io.Reader, stdout, stderr io.Writer) in
 	case "available":
 		fmt.Fprintf(stdout, "%s (%s → %s). Run 'gripi update' to install.\n", status.Message, status.CurrentSHA, status.TargetSHA)
 	case "waiting":
-		fmt.Fprintln(stdout, "Update queued.", status.Message)
+		if status.Reason == "restart" {
+			fmt.Fprintf(stdout, "Installed %s. Restart queued. %s\n", status.TargetSHA, status.Message)
+		} else {
+			fmt.Fprintln(stdout, "Update queued.", status.Message)
+		}
 	case "updating":
 		fmt.Fprintln(stdout, "Update in progress.")
 	case "restarting":
@@ -71,10 +77,13 @@ func updateGateway(arguments []string, _ io.Reader, stdout, stderr io.Writer) in
 			status.Message = fmt.Sprintf("unexpected update state %q", status.State)
 		}
 		if status.Reason == "restart" {
-			status.Message = "gateway restart failed: " + status.Message
+			status.Message = fmt.Sprintf("Installed %s, but gateway restart failed: %s", status.TargetSHA, status.Message)
 		}
-		if status.Failure != nil {
-			status.Message += "\n" + status.Failure.Output
+		if step := status.Failure; step != nil {
+			if step.TimedOut {
+				status.Message += "\n" + step.Step + " timed out"
+			}
+			status.Message += "\n" + step.Output
 		}
 		return failure(stderr, "update", errors.New(status.Message))
 	}

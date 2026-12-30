@@ -20,7 +20,9 @@ func TestUpdateUsesTheRunningGateway(t *testing.T) {
 		{name: "install", first: `{"state":"updating"}`, poll: `{"state":"restarting","targetSha":"bbb"}`, want: "Installed bbb"},
 		{name: "current", first: `{"state":"updating"}`, poll: `{"state":"up_to_date","currentSha":"aaa"}`, want: "up to date (aaa)"},
 		{name: "build failed", first: `{"state":"updating"}`, poll: `{"state":"dependency_failed","message":"Build failed","failure":{"output":"undefined: rpc.Start"}}`, fails: true, want: "Build failed\nundefined: rpc.Start"},
-		{name: "restart failed", first: `{"state":"error","reason":"restart","message":"permission denied"}`, fails: true, want: "permission denied"},
+		{name: "build timeout", first: `{"state":"dependency_failed","message":"Build failed","failure":{"step":"Build","timedOut":true,"output":"$ go build"}}`, fails: true, want: "Build timed out\n$ go build"},
+		{name: "restart failed", first: `{"state":"error","reason":"restart","targetSha":"bbb","message":"permission denied"}`, fails: true, want: "Installed bbb, but gateway restart failed: permission denied"},
+		{name: "restart queued", first: `{"state":"waiting","reason":"restart","targetSha":"bbb"}`, want: "Installed bbb. Restart queued."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := socketPath(t)

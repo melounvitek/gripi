@@ -110,10 +110,8 @@ func (coordinator *Coordinator) Status(requestContext context.Context) Snapshot 
 func (coordinator *Coordinator) Start() Snapshot {
 	coordinator.mu.Lock()
 	defer coordinator.mu.Unlock()
-	if coordinator.closed {
-		return coordinator.snapshot
-	}
-	if coordinator.running {
+	// After a failed rollback the checkout may no longer match the installed binary.
+	if coordinator.closed || coordinator.running || coordinator.snapshot.State == "rollback_failed" {
 		return coordinator.snapshot
 	}
 	active := coordinator.activeSessionCount()
@@ -121,7 +119,7 @@ func (coordinator *Coordinator) Start() Snapshot {
 	coordinator.keepFailure = false
 	restart := coordinator.restartPending
 	if active > 0 {
-		coordinator.snapshot = waitingSnapshot(coordinator.snapshot, active)
+		coordinator.snapshot = waitingSnapshot(coordinator.snapshot, active, restart)
 	} else if restart {
 		coordinator.snapshot = restartingSnapshot(coordinator.snapshot)
 	} else {
@@ -205,7 +203,7 @@ func (coordinator *Coordinator) performUpdate(ctx context.Context) {
 		return
 	}
 	if result.State != "updated" {
-		coordinator.finish(snapshotFromResult(result))
+		coordinator.finish(result)
 		return
 	}
 	coordinator.mu.Lock()
@@ -353,7 +351,7 @@ func (coordinator *Coordinator) waitBeforeRetry(ctx context.Context, active int)
 		coordinator.mu.Unlock()
 		return false
 	}
-	coordinator.snapshot = waitingSnapshot(coordinator.snapshot, active)
+	coordinator.snapshot = waitingSnapshot(coordinator.snapshot, active, coordinator.restartPending)
 	coordinator.mu.Unlock()
 	return waitFor(ctx, coordinator.waitInterval)
 }
@@ -385,14 +383,14 @@ func linkedContext(lifecycle, request context.Context) (context.Context, context
 	}
 }
 
-func (coordinator *Coordinator) finish(snapshot Snapshot) {
+func (coordinator *Coordinator) finish(result Result) {
 	coordinator.mu.Lock()
 	if !coordinator.closed {
-		coordinator.snapshot = snapshot
+		coordinator.snapshot = snapshotFromResult(result)
 	}
 	coordinator.running = false
-	// Keep installation failures visible until retry, but let later checks discover new commits or a clean checkout.
-	coordinator.keepFailure = snapshot.State != "up_to_date" && snapshot.State != "blocked"
+	// Keep installation failures visible until retry, but let checks refresh a precondition that stopped the update.
+	coordinator.keepFailure = result.State != "up_to_date" && result.State != "blocked" && result.Status.State != "error"
 	coordinator.mu.Unlock()
 }
 
@@ -426,15 +424,21 @@ func restartingSnapshot(previous Snapshot) Snapshot {
 	return previous
 }
 
-func waitingSnapshot(previous Snapshot, active int) Snapshot {
+func waitingSnapshot(previous Snapshot, active int, restart bool) Snapshot {
 	previous.State = "waiting"
 	previous.Reason = nil
-	previous.Message = stringPointer("Waiting for Pi to finish before updating…")
+	action := "updating"
+	if restart {
+		previous.Reason = stringPointer("restart")
+		action = "restarting"
+	}
 	previous.ActiveSessionCount = nil
+	work := "Pi"
 	if active > 0 {
-		previous.Message = stringPointer(fmt.Sprintf("Waiting for %d active Pi session%s to finish before updating…", active, plural(active)))
+		work = fmt.Sprintf("%d active Pi session%s", active, plural(active))
 		previous.ActiveSessionCount = intPointer(active)
 	}
+	previous.Message = stringPointer(fmt.Sprintf("Waiting for %s to finish before %s…", work, action))
 	previous.Failure = nil
 	return previous
 }
