@@ -43,6 +43,7 @@ Pi setup on this computer (no gateway needed):
 
 Gateway commands:
   serve     Start the gateway
+  update    Update the running gateway or check for a new version
   password  Create the admin password if it is missing
   name      Ask for this gateway's name if it is missing
   check     Check that this build works with this machine's Pi
@@ -94,6 +95,7 @@ which also restarts it after an update.
 Example:
   GRIPI_PORT=8080 gripi serve
 `},
+	{name: "update", summary: "Update the running gateway or check for a new version", run: updateGateway, help: updateHelp},
 	{name: "password", summary: "Create the admin password if it is missing", run: withoutArguments("password", ensurePassword), help: `Usage:
   gripi password
 
