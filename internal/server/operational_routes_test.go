@@ -113,17 +113,24 @@ func TestGatewayUpdateRoutesExposeInstanceAndCoordinatorState(t *testing.T) {
 	behind := 2
 	coordinator := &fakeUpdateCoordinator{snapshot: update.Snapshot{State: "available", Message: &message, TargetSHA: &target, BehindCount: &behind}}
 	app := &application{instanceID: "instance", updateCoordinator: coordinator}
+	local := http.NewServeMux()
+	app.registerLocalRoutes(local)
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/gateway-update/check", nil)
-	app.gatewayUpdateCheck(response, request)
+	local.ServeHTTP(response, request)
 	var payload map[string]any
 	json.Unmarshal(response.Body.Bytes(), &payload)
-	if payload["instanceId"] != "instance" || payload["state"] != "available" || coordinator.statusCalls != 1 || coordinator.statusContext != request.Context() {
+	if payload["instanceId"] != "instance" || payload["state"] != "available" || coordinator.statusCalls != 1 || coordinator.startCalls != 0 || coordinator.statusContext != request.Context() {
 		t.Fatalf("payload = %v, calls = %d, context_matches = %v", payload, coordinator.statusCalls, coordinator.statusContext == request.Context())
 	}
 	response = httptest.NewRecorder()
-	app.gatewayUpdateStart(response, httptest.NewRequest(http.MethodPost, "/gateway-update", nil))
+	local.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/gateway-update", nil))
 	if response.Code != http.StatusAccepted || coordinator.startCalls != 1 {
 		t.Fatalf("start = %d, calls = %d", response.Code, coordinator.startCalls)
+	}
+	response = httptest.NewRecorder()
+	local.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/gateway-update", nil))
+	if response.Code != http.StatusOK || coordinator.statusCalls != 1 || coordinator.startCalls != 1 {
+		t.Fatalf("poll = %d, checks = %d, starts = %d", response.Code, coordinator.statusCalls, coordinator.startCalls)
 	}
 }

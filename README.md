@@ -156,6 +156,8 @@ A worker holds a copy of Pi’s configuration, including API keys and short-live
 
 The gateway shows an update control in the sidebar when a new version is available. It builds the update and checks it against your Pi before installing it, then restarts. See [self-updates](docs/configuration.md#self-updates) for the requirements.
 
+On the gateway machine, `gripi update --check` checks without installing. `gripi update` asks the running gateway to install the latest `origin/master`, just like the sidebar. If Pi is busy, the command reports the update as queued and returns. Run `gripi update --check` later to see the result.
+
 To update manually, stop the gateway and run:
 
 ```sh

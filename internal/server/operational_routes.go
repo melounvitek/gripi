@@ -21,10 +21,14 @@ type updateCoordinator interface {
 
 func (app *application) registerOperationalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /resource-usage", app.resourceUsage)
+	mux.HandleFunc("GET /desktop-app-update", app.desktopAppUpdate)
+	app.registerGatewayUpdateRoutes(mux)
+}
+
+func (app *application) registerGatewayUpdateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /gateway-update", app.gatewayUpdateStatus)
 	mux.HandleFunc("POST /gateway-update/check", app.gatewayUpdateCheck)
 	mux.HandleFunc("POST /gateway-update", app.gatewayUpdateStart)
-	mux.HandleFunc("GET /desktop-app-update", app.desktopAppUpdate)
 }
 
 func (app *application) resourceUsage(response http.ResponseWriter, request *http.Request) {

@@ -115,6 +115,7 @@ func (app *application) commandToken(workspaceID string) string {
 }
 
 func (app *application) registerLocalRoutes(mux *http.ServeMux) {
+	app.registerGatewayUpdateRoutes(mux)
 	mux.HandleFunc("GET /sessions", app.localSessions)
 	mux.HandleFunc("GET /conversation", app.localConversation)
 	mux.HandleFunc("GET /session_images/{entry_id}/{file}", app.sessionImage)
