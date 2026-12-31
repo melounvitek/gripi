@@ -184,6 +184,7 @@ test("restores the latest state only for a registered same-origin sender", () =>
   const { event, context } = fixture();
   const latest = { ok: true, message: "Restart Gripi to finish" };
   context.desktopUpdateState.latest = latest;
+  context.desktopUpdateState.latestGateway = "home";
   assert.deepEqual(getDesktopUpdateState(event, context), latest);
 
   event.sender.getURL = () => "https://other.example.test/";
@@ -209,6 +210,34 @@ test("does not deliver progress after sender navigation or deregistration", asyn
     assert.equal((await pending).ok, true);
     assert.equal(sent.length, delivered);
   }
+});
+
+test("scopes the latest state to the initiating gateway", async () => {
+  const first = fixture();
+  await updateDesktop(first.event, first.context);
+  const second = fixture({ desktopUpdateState: first.context.desktopUpdateState });
+  second.context.gatewayWebContents.set(1, { allowedOrigin: "https://other.example.test", gatewayId: "other" });
+  second.event.sender.getURL = () => "https://other.example.test/";
+  second.event.senderFrame.url = "https://other.example.test/";
+
+  assert.equal(getDesktopUpdateState(second.event, second.context), null);
+  assert.deepEqual(getDesktopUpdateState(first.event, first.context), { ok: true, message: "Restart Gripi to finish" });
+});
+
+test("delivers progress after reload during installation", async () => {
+  const { event, context, sent, child } = fixture();
+  context.spawn = () => child;
+  const pending = updateDesktop(event, context);
+  await new Promise((resolve) => setImmediate(resolve));
+  const delivered = sent.length;
+
+  event.senderFrame = null;
+  child.stdout.emit("data", Buffer.from("after reload"));
+  child.emit("close", 0, null);
+
+  assert.equal((await pending).ok, true);
+  assert.ok(sent.length > delivered);
+  assert.ok(sent.some(({ payload }) => payload.output?.includes("after reload")));
 });
 
 test("rejects development, unknown-commit, and unsupported-platform updates before confirmation", async () => {

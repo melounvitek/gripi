@@ -5,18 +5,27 @@ const MAX_OUTPUT_LENGTH = 16 * 1024;
 const PROGRESS_CHANNEL = "gateway-desktop:update-progress";
 const SUPPORTED_PLATFORMS = new Set(["darwin", "linux"]);
 
-function authorizedGateway(event, context) {
+function authorizedWebContents(sender, context) {
   const { gatewayWebContents, sameOrigin } = context;
-  const sender = event.sender;
   const gateway = gatewayWebContents.get(sender.id);
   if (!gateway || sender.isDestroyed()) return null;
   if (!sameOrigin(sender.getURL(), gateway.allowedOrigin)) return null;
-  if (!sameOrigin(event.senderFrame?.url, gateway.allowedOrigin)) return null;
   return gateway;
 }
 
+function authorizedGateway(event, context) {
+  const gateway = authorizedWebContents(event.sender, context);
+  if (!gateway || !context.sameOrigin(event.senderFrame?.url, gateway.allowedOrigin)) return null;
+  return gateway;
+}
+
+function gatewayKey(gateway) {
+  return gateway.gatewayId || gateway.allowedOrigin;
+}
+
 function getDesktopUpdateState(event, context) {
-  if (!authorizedGateway(event, context)) return null;
+  const gateway = authorizedGateway(event, context);
+  if (!gateway || context.desktopUpdateState.latestGateway !== gatewayKey(gateway)) return null;
   return context.desktopUpdateState.latest ?? null;
 }
 
@@ -55,7 +64,9 @@ async function updateDesktop(event, context) {
 
   const report = (payload) => {
     desktopUpdateState.latest = payload;
-    if (authorizedGateway(event, context) === gateway) sender.send(PROGRESS_CHANNEL, payload);
+    desktopUpdateState.latestGateway = gatewayKey(gateway);
+    const currentGateway = authorizedWebContents(sender, context);
+    if (currentGateway && gatewayKey(currentGateway) === gatewayKey(gateway)) sender.send(PROGRESS_CHANNEL, payload);
   };
   const complete = (result) => {
     report(result);
