@@ -782,7 +782,7 @@
     /* Pi CLI shows no role labels; keep them for screen readers. */
     .message[data-role="custom"] .role { color: var(--custom-label); font-family: var(--mono); font-size: 0.72rem; font-weight: 700; }
     .message-meta { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
-    /* Other messages keep their time for desktop hover, at the end of the first line; touch never shows it. */
+    /* Desktop hover reveals the time at the end of the first line. */
     .message-header > .message-meta { display: none; grid-area: 1 / 2; padding-left: 0.75rem; }
     .message-voice-mark { color: var(--muted-soft); font-family: var(--mono); font-size: 0.68rem; }
     .message-meta + .message-voice-mark { margin-left: -0.35rem; }
@@ -792,6 +792,9 @@
     .message-spoken > summary::-webkit-details-marker { display: none; }
     .message-spoken > .message-body { margin-top: 0.45rem; color: var(--muted); font-size: 0.82rem; font-style: italic; }
     :is(.message--user, .message[data-final-assistant-response="true"]) > .message-header > .message-meta { display: block; padding-left: 0; }
+    @media (hover: none), (pointer: coarse) {
+      :is(.message--tool, .message--tool-call, .message--tool-transcript, .message--thinking) > .message-header > .message-meta { display: block; grid-area: auto / 1 / auto / -1; order: 1; margin-top: 0.4rem; padding-left: 0; }
+    }
     @media (hover: hover) and (pointer: fine) {
       .message-header > .message-meta { display: block; visibility: hidden; }
       .message:is(:hover, :focus-within) > .message-header > .message-meta, :is(.message--user, .message[data-final-assistant-response="true"]) > .message-header > .message-meta { visibility: visible; }
