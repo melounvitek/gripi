@@ -166,7 +166,7 @@ cd ~/.local/share/gripi && git pull --ff-only && mise run setup
 
 Then start it again. `mise run setup` rebuilds the gateway; without it, `bin/start` keeps running the old build.
 
-To update the desktop app, run its installer again. The app's sidebar says when a newer version of the app is available, and copies the installer's command for you.
+To update the desktop app, use the sidebar's Update button in packaged builds, then restart Gripi. Older or development builds can copy the installer's command and run it in a terminal instead.
 
 To update the Android app, download [`gripi.apk`](https://github.com/melounvitek/gripi/releases/latest/download/gripi.apk) again and open it. It keeps your gateways, logins and notifications. The app doesn't say yet when a newer version is available.
 

@@ -139,6 +139,19 @@ test("bootstrap installer builds the desktop app without retaining a gateway che
   await assert.rejects(stat(checkout));
 });
 
+test("bootstrap installer exposes Mise installed in the default user location", async () => {
+  const fixture = await bootstrapFixture();
+  const mise = path.join(fixture.home, ".local", "bin", "mise");
+  await executable(mise, "#!/bin/sh\nprintf 'mise|%s|%s\\n' \"$PWD\" \"$*\" >> \"$CALLS_PATH\"\n");
+  const result = run(path.join(repoRoot, "bin", "install"), ["desktop"], { env: { ...fixture.env, PATH: `${fixture.fakeBin}:/usr/bin:/bin` } });
+
+  assert.equal(result.status, 0, result.stderr);
+  const calls = (await readFile(fixture.calls, "utf8")).trim().split("\n");
+  assert.ok(!calls.some((call) => call.startsWith("curl|")));
+  assert.ok(calls.some((call) => call.endsWith("|install node")));
+  assert.ok(calls.some((call) => call.endsWith("|run desktop-install")));
+});
+
 test("bootstrap installer refuses to overwrite an existing gateway installation", async () => {
   const fixture = await bootstrapFixture();
   await executable(path.join(fixture.fakeBin, "mise"), "#!/bin/sh\nexit 0\n");

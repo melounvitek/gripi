@@ -122,6 +122,20 @@ test("desktop gateway webviews tell the page the commit that the app was built f
   assert.match(preload, /appCommit: \(\) => ipcRenderer\.invoke\("gateway-app:commit"\)/);
 });
 
+test("desktop gateway webviews expose a fixed desktop update without renderer arguments", () => {
+  const main = read("electron/main.js");
+  const preload = read("electron/gateway_preload.js");
+  const build = JSON.parse(read("package.json")).build;
+
+  assert.match(main, /ipcMain\.handle\("gateway-desktop:update", \(event\) => updateDesktop\(event, \{/);
+  assert.match(main, /installerPath: DESKTOP_INSTALLER_PATH/);
+  assert.match(main, /ipcMain\.handle\("gateway-desktop:update-state"/);
+  assert.match(preload, /updateDesktop: \(\) => ipcRenderer\.invoke\("gateway-desktop:update"\)/);
+  assert.match(preload, /getDesktopUpdateState: \(\) => ipcRenderer\.invoke\("gateway-desktop:update-state"\)/);
+  assert.match(preload, /onDesktopUpdateProgress/);
+  assert.deepEqual(build.extraResources, [{ from: "bin/install", to: "bin/install" }]);
+});
+
 test("desktop shell does not reset an existing gateway webview after in-app navigation", () => {
   const shell = read("electron/shell.js");
 

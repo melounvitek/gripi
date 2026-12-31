@@ -15,13 +15,18 @@ export class GatewayUpdateController {
     this.state = null;
     this.inProgress = false;
     this.desktopAppOutdated = false;
+    this.desktopAppUpdateSupported = false;
     this.pollTimer = null;
     this.checkInterval = null;
     this.overlay = document.querySelector("[data-gateway-update-overlay]");
     this.channel = typeof BroadcastChannelClass === "function" ? new BroadcastChannelClass("gripi-update") : null;
+    const desktopApp = this.window.gripiElectron;
+    desktopApp?.onDesktopUpdateProgress?.((progress) => this.showDesktopUpdate(progress));
 
     document.addEventListener("click", (event) => {
       if (event.target.closest("[data-gateway-update-button]")) this.start();
+      const updateButton = event.target.closest("[data-desktop-app-update-button]");
+      if (updateButton) this.updateDesktop();
       // Unlike the dialogs, the sidebar line has shown nothing to review: the error may be a failed check.
       if (event.target.closest("[data-gateway-update-retry]") && this.window.confirm(`Update the gateway to ${this.state?.targetSha || "the latest version"}? It will wait for active Pi work before updating and restarting.`)) this.start();
       const copy = event.target.closest("[data-gateway-update-failure-copy]");
@@ -101,6 +106,13 @@ export class GatewayUpdateController {
     if (!modal) return;
     modal.querySelector("[data-gateway-update-row]").hidden = !gateway;
     modal.querySelector("[data-desktop-app-update-row]").hidden = !this.desktopAppOutdated;
+    const desktopUpdate = modal.querySelector("[data-desktop-app-update-button]");
+    const copyCommand = modal.querySelector("[data-desktop-app-update-copy]");
+    desktopUpdate.hidden = !this.desktopAppUpdateSupported;
+    copyCommand.hidden = this.desktopAppUpdateSupported;
+    modal.querySelector("[data-desktop-app-update-meta]").textContent = this.desktopAppUpdateSupported
+      ? "Install the latest desktop app on this computer, then restart Gripi."
+      : "Run the command in a terminal, then restart the app.";
     if (names.length === 0 && !modal.hidden) this.callbacks.closeModal(modal);
     if (!gateway) return;
     // The summary has a line for each commit: its short hash and subject.
@@ -144,17 +156,21 @@ export class GatewayUpdateController {
   async checkDesktopApp() {
     const desktopApp = this.window.gripiElectron;
     if (!desktopApp) return;
-    // Apps from before appCommit don't have the changes since, and development runs have no commit.
+    // Older apps have no commit bridge, and development runs have no commit; both keep the command fallback.
     let outdated = true;
-    if (desktopApp.appCommit) {
-      const commit = await desktopApp.appCommit();
-      if (!commit) return;
+    const commit = await desktopApp.appCommit?.();
+    if (commit) {
       const response = await fetch(`/desktop-app-update?commit=${encodeURIComponent(commit)}`, { headers: { "Accept": "application/json" }, cache: "no-store" });
       if (!response.ok) return;
       ({ outdated } = await response.json());
     }
     this.desktopAppOutdated = outdated;
+    this.desktopAppUpdateSupported = Boolean(commit && desktopApp.updateDesktop);
     this.apply();
+    if (desktopApp.getDesktopUpdateState) {
+      const latest = await desktopApp.getDesktopUpdateState().catch(() => null);
+      if (latest) this.showDesktopUpdate(latest);
+    }
   }
 
   // The dialogs that start an update are its confirmation.
@@ -173,6 +189,34 @@ export class GatewayUpdateController {
     } catch (error) {
       this.inProgress = false;
       this.apply({ state: "error", message: error.message });
+    }
+  }
+
+  async updateDesktop() {
+    const desktopApp = this.window.gripiElectron;
+    if (!desktopApp?.updateDesktop) return;
+    this.showDesktopUpdate({ message: "Updating desktop app…" });
+    try {
+      this.showDesktopUpdate(await desktopApp.updateDesktop());
+    } catch (error) {
+      this.showDesktopUpdate({ ok: false, message: error.message || "Desktop app update failed" });
+    }
+  }
+
+  showDesktopUpdate({ ok, message, output } = {}) {
+    const status = this.document.querySelector("[data-desktop-app-update-status]");
+    status.hidden = false;
+    status.textContent = message || (ok ? "Restart Gripi to finish" : "Desktop app update failed");
+    const button = this.document.querySelector("[data-desktop-app-update-button]");
+    button.disabled = ok !== false;
+    const outputElement = this.document.querySelector("[data-desktop-app-update-output]");
+    if (output) {
+      outputElement.textContent = output;
+      outputElement.hidden = false;
+      outputElement.scrollTop = outputElement.scrollHeight;
+    } else {
+      outputElement.textContent = "";
+      outputElement.hidden = true;
     }
   }
 

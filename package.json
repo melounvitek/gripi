@@ -39,6 +39,9 @@
       "electron/**/*",
       "package.json"
     ],
+    "extraResources": [
+      { "from": "bin/install", "to": "bin/install" }
+    ],
     "mac": {
       "category": "public.app-category.developer-tools",
       "icon": "electron/assets/icon.icns",
