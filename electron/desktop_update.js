@@ -20,7 +20,7 @@ function authorizedGateway(event, context) {
 }
 
 function gatewayKey(gateway) {
-  return gateway.gatewayId || gateway.allowedOrigin;
+  return JSON.stringify([gateway.gatewayId || null, gateway.allowedOrigin]);
 }
 
 function getDesktopUpdateState(event, context) {

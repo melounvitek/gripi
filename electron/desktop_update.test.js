@@ -184,7 +184,7 @@ test("restores the latest state only for a registered same-origin sender", () =>
   const { event, context } = fixture();
   const latest = { ok: true, message: "Restart Gripi to finish" };
   context.desktopUpdateState.latest = latest;
-  context.desktopUpdateState.latestGateway = "home";
+  context.desktopUpdateState.latestGateway = JSON.stringify(["home", ORIGIN]);
   assert.deepEqual(getDesktopUpdateState(event, context), latest);
 
   event.sender.getURL = () => "https://other.example.test/";
@@ -222,6 +222,17 @@ test("scopes the latest state to the initiating gateway", async () => {
 
   assert.equal(getDesktopUpdateState(second.event, second.context), null);
   assert.deepEqual(getDesktopUpdateState(first.event, first.context), { ok: true, message: "Restart Gripi to finish" });
+});
+
+test("scopes the latest state when a gateway URL changes", async () => {
+  const first = fixture();
+  await updateDesktop(first.event, first.context);
+  const replacement = fixture({ desktopUpdateState: first.context.desktopUpdateState });
+  replacement.context.gatewayWebContents.set(1, { allowedOrigin: "https://replacement.example.test", gatewayId: "home" });
+  replacement.event.sender.getURL = () => "https://replacement.example.test/";
+  replacement.event.senderFrame.url = "https://replacement.example.test/";
+
+  assert.equal(getDesktopUpdateState(replacement.event, replacement.context), null);
 });
 
 test("delivers progress after reload during installation", async () => {
