@@ -454,6 +454,7 @@ for (const transport of ["message", "gatewayPartialMessage"]) {
     await deliver({ type: "agent_start" }, update("thinking_delta", [thinking]));
     const group = activeGroup(page);
     await expect(group.locator(".message--thinking")).toContainText(thinking.thinking);
+    await expect(group.locator(".message--thinking .message-meta")).toBeVisible();
     if (transport === "message") await group.screenshot({ path: test.info().outputPath("thinking-active-now.png") });
     await page.keyboard.press("Control+f");
     await page.getByRole("searchbox", { name: "Find in conversation" }).fill("visibility rules");

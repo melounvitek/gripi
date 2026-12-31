@@ -55,7 +55,7 @@ for (const touch of [false, true]) {
   test.describe(touch ? "on touch" : "with a fine pointer", () => {
     test.use({ hasTouch: touch });
 
-    test(`share one text edge and show times on user messages and answers ${touch ? "on touch" : "with a fine pointer"}`, async ({ page }) => {
+    test(`align message text and timestamps ${touch ? "on touch" : "with a fine pointer"}`, async ({ page }) => {
       await page.goto("/");
       await selectSession(page, sessions.compactionFollowUp);
       await sendPrompt(page, prompts.standard);
@@ -86,7 +86,7 @@ async function expectMessageTimes(page, touch) {
     expect(Math.abs((await textGeometry(text)).left - edge.left)).toBeLessThanOrEqual(1);
   }
 
-  for (const card of [user, answer]) {
+  for (const card of touch ? [user, answer, toolCard] : [user, answer]) {
     const meta = card.locator(".message-meta");
     await expect(meta).toBeVisible();
     await expect(meta).toHaveText(/^(?:[A-Z][a-z]{2} \d{1,2} )?\d\d:\d\d$/);
@@ -105,14 +105,12 @@ async function expectMessageTimes(page, touch) {
   expect(gap).toBeGreaterThan(0);
   expect(Math.abs(offset)).toBeLessThanOrEqual(1);
 
-  // Other rows keep their time in the DOM, revealed only by desktop hover at the end of the first line.
+  if (touch) return;
+
+  // Desktop hover reveals the tool time at the end of the first line.
   const toolTime = toolCard.locator(".message-meta");
   await expect(toolTime).toHaveText(/\d\d:\d\d$/);
   await expect(toolTime).toBeHidden();
-  if (touch) {
-    expect(await toolTime.evaluate((element) => element.getClientRects().length)).toBe(0);
-    return;
-  }
   await toolCard.hover();
   await expect(toolTime).toBeVisible();
   const [summary, time] = [await textGeometry(toolCard.locator(".compact-summary")), await textGeometry(toolTime)];
