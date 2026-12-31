@@ -16,7 +16,6 @@ export class GatewayUpdateController {
     this.inProgress = false;
     this.desktopAppOutdated = false;
     this.desktopAppUpdateSupported = false;
-    this.desktopAppUpdating = false;
     this.pollTimer = null;
     this.checkInterval = null;
     this.overlay = document.querySelector("[data-gateway-update-overlay]");
@@ -27,7 +26,7 @@ export class GatewayUpdateController {
     document.addEventListener("click", (event) => {
       if (event.target.closest("[data-gateway-update-button]")) this.start();
       const updateButton = event.target.closest("[data-desktop-app-update-button]");
-      if (updateButton) this.updateDesktop(updateButton);
+      if (updateButton) this.updateDesktop();
       // Unlike the dialogs, the sidebar line has shown nothing to review: the error may be a failed check.
       if (event.target.closest("[data-gateway-update-retry]") && this.window.confirm(`Update the gateway to ${this.state?.targetSha || "the latest version"}? It will wait for active Pi work before updating and restarting.`)) this.start();
       const copy = event.target.closest("[data-gateway-update-failure-copy]");
@@ -159,14 +158,11 @@ export class GatewayUpdateController {
     if (!desktopApp) return;
     // Older apps have no commit bridge, and development runs have no commit; both keep the command fallback.
     let outdated = true;
-    let commit = null;
-    if (desktopApp.appCommit) {
-      commit = await desktopApp.appCommit();
-      if (commit) {
-        const response = await fetch(`/desktop-app-update?commit=${encodeURIComponent(commit)}`, { headers: { "Accept": "application/json" }, cache: "no-store" });
-        if (!response.ok) return;
-        ({ outdated } = await response.json());
-      }
+    const commit = await desktopApp.appCommit?.();
+    if (commit) {
+      const response = await fetch(`/desktop-app-update?commit=${encodeURIComponent(commit)}`, { headers: { "Accept": "application/json" }, cache: "no-store" });
+      if (!response.ok) return;
+      ({ outdated } = await response.json());
     }
     this.desktopAppOutdated = outdated;
     this.desktopAppUpdateSupported = Boolean(commit && desktopApp.updateDesktop);
@@ -192,32 +188,23 @@ export class GatewayUpdateController {
     }
   }
 
-  async updateDesktop(button) {
+  async updateDesktop() {
     const desktopApp = this.window.gripiElectron;
-    if (this.desktopAppUpdating || !desktopApp?.updateDesktop) return;
-    this.desktopAppUpdating = true;
-    button.disabled = true;
+    if (!desktopApp?.updateDesktop) return;
     this.showDesktopUpdate({ message: "Updating desktop app…" });
-    let succeeded = false;
     try {
-      const result = await desktopApp.updateDesktop();
-      succeeded = result?.ok === true;
-      this.showDesktopUpdate({
-        message: result?.message || (result?.ok ? "Restart Gripi to finish" : "Desktop app update failed"),
-        output: result?.output
-      });
+      this.showDesktopUpdate(await desktopApp.updateDesktop());
     } catch (error) {
-      this.showDesktopUpdate({ message: error.message || "Desktop app update failed" });
-    } finally {
-      this.desktopAppUpdating = false;
-      button.disabled = succeeded;
+      this.showDesktopUpdate({ ok: false, message: error.message || "Desktop app update failed" });
     }
   }
 
-  showDesktopUpdate({ message, output } = {}) {
+  showDesktopUpdate({ ok, message, output } = {}) {
     const status = this.document.querySelector("[data-desktop-app-update-status]");
     status.hidden = false;
-    status.textContent = message || "Desktop app update failed";
+    status.textContent = message || (ok ? "Restart Gripi to finish" : "Desktop app update failed");
+    const button = this.document.querySelector("[data-desktop-app-update-button]");
+    button.disabled = ok !== false;
     const outputElement = this.document.querySelector("[data-desktop-app-update-output]");
     if (output) {
       outputElement.textContent = output;

@@ -20,7 +20,7 @@ async function updateDesktop(event, context) {
     mainWindow,
     sameOrigin,
     installerPath,
-    desktopUpdateState = { running: false },
+    desktopUpdateState,
     platform = process.platform,
     spawn = childProcess.spawn
   } = context;
@@ -42,70 +42,70 @@ async function updateDesktop(event, context) {
     return { ok: false, message: "Desktop app update is already running." };
   }
   desktopUpdateState.running = true;
-  const release = () => { desktopUpdateState.running = false; };
 
-  const gatewayName = config?.gateways?.find(({ id }) => id === gateway.gatewayId)?.name || gateway.allowedOrigin;
-  let confirmation;
   try {
-    confirmation = await dialog.showMessageBox(mainWindow, {
-      type: "warning",
-      message: `Update the Gripi desktop app for ${gatewayName}?`,
-      detail: `Gateway: ${gateway.allowedOrigin}\n\nThis runs the local Gripi desktop installer, which downloads and builds the latest app on this computer as your current user, without root. Gripi will not restart automatically.`,
-      buttons: ["Cancel", "Update"],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true
-    });
-  } catch (error) {
-    release();
-    return { ok: false, message: `Could not ask for desktop app update confirmation: ${error.message}` };
-  }
-  if (confirmation.response !== 1) {
-    release();
-    return { ok: false, cancelled: true, message: "Desktop app update cancelled." };
-  }
-
-  const report = (payload) => {
-    if (!sender.isDestroyed()) sender.send(PROGRESS_CHANNEL, payload);
-  };
-  report({ message: "Updating desktop app…" });
-
-  return new Promise((resolve) => {
-    let output = "";
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      release();
-      report(result);
-      resolve(result);
-    };
-    const appendOutput = (chunk) => {
-      output = `${output}${chunk.toString()}`.slice(-MAX_OUTPUT_LENGTH);
-      report({ message: "Installing desktop app…", output });
-    };
-
-    let installer;
+    const gatewayName = config?.gateways?.find(({ id }) => id === gateway.gatewayId)?.name || gateway.allowedOrigin;
+    let confirmation;
     try {
-      installer = spawn("bash", [installerPath, "desktop"], { stdio: ["ignore", "pipe", "pipe"] });
+      confirmation = await dialog.showMessageBox(mainWindow, {
+        type: "warning",
+        message: `Update the Gripi desktop app for ${gatewayName}?`,
+        detail: `Gateway: ${gateway.allowedOrigin}\n\nThis runs the local Gripi desktop installer, which downloads and builds the latest app on this computer as your current user, without root. Gripi will not restart automatically.`,
+        buttons: ["Cancel", "Update"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+      });
     } catch (error) {
-      finish({ ok: false, message: `Could not start the desktop installer: ${error.message}`, output });
-      return;
+      return { ok: false, message: `Could not ask for desktop app update confirmation: ${error.message}` };
     }
-    installer.stdout?.on("data", appendOutput);
-    installer.stderr?.on("data", appendOutput);
-    installer.once("error", (error) => {
-      finish({ ok: false, message: `Could not start the desktop installer: ${error.message}`, output });
-    });
-    installer.once("close", (code, signal) => {
-      if (code === 0) {
-        finish({ ok: true, message: "Restart Gripi to finish" });
+    if (confirmation.response !== 1) {
+      return { ok: false, message: "Desktop app update cancelled." };
+    }
+
+    const report = (payload) => {
+      if (!sender.isDestroyed()) sender.send(PROGRESS_CHANNEL, payload);
+    };
+    report({ message: "Updating desktop app…" });
+
+    return await new Promise((resolve) => {
+      let output = "";
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        report(result);
+        resolve(result);
+      };
+      const appendOutput = (chunk) => {
+        output = `${output}${chunk.toString()}`.slice(-MAX_OUTPUT_LENGTH);
+        report({ message: "Installing desktop app…", output });
+      };
+
+      let installer;
+      try {
+        installer = spawn("bash", [installerPath, "desktop"], { stdio: ["ignore", "pipe", "pipe"] });
+      } catch (error) {
+        finish({ ok: false, message: `Could not start the desktop installer: ${error.message}`, output });
         return;
       }
-      const reason = code === null ? `signal ${signal || "unknown"}` : `exit ${code}`;
-      finish({ ok: false, message: `Desktop app update failed (${reason}).`, output });
+      installer.stdout?.on("data", appendOutput);
+      installer.stderr?.on("data", appendOutput);
+      installer.once("error", (error) => {
+        finish({ ok: false, message: `Could not start the desktop installer: ${error.message}`, output });
+      });
+      installer.once("close", (code, signal) => {
+        if (code === 0) {
+          finish({ ok: true, message: "Restart Gripi to finish" });
+          return;
+        }
+        const reason = code === null ? `signal ${signal || "unknown"}` : `exit ${code}`;
+        finish({ ok: false, message: `Desktop app update failed (${reason}).`, output });
+      });
     });
-  });
+  } finally {
+    desktopUpdateState.running = false;
+  }
 }
 
 module.exports = { resolveDesktopInstallerPath, updateDesktop };

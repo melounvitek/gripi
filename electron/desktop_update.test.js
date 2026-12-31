@@ -127,9 +127,9 @@ test("does not run the installer when the native confirmation is cancelled", asy
   };
   const result = await updateDesktop(event, context);
   assert.equal(result.ok, false);
-  assert.equal(result.cancelled, true);
   assert.equal(dialogs.length, 1);
   assert.equal(spawns.length, 0);
+  assert.equal(context.desktopUpdateState.running, false);
 });
 
 test("reports installer failure and spawn errors", async () => {
@@ -146,6 +146,7 @@ test("reports installer failure and spawn errors", async () => {
   assert.equal(failed.ok, false);
   assert.match(failed.message, /exit 2/);
   assert.match(failed.output, /build failed/);
+  assert.equal(failure.context.desktopUpdateState.running, false);
 
   const spawnError = fixture();
   spawnError.context.spawn = () => {
@@ -155,6 +156,7 @@ test("reports installer failure and spawn errors", async () => {
   const spawned = await updateDesktop(spawnError.event, spawnError.context);
   assert.equal(spawned.ok, false);
   assert.match(spawned.message, /bash is missing/);
+  assert.equal(spawnError.context.desktopUpdateState.running, false);
 });
 
 test("allows only one installer across gateway pages and releases the guard afterward", async () => {
