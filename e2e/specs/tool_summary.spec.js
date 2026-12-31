@@ -23,10 +23,9 @@ test("show the full wrapped tool command live and after reload", async ({ page }
   delivery.phase = "command";
   await expectFullCommand(card);
   const emptyOutputSpacing = await card.evaluate((element) => {
-    const bounds = element.getBoundingClientRect();
     const title = element.querySelector(".message-details-summary").getBoundingClientRect();
-    const style = getComputedStyle(element);
-    return bounds.bottom - title.bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth);
+    const time = element.querySelector(".message-meta");
+    return time.getBoundingClientRect().top - title.bottom - parseFloat(getComputedStyle(time).marginTop);
   });
   expect(Math.abs(emptyOutputSpacing)).toBeLessThanOrEqual(1);
 
