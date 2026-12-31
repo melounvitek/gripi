@@ -447,13 +447,14 @@ test("groups parallel cards, summarizes each completion and restores original or
 });
 
 for (const transport of ["message", "gatewayPartialMessage"]) {
-  test(`${transport} shows only current thinking and preparation`, async ({ page }) => {
+  test(`${transport} shows only current thinking and preparation`, async ({ page, hasTouch }) => {
     const deliver = await liveEvents(page);
     const thinking = { type: "thinking", thinking: "Checking the visibility rules.\n\n" };
     const update = (type, content, index = 0) => ({ type: "message_update", assistantMessageEvent: { type, contentIndex: index }, [transport]: assistant(content) });
     await deliver({ type: "agent_start" }, update("thinking_delta", [thinking]));
     const group = activeGroup(page);
     await expect(group.locator(".message--thinking")).toContainText(thinking.thinking);
+    if (hasTouch) await expect(group.locator(".message--thinking .message-meta")).toBeVisible();
     if (transport === "message") await group.screenshot({ path: test.info().outputPath("thinking-active-now.png") });
     await page.keyboard.press("Control+f");
     await page.getByRole("searchbox", { name: "Find in conversation" }).fill("visibility rules");
