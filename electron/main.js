@@ -16,6 +16,7 @@ const { configureSessionExportDownload } = require("./downloads");
 const { allowsGatewayNavigation } = require("./navigation");
 const { installGatewayPermissionHandlers } = require("./permissions");
 const { createPcAccess, linkRequest } = require("./pc_access");
+const { resolveDesktopInstallerPath, updateDesktop } = require("./desktop_update");
 
 const PRELOAD_PATH = path.join(__dirname, "preload.js");
 const GATEWAY_PRELOAD_PATH = path.join(__dirname, "gateway_preload.js");
@@ -27,6 +28,11 @@ const ROOT_CHECK = process.platform === "darwin" ? "macOS asks for an administra
 const ROOT_CHECK_THEN = process.platform === "darwin" ? "macOS then asks for an administrator's password" : "polkit then checks that it is you, usually with your password";
 // The commit that the app was built from, which the gateway compares with its latest version. Development runs have none.
 const APP_COMMIT = (app.isPackaged && require("../package.json").gripiCommit) || null;
+const DESKTOP_INSTALLER_PATH = resolveDesktopInstallerPath({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  directory: __dirname
+});
 const popupWindows = new Set();
 const gatewayWebContents = new Map();
 const configuredSessions = new WeakSet();
@@ -126,6 +132,18 @@ function registerGatewayConfigIpc() {
   });
 
   ipcMain.handle("gateway-app:commit", () => APP_COMMIT);
+
+  ipcMain.handle("gateway-desktop:update", (event) => updateDesktop(event, {
+    app,
+    appCommit: APP_COMMIT,
+    dialog,
+    gatewayWebContents,
+    config,
+    mainWindow,
+    sameOrigin,
+    installerPath: DESKTOP_INSTALLER_PATH,
+    platform: process.platform
+  }));
 
   ipcMain.handle("gateway-config:activate", (_event, id) => {
     const gateway = config.gateways.find((existingGateway) => existingGateway.id === id);

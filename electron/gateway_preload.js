@@ -43,6 +43,10 @@ document.addEventListener("click", handleCopyClick, true);
 
 contextBridge.exposeInMainWorld("gripiElectron", {
   appCommit: () => ipcRenderer.invoke("gateway-app:commit"),
+  updateDesktop: () => ipcRenderer.invoke("gateway-desktop:update"),
+  onDesktopUpdateProgress: (callback) => {
+    ipcRenderer.on("gateway-desktop:update-progress", (_event, progress) => callback(progress));
+  },
   copyText: (text) => ipcRenderer.invoke("gateway-clipboard:write", text),
   showNotification: (payload) => ipcRenderer.invoke("gateway-notification:show", payload)
 });
