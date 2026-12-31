@@ -376,6 +376,22 @@ func TestASubSessionShowsOnlyTheUsersTurnsAsUnread(t *testing.T) {
 	}
 }
 
+func TestASubSessionReportSteersABusyParent(t *testing.T) {
+	_, beta := fakePiGateway(t)
+	outsideSessions(t)
+	if code, _, stderr := runCLI("send", "0a1-b", "Start the steer scenario"); code != 0 {
+		t.Fatalf("gripi send = %d, stderr %q", code, stderr)
+	}
+	if code, _, stderr := runCLI("new", t.TempDir(), "Show the deterministic browser response", "--parent", "0a1-b"); code != 0 {
+		t.Fatalf("gripi new --parent = %d, stderr %q", code, stderr)
+	}
+	reportsUntil(t, beta, 1)
+	parent := eventually(t, "0a1-beta", func(session gateway.LocalSession) bool { return session.State == "idle" })
+	if parent.LastReply != "Steered direction accepted." {
+		t.Fatalf("parent reply = %q", parent.LastReply)
+	}
+}
+
 func TestASubSessionReportsAStoppedOrFailedTurn(t *testing.T) {
 	_, beta := fakePiGateway(t)
 	outsideSessions(t)

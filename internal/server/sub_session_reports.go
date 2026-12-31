@@ -122,8 +122,8 @@ func (reports *subSessionReports) Observe(client agent.Client, lifecycle agent.L
 	go reports.send(client, *due, lifecycle.Aborted)
 }
 
-// send gives the parent the report as a follow-up, as gripi send would. A parent that is gone, or that Pi CLI uses,
-// gets no report.
+// send steers a busy parent so it can act on the report before its run ends.
+// A parent that is gone, or that Pi CLI uses, gets no report.
 func (reports *subSessionReports) send(client agent.Client, due dueReport, aborted bool) {
 	app := reports.app
 	path := app.rpcClients.PathForClient(client)
@@ -157,7 +157,7 @@ func (reports *subSessionReports) send(client agent.Client, due dueReport, abort
 		}
 		token = app.commandToken(owner)
 	}
-	form := url.Values{"session": {due.parent}, "message": {text}, "streaming_behavior": {"follow_up"}, "bash_mode": {"prompt"}}
+	form := url.Values{"session": {due.parent}, "message": {text}, "streaming_behavior": {"steer"}, "bash_mode": {"prompt"}}
 	// Like gripi send, it asks again for a few seconds while the parent can't take the message just then.
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/prompt", strings.NewReader(form.Encode()))
