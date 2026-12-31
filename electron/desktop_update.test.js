@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const test = require("node:test");
-const { resolveDesktopInstallerPath, updateDesktop } = require("./desktop_update");
+const { getDesktopUpdateState, resolveDesktopInstallerPath, updateDesktop } = require("./desktop_update");
 
 const ORIGIN = "https://gripi.example.test";
 const COMMIT = "a".repeat(40);
@@ -63,17 +63,11 @@ function fixture(overrides = {}) {
   return { event, context, sent, dialogs, spawns, lifecycleCalls, child };
 }
 
-test("resolves the installer outside the asar in packaged apps and in the checkout in development", () => {
+test("resolves the installer outside the asar in packaged apps", () => {
   assert.equal(resolveDesktopInstallerPath({
     packaged: true,
-    resourcesPath: "/opt/Gripi/resources",
-    directory: "/opt/Gripi/app.asar/electron"
+    resourcesPath: "/opt/Gripi/resources"
   }), "/opt/Gripi/resources/bin/install");
-  assert.equal(resolveDesktopInstallerPath({
-    packaged: false,
-    resourcesPath: "/unused",
-    directory: "/repo/electron"
-  }), "/repo/bin/install");
 });
 
 test("rejects unregistered, cross-origin, and missing-frame senders without confirming or spawning", async () => {
@@ -115,6 +109,7 @@ test("asks for native confirmation and runs only the fixed installer for macOS a
     assert.deepEqual(spawns[0].options.stdio, ["ignore", "pipe", "pipe"]);
     assert.ok(sent.some(({ payload }) => payload.output?.includes("Building Gripi")));
     assert.ok(sent.some(({ payload }) => payload.output?.includes("Installer warning")));
+    assert.deepEqual(context.desktopUpdateState.latest, { ok: true, message: "Restart Gripi to finish" });
     assert.deepEqual(lifecycleCalls, []);
   }
 });
@@ -183,6 +178,37 @@ test("allows only one installer across gateway pages and releases the guard afte
 
   const third = fixture({ desktopUpdateState: state });
   assert.equal((await updateDesktop(third.event, third.context)).ok, true);
+});
+
+test("restores the latest state only for a registered same-origin sender", () => {
+  const { event, context } = fixture();
+  const latest = { ok: true, message: "Restart Gripi to finish" };
+  context.desktopUpdateState.latest = latest;
+  assert.deepEqual(getDesktopUpdateState(event, context), latest);
+
+  event.sender.getURL = () => "https://other.example.test/";
+  assert.equal(getDesktopUpdateState(event, context), null);
+  event.sender.getURL = () => `${ORIGIN}/sessions/home`;
+  context.gatewayWebContents.delete(event.sender.id);
+  assert.equal(getDesktopUpdateState(event, context), null);
+});
+
+test("does not deliver progress after sender navigation or deregistration", async () => {
+  for (const mode of ["origin", "registration"]) {
+    const { event, context, sent, child } = fixture();
+    context.spawn = () => child;
+    const pending = updateDesktop(event, context);
+    await new Promise((resolve) => setImmediate(resolve));
+    const delivered = sent.length;
+
+    if (mode === "origin") event.sender.getURL = () => "https://other.example.test/";
+    else context.gatewayWebContents.delete(event.sender.id);
+    child.stdout.emit("data", Buffer.from("after navigation"));
+    child.emit("close", 0, null);
+
+    assert.equal((await pending).ok, true);
+    assert.equal(sent.length, delivered);
+  }
 });
 
 test("rejects development, unknown-commit, and unsupported-platform updates before confirmation", async () => {

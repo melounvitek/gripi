@@ -5,9 +5,24 @@ const MAX_OUTPUT_LENGTH = 16 * 1024;
 const PROGRESS_CHANNEL = "gateway-desktop:update-progress";
 const SUPPORTED_PLATFORMS = new Set(["darwin", "linux"]);
 
-function resolveDesktopInstallerPath({ packaged, resourcesPath, directory }) {
+function authorizedGateway(event, context) {
+  const { gatewayWebContents, sameOrigin } = context;
+  const sender = event.sender;
+  const gateway = gatewayWebContents.get(sender.id);
+  if (!gateway || sender.isDestroyed()) return null;
+  if (!sameOrigin(sender.getURL(), gateway.allowedOrigin)) return null;
+  if (!sameOrigin(event.senderFrame?.url, gateway.allowedOrigin)) return null;
+  return gateway;
+}
+
+function getDesktopUpdateState(event, context) {
+  if (!authorizedGateway(event, context)) return null;
+  return context.desktopUpdateState.latest ?? null;
+}
+
+function resolveDesktopInstallerPath({ packaged, resourcesPath }) {
   // The fresh clone made by bin/install supplies bin/install-desktop; only its entrypoint is packaged.
-  return packaged ? path.join(resourcesPath, "bin", "install") : path.join(directory, "..", "bin", "install");
+  return packaged ? path.join(resourcesPath, "bin", "install") : null;
 }
 
 async function updateDesktop(event, context) {
@@ -15,21 +30,16 @@ async function updateDesktop(event, context) {
     app,
     appCommit,
     dialog,
-    gatewayWebContents,
     config,
     mainWindow,
-    sameOrigin,
     installerPath,
     desktopUpdateState,
     platform = process.platform,
     spawn = childProcess.spawn
   } = context;
   const sender = event.sender;
-  const gateway = gatewayWebContents.get(sender.id);
-  if (!gateway || !sameOrigin(sender.getURL(), gateway.allowedOrigin)) {
-    return { ok: false, message: "Desktop app update is not allowed for this gateway." };
-  }
-  if (!sameOrigin(event.senderFrame?.url, gateway.allowedOrigin)) {
+  const gateway = authorizedGateway(event, context);
+  if (!gateway) {
     return { ok: false, message: "Desktop app update is not allowed for this gateway." };
   }
   if (!app.isPackaged || !appCommit) {
@@ -42,6 +52,15 @@ async function updateDesktop(event, context) {
     return { ok: false, message: "Desktop app update is already running." };
   }
   desktopUpdateState.running = true;
+
+  const report = (payload) => {
+    desktopUpdateState.latest = payload;
+    if (authorizedGateway(event, context) === gateway) sender.send(PROGRESS_CHANNEL, payload);
+  };
+  const complete = (result) => {
+    report(result);
+    return result;
+  };
 
   try {
     const gatewayName = config?.gateways?.find(({ id }) => id === gateway.gatewayId)?.name || gateway.allowedOrigin;
@@ -57,15 +76,12 @@ async function updateDesktop(event, context) {
         noLink: true
       });
     } catch (error) {
-      return { ok: false, message: `Could not ask for desktop app update confirmation: ${error.message}` };
+      return complete({ ok: false, message: `Could not ask for desktop app update confirmation: ${error.message}` });
     }
     if (confirmation.response !== 1) {
-      return { ok: false, message: "Desktop app update cancelled." };
+      return complete({ ok: false, message: "Desktop app update cancelled." });
     }
 
-    const report = (payload) => {
-      if (!sender.isDestroyed()) sender.send(PROGRESS_CHANNEL, payload);
-    };
     report({ message: "Updating desktop app…" });
 
     return await new Promise((resolve) => {
@@ -108,4 +124,4 @@ async function updateDesktop(event, context) {
   }
 }
 
-module.exports = { resolveDesktopInstallerPath, updateDesktop };
+module.exports = { getDesktopUpdateState, resolveDesktopInstallerPath, updateDesktop };

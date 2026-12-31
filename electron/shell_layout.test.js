@@ -129,7 +129,9 @@ test("desktop gateway webviews expose a fixed desktop update without renderer ar
 
   assert.match(main, /ipcMain\.handle\("gateway-desktop:update", \(event\) => updateDesktop\(event, \{/);
   assert.match(main, /installerPath: DESKTOP_INSTALLER_PATH/);
+  assert.match(main, /ipcMain\.handle\("gateway-desktop:update-state"/);
   assert.match(preload, /updateDesktop: \(\) => ipcRenderer\.invoke\("gateway-desktop:update"\)/);
+  assert.match(preload, /getDesktopUpdateState: \(\) => ipcRenderer\.invoke\("gateway-desktop:update-state"\)/);
   assert.match(preload, /onDesktopUpdateProgress/);
   assert.deepEqual(build.extraResources, [{ from: "bin/install", to: "bin/install" }]);
 });

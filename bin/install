@@ -20,10 +20,10 @@ trap cleanup EXIT
 [[ -n "${HOME:-}" ]] || fail "HOME must be set"
 command -v git >/dev/null 2>&1 || fail "git is required"
 
-if ! command -v mise >/dev/null 2>&1 && [[ -n "${HOME:-}" && -x "$HOME/.local/bin/mise" ]]; then
-  export PATH="$HOME/.local/bin:$PATH"
-fi
 mise_path="$(command -v mise 2>/dev/null || true)"
+if [[ -z "$mise_path" && -n "${HOME:-}" && -x "$HOME/.local/bin/mise" ]]; then
+  mise_path="$HOME/.local/bin/mise"
+fi
 install_mise() {
   if [[ -z "$mise_path" ]]; then
     command -v curl >/dev/null 2>&1 || fail "curl is required to install Mise"

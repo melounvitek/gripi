@@ -110,13 +110,14 @@ const desktopAppCommit = "a".repeat(40);
 const desktopAppUpdateCommand = "bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/melounvitek/gripi/master/bin/install | bash -s -- desktop'";
 
 // Stands in for the desktop app; apps from before appCommit leave it out.
-async function desktopApp(page, { appCommit = true, updateDesktop = false } = {}) {
-  await page.addInitScript(([commit, reportsCommit, canUpdate]) => {
+async function desktopApp(page, { appCommit = true, updateDesktop = false, desktopUpdateState = null } = {}) {
+  await page.addInitScript(([commit, reportsCommit, canUpdate, latestState]) => {
     window.copiedTexts = [];
     window.desktopUpdateCalls = [];
     window.gripiElectron = { copyText: async (text) => { window.copiedTexts.push(text); return { ok: true }; } };
     if (reportsCommit) window.gripiElectron.appCommit = async () => commit;
     if (canUpdate) {
+      window.gripiElectron.getDesktopUpdateState = async () => latestState;
       window.gripiElectron.onDesktopUpdateProgress = (callback) => { window.desktopUpdateProgress = callback; };
       window.gripiElectron.updateDesktop = async (...args) => {
         window.desktopUpdateCalls.push(args);
@@ -124,7 +125,7 @@ async function desktopApp(page, { appCommit = true, updateDesktop = false } = {}
         return window.desktopUpdateResult || { ok: true, message: "Restart Gripi to finish" };
       };
     }
-  }, [appCommit === true ? desktopAppCommit : appCommit, appCommit !== false, updateDesktop]);
+  }, [appCommit === true ? desktopAppCommit : appCommit, appCommit !== false, updateDesktop, desktopUpdateState]);
 }
 
 async function mockDesktopAppUpdate(page, outdated) {
@@ -225,24 +226,21 @@ test("updates a packaged desktop app through the fixed bridge and reports progre
   expect(await page.evaluate(() => window.desktopUpdateCalls)).toEqual([[]]);
 });
 
-test("keeps desktop update state across a reload", async ({ page }) => {
+test("restores desktop update state across a reload before progress", async ({ page }) => {
   await mockGateway(page, { state: "up_to_date" });
-  await desktopApp(page, { updateDesktop: true });
+  await desktopApp(page, {
+    updateDesktop: true,
+    desktopUpdateState: { ok: true, message: "Restart Gripi to finish" }
+  });
   await mockDesktopAppUpdate(page, true);
   await page.goto("/");
-  await page.getByRole("button", { name: /Desktop app update available/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Updates" });
-  await page.evaluate(() => {
-    window.gripiElectron.updateDesktop = () => new Promise((resolve) => { window.finishDesktopUpdate = resolve; });
-  });
-  await dialog.locator("[data-desktop-app-update-button]").click();
-
   await page.reload();
   await page.getByRole("button", { name: /Desktop app update available/ }).click();
-  const update = page.getByRole("dialog", { name: "Updates" }).locator("[data-desktop-app-update-button]");
-  await page.evaluate(() => window.desktopUpdateProgress({ message: "Installing desktop app…", output: "Building desktop app…" }));
-  await expect(update).toBeDisabled();
-  await page.evaluate(() => window.desktopUpdateProgress({ ok: true, message: "Restart Gripi to finish" }));
+  const dialog = page.getByRole("dialog", { name: "Updates" });
+  const update = dialog.locator("[data-desktop-app-update-button]");
+  const status = dialog.locator("[data-desktop-app-update-status]");
+
+  await expect(status).toHaveText("Restart Gripi to finish");
   await expect(update).toBeDisabled();
   await page.evaluate(() => window.desktopUpdateProgress({ ok: false, message: "Desktop app update failed" }));
   await expect(update).toBeEnabled();

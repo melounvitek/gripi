@@ -167,6 +167,10 @@ export class GatewayUpdateController {
     this.desktopAppOutdated = outdated;
     this.desktopAppUpdateSupported = Boolean(commit && desktopApp.updateDesktop);
     this.apply();
+    if (desktopApp.getDesktopUpdateState) {
+      const latest = await desktopApp.getDesktopUpdateState().catch(() => null);
+      if (latest) this.showDesktopUpdate(latest);
+    }
   }
 
   // The dialogs that start an update are its confirmation.

@@ -16,7 +16,7 @@ const { configureSessionExportDownload } = require("./downloads");
 const { allowsGatewayNavigation } = require("./navigation");
 const { installGatewayPermissionHandlers } = require("./permissions");
 const { createPcAccess, linkRequest } = require("./pc_access");
-const { resolveDesktopInstallerPath, updateDesktop } = require("./desktop_update");
+const { getDesktopUpdateState, resolveDesktopInstallerPath, updateDesktop } = require("./desktop_update");
 
 const PRELOAD_PATH = path.join(__dirname, "preload.js");
 const GATEWAY_PRELOAD_PATH = path.join(__dirname, "gateway_preload.js");
@@ -30,12 +30,11 @@ const ROOT_CHECK_THEN = process.platform === "darwin" ? "macOS then asks for an 
 const APP_COMMIT = (app.isPackaged && require("../package.json").gripiCommit) || null;
 const DESKTOP_INSTALLER_PATH = resolveDesktopInstallerPath({
   packaged: app.isPackaged,
-  resourcesPath: process.resourcesPath,
-  directory: __dirname
+  resourcesPath: process.resourcesPath
 });
 const popupWindows = new Set();
 const gatewayWebContents = new Map();
-const desktopUpdateState = { running: false };
+const desktopUpdateState = { running: false, latest: null };
 const configuredSessions = new WeakSet();
 
 let config = null;
@@ -145,6 +144,12 @@ function registerGatewayConfigIpc() {
     installerPath: DESKTOP_INSTALLER_PATH,
     desktopUpdateState,
     platform: process.platform
+  }));
+
+  ipcMain.handle("gateway-desktop:update-state", (event) => getDesktopUpdateState(event, {
+    gatewayWebContents,
+    sameOrigin,
+    desktopUpdateState
   }));
 
   ipcMain.handle("gateway-config:activate", (_event, id) => {
