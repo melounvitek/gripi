@@ -35,6 +35,7 @@ const DESKTOP_INSTALLER_PATH = resolveDesktopInstallerPath({
 });
 const popupWindows = new Set();
 const gatewayWebContents = new Map();
+const desktopUpdateState = { running: false };
 const configuredSessions = new WeakSet();
 
 let config = null;
@@ -142,6 +143,7 @@ function registerGatewayConfigIpc() {
     mainWindow,
     sameOrigin,
     installerPath: DESKTOP_INSTALLER_PATH,
+    desktopUpdateState,
     platform: process.platform
   }));
 

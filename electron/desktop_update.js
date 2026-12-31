@@ -20,6 +20,7 @@ async function updateDesktop(event, context) {
     mainWindow,
     sameOrigin,
     installerPath,
+    desktopUpdateState = { running: false },
     platform = process.platform,
     spawn = childProcess.spawn
   } = context;
@@ -37,6 +38,11 @@ async function updateDesktop(event, context) {
   if (!SUPPORTED_PLATFORMS.has(platform)) {
     return { ok: false, message: `Desktop app updates are not supported on ${platform}.` };
   }
+  if (desktopUpdateState.running) {
+    return { ok: false, message: "Desktop app update is already running." };
+  }
+  desktopUpdateState.running = true;
+  const release = () => { desktopUpdateState.running = false; };
 
   const gatewayName = config?.gateways?.find(({ id }) => id === gateway.gatewayId)?.name || gateway.allowedOrigin;
   let confirmation;
@@ -44,16 +50,18 @@ async function updateDesktop(event, context) {
     confirmation = await dialog.showMessageBox(mainWindow, {
       type: "warning",
       message: `Update the Gripi desktop app for ${gatewayName}?`,
-      detail: `Gateway: ${gateway.allowedOrigin}\n\nThis runs the local Gripi desktop installer on this computer as your current user, without root. Gripi will not restart automatically.`,
+      detail: `Gateway: ${gateway.allowedOrigin}\n\nThis runs the local Gripi desktop installer, which downloads and builds the latest app on this computer as your current user, without root. Gripi will not restart automatically.`,
       buttons: ["Cancel", "Update"],
       defaultId: 0,
       cancelId: 0,
       noLink: true
     });
   } catch (error) {
+    release();
     return { ok: false, message: `Could not ask for desktop app update confirmation: ${error.message}` };
   }
   if (confirmation.response !== 1) {
+    release();
     return { ok: false, cancelled: true, message: "Desktop app update cancelled." };
   }
 
@@ -68,6 +76,7 @@ async function updateDesktop(event, context) {
     const finish = (result) => {
       if (settled) return;
       settled = true;
+      release();
       report(result);
       resolve(result);
     };

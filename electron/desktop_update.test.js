@@ -47,6 +47,7 @@ function fixture(overrides = {}) {
     mainWindow: {},
     sameOrigin,
     installerPath: "/resources/bin/install",
+    desktopUpdateState: { running: false },
     platform: "linux",
     spawn: (command, args, options) => {
       spawns.push({ command, args, options });
@@ -96,7 +97,7 @@ test("rejects unregistered, cross-origin, and missing-frame senders without conf
 test("asks for native confirmation and runs only the fixed installer for macOS and Linux", async () => {
   for (const platform of ["darwin", "linux"]) {
     const { event, context, sent, dialogs, spawns, lifecycleCalls } = fixture({ platform });
-    const result = await updateDesktop(event, context, { command: "attacker command", target: "attacker target" });
+    const result = await updateDesktop(event, context);
 
     assert.equal(result.ok, true);
     assert.equal(result.message, "Restart Gripi to finish");
@@ -104,6 +105,7 @@ test("asks for native confirmation and runs only the fixed installer for macOS a
     assert.match(dialogs[0].message, /Home gateway/);
     assert.match(dialogs[0].detail, /current user/);
     assert.match(dialogs[0].detail, /without root/);
+    assert.match(dialogs[0].detail, /downloads and builds/);
     assert.deepEqual(dialogs[0].buttons, ["Cancel", "Update"]);
     assert.equal(dialogs[0].defaultId, 0);
     assert.equal(dialogs[0].cancelId, 0);
@@ -153,6 +155,32 @@ test("reports installer failure and spawn errors", async () => {
   const spawned = await updateDesktop(spawnError.event, spawnError.context);
   assert.equal(spawned.ok, false);
   assert.match(spawned.message, /bash is missing/);
+});
+
+test("allows only one installer across gateway pages and releases the guard afterward", async () => {
+  const first = fixture();
+  const state = first.context.desktopUpdateState;
+  first.context.spawn = (command, args, options) => {
+    first.spawns.push({ command, args, options });
+    return first.child;
+  };
+  const pending = updateDesktop(first.event, first.context);
+  assert.equal(state.running, true);
+
+  const second = fixture({ desktopUpdateState: state });
+  const concurrent = await updateDesktop(second.event, second.context);
+  assert.equal(concurrent.ok, false);
+  assert.match(concurrent.message, /already running/);
+  assert.equal(second.dialogs.length, 0);
+  assert.equal(second.spawns.length, 0);
+
+  await new Promise((resolve) => setImmediate(resolve));
+  first.child.emit("close", 0, null);
+  assert.equal((await pending).ok, true);
+  assert.equal(state.running, false);
+
+  const third = fixture({ desktopUpdateState: state });
+  assert.equal((await updateDesktop(third.event, third.context)).ok, true);
 });
 
 test("rejects development, unknown-commit, and unsupported-platform updates before confirmation", async () => {

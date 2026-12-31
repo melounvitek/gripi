@@ -200,6 +200,7 @@ test("updates a packaged desktop app through the fixed bridge and reports progre
   const update = dialog.locator("[data-desktop-app-update-button]");
   const status = dialog.locator("[data-desktop-app-update-status]");
   const output = dialog.locator("[data-desktop-app-update-output]");
+  const installerOutput = "installer line\n".repeat(100);
 
   await expect(update).toBeVisible();
   await expect(dialog.locator("[data-desktop-app-update-copy]")).toBeHidden();
@@ -211,12 +212,16 @@ test("updates a packaged desktop app through the fixed bridge and reports progre
   });
   await update.click();
   await expect(status).toHaveText("Updating desktop app…");
-  await page.evaluate(() => window.desktopUpdateProgress({ message: "Installing desktop app…", output: "Building desktop app…" }));
+  await page.evaluate((text) => window.desktopUpdateProgress({ message: "Installing desktop app…", output: text }), installerOutput);
   await expect(status).toHaveText("Installing desktop app…");
-  await expect(output).toHaveText("Building desktop app…");
+  expect(await output.textContent()).toBe(installerOutput);
+  const scroll = await output.evaluate((element) => ({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight }));
+  expect(scroll.top).toBeGreaterThan(0);
+  expect(scroll.top + scroll.client).toBeGreaterThanOrEqual(scroll.height - 1);
   await page.evaluate(() => window.finishDesktopUpdate({ ok: true, message: "Restart Gripi to finish" }));
   await expect(status).toHaveText("Restart Gripi to finish");
   await expect(output).toBeHidden();
+  await expect(update).toBeDisabled();
   expect(await page.evaluate(() => window.desktopUpdateCalls)).toEqual([[]]);
 });
 
@@ -234,6 +239,7 @@ test("reports a desktop installer failure without restarting", async ({ page }) 
 
   await expect(dialog.locator("[data-desktop-app-update-status]")).toHaveText("Desktop app update failed (exit 2).");
   await expect(dialog.locator("[data-desktop-app-update-output]")).toHaveText("build failed");
+  await expect(dialog.locator("[data-desktop-app-update-button]")).toBeEnabled();
   expect(await page.evaluate(() => window.desktopUpdateCalls)).toEqual([[]]);
 });
 

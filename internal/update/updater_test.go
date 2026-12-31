@@ -80,6 +80,25 @@ func TestDesktopAppIsOutdatedWhenOriginMasterChangedItsFiles(t *testing.T) {
 	}
 }
 
+func TestDesktopAppIsOutdatedWhenInstallerChanges(t *testing.T) {
+	for _, path := range []string{"bin/install", "bin/install-desktop"} {
+		t.Run(path, func(t *testing.T) {
+			fixture := newGitFixture(t)
+			initial := gitOutput(t, fixture.upstream, "rev-parse", "HEAD")
+			changed := upstreamCommit(t, fixture, path, "changed installer\n", "Change the installer")
+			gitRun(t, fixture.checkout, "fetch", "origin")
+			updater := NewUpdater(fixture.checkout)
+
+			if !updater.DesktopAppOutdated(context.Background(), initial) {
+				t.Errorf("DesktopAppOutdated(%q) = false after %s changed", initial, path)
+			}
+			if updater.DesktopAppOutdated(context.Background(), changed) {
+				t.Errorf("DesktopAppOutdated(%q) = true at the installer commit", changed)
+			}
+		})
+	}
+}
+
 func TestUpdaterValidatesIsolatedTargetBeforeFastForwardAndAtomicallyInstallsBinary(t *testing.T) {
 	fixture := newGitFixture(t)
 	old := installFixtureBinary(t, fixture.checkout, "old binary\n")

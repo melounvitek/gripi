@@ -198,8 +198,10 @@ export class GatewayUpdateController {
     this.desktopAppUpdating = true;
     button.disabled = true;
     this.showDesktopUpdate({ message: "Updating desktop app…" });
+    let succeeded = false;
     try {
       const result = await desktopApp.updateDesktop();
+      succeeded = result?.ok === true;
       this.showDesktopUpdate({
         message: result?.message || (result?.ok ? "Restart Gripi to finish" : "Desktop app update failed"),
         output: result?.output
@@ -208,7 +210,7 @@ export class GatewayUpdateController {
       this.showDesktopUpdate({ message: error.message || "Desktop app update failed" });
     } finally {
       this.desktopAppUpdating = false;
-      button.disabled = false;
+      button.disabled = succeeded;
     }
   }
 
@@ -220,6 +222,7 @@ export class GatewayUpdateController {
     if (output) {
       outputElement.textContent = output;
       outputElement.hidden = false;
+      outputElement.scrollTop = outputElement.scrollHeight;
     } else {
       outputElement.textContent = "";
       outputElement.hidden = true;

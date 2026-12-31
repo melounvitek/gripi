@@ -164,7 +164,7 @@ func (updater *Updater) DesktopAppOutdated(ctx context.Context, commit string) b
 	if !commitPattern.MatchString(commit) {
 		return false
 	}
-	diff := updater.git(ctx, gitStepTimeout, "diff", "--quiet", commit+"...origin/master", "--", "electron", ":(exclude)electron/*.test.js", "package.json", "package-lock.json")
+	diff := updater.git(ctx, gitStepTimeout, "diff", "--quiet", commit+"...origin/master", "--", "electron", ":(exclude)electron/*.test.js", "package.json", "package-lock.json", "bin/install", "bin/install-desktop")
 	return diff.exitStatus == 1
 }
 
