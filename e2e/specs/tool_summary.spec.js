@@ -4,7 +4,7 @@ import { expectRunFinished, message, selectSession, sendPrompt } from "../suppor
 
 test.use({ hasTouch: true });
 
-test("show the full wrapped tool command live and after reload", async ({ page }) => {
+test("collapse a tool command only when it wraps past four lines, live and after reload", async ({ page }) => {
   await page.goto("/");
   await selectSession(page, sessions.toolSummary);
   // Reproduce the matching history left by conversation_view.spec.js, even in isolation.
@@ -22,6 +22,7 @@ test("show the full wrapped tool command live and after reload", async ({ page }
   await expect(card).toHaveCount(0);
   delivery.phase = "command";
   await expectFullCommand(card);
+  await expect(card.getByRole("button", { name: "Expand" })).toBeHidden();
   const emptyOutputSpacing = await card.evaluate((element) => {
     const title = element.querySelector(".message-details-summary").getBoundingClientRect();
     const time = element.querySelector(".message-meta");
@@ -31,7 +32,12 @@ test("show the full wrapped tool command live and after reload", async ({ page }
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("region", { name: "Active now" })).toContainText(tool.longCommand);
+  await expectCollapsedCommand(card);
+  await page.screenshot({ path: test.info().outputPath("running-command.png"), animations: "disabled" });
+  await card.getByRole("button", { name: "Expand" }).tap();
   await expectFullCommand(card, { wrapped: true });
+  await card.getByRole("button", { name: "Collapse" }).tap();
+  await expectCollapsedCommand(card);
   delivery.phase = "output";
   await expect(card).toContainText(tool.result);
   delivery.phase = "complete";
@@ -49,6 +55,18 @@ test("show the full wrapped tool command live and after reload", async ({ page }
   await expectCollapsedActivity(restoredActivity, restoredCard);
   await restoredActivity.locator("[data-focus-activity-toggle]").tap();
   await expectExpandedActivity(restoredActivity, restoredCard);
+  await restoredCard.getByRole("button", { name: "Expand" }).tap();
+  await expectFullCommand(restoredCard, { wrapped: true });
+  await page.keyboard.press("Control+f");
+  const find = page.getByRole("searchbox", { name: "Find in conversation" });
+  await find.fill("deterministic-review-tail-marker");
+  await expect(cards.first().locator("mark")).toBeInViewport();
+  await find.press("Shift+Enter");
+  await expect(restoredCard.locator("mark")).toBeInViewport();
+  await page.getByRole("button", { name: "Close find" }).click();
+  await expectFullCommand(restoredCard, { wrapped: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(restoredCard.getByRole("button", { name: /Expand|Collapse/ })).toBeHidden();
 });
 
 // Keep real gateway events ordered, but control their delivery to the live renderer.
@@ -87,24 +105,30 @@ async function expectCollapsedActivity(activity, card) {
 async function expectExpandedActivity(activity, card) {
   await expect(activity.locator("[data-focus-activity-toggle]")).toHaveAttribute("aria-expanded", "true");
   await expect(activity).toBeInViewport();
-  await expectFullCommand(card, { wrapped: true });
+  await expectCollapsedCommand(card);
   await expect(card).toContainText(tool.result);
   expect(await activity.evaluate((summary, cardElement) => summary.getBoundingClientRect().bottom <= cardElement.getBoundingClientRect().top, await card.elementHandle())).toBe(true);
 }
 
+async function expectCollapsedCommand(card) {
+  await expect(card.getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
+  const lines = await card.locator(".compact-summary").evaluate((summary) =>
+    summary.getBoundingClientRect().height / parseFloat(getComputedStyle(summary).lineHeight));
+  expect(lines).toBeCloseTo(4, 1);
+}
+
 async function expectFullCommand(card, { wrapped = false } = {}) {
   await expect(card.locator(".compact-summary")).toHaveText(`$ ${tool.longCommand}`);
-  const metrics = await card.locator(".message-details-summary").evaluate((summary) => {
-    const text = summary.querySelector(".compact-summary");
+  const metrics = await card.locator(".compact-summary").evaluate((summary) => {
     return {
       clientHeight: summary.clientHeight,
       scrollHeight: summary.scrollHeight,
       clientWidth: summary.clientWidth,
       scrollWidth: summary.scrollWidth,
-      lineHeight: parseFloat(getComputedStyle(text).lineHeight)
+      lineHeight: parseFloat(getComputedStyle(summary).lineHeight)
     };
   });
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
   expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
-  if (wrapped) expect(metrics.clientHeight).toBeGreaterThan(metrics.lineHeight * 2);
+  if (wrapped) expect(metrics.clientHeight).toBeGreaterThan(metrics.lineHeight * 4);
 }
