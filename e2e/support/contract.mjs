@@ -351,7 +351,7 @@ export const live = {
     abortPrompt: "Keep thinking until stopped",
     // The page takes a live message for one in the history with its text from the same second, such as the thought
     // that the scenario before saved, so each scenario has a thought of its own.
-    thought: "Weighing the first option.",
+    thought: "Weighing the first option. ".repeat(28) + "**Ready to decide.**",
     errorThought: "Weighing the second option.",
     abortThought: "Weighing whether to go on.",
     error: "Provider stream ended while thinking.",

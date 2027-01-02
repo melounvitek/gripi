@@ -126,10 +126,16 @@ test("activity height holds through a run and starts fresh for the next run", as
 test("a step taller than the view does not hold later steps out of view", async ({ page }) => {
   const deliver = await liveEvents(page);
   const group = activeGroup(page);
-  const thinking = { type: "thinking", thinking: Array.from({ length: 30 }, (_, index) => `Long reasoning paragraph ${index + 1}.\n\n`).join("") };
-  const update = (type) => ({ type: "message_update", message: assistant([thinking]), assistantMessageEvent: { type, contentIndex: 0 } });
-  await deliver({ type: "agent_start" }, update("thinking_delta"));
+  const paragraphs = Array.from({ length: 30 }, (_, index) => `Long reasoning paragraph ${index + 1}.\n\n`);
+  const update = (type, count = 30) => ({ type: "message_update", message: assistant([{ type: "thinking", thinking: paragraphs.slice(0, count).join("") }]), assistantMessageEvent: { type, contentIndex: 0 } });
+  await deliver({ type: "agent_start" }, update("thinking_delta", 4));
+  await expect(group).toContainText("Long reasoning paragraph 4.");
+  const expand = group.getByRole("button", { name: "Expand" });
+  await expect(expand).toBeHidden();
+  await deliver(update("thinking_delta"));
   await expect(group).toContainText("Long reasoning paragraph 30.");
+  await expand.tap();
+  await expect(group.getByRole("button", { name: "Collapse" })).toBeVisible();
   await deliver(update("thinking_end"), start("after-thinking", "read", { path: "schema.sql" }));
   await expect(group.locator('[data-tool-call-id="after-thinking"]')).toBeVisible();
   await expect.poll(() => page.locator("#conversation-scroll").evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
@@ -160,6 +166,43 @@ test("steps that start and finish between updates still show as the finished ste
   await expect(group.locator(".focus-activity-summary")).toContainText("1 tool update");
   await deliver({ type: "agent_end" });
   await expect(group).toHaveCount(0);
+});
+
+test("streaming more thinking keeps the reader's place in an expanded block", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const thinking = "A paragraph of reasoning.\n\n".repeat(60);
+  const update = (text) => ({ type: "message_update", message: assistant([{ type: "thinking", thinking: text }]), assistantMessageEvent: { type: "thinking_delta", contentIndex: 0 } });
+  await deliver({ type: "agent_start" }, update(thinking));
+  const group = activeGroup(page);
+  await group.getByRole("button", { name: "Expand" }).tap();
+  const scroller = page.locator("#conversation-scroll");
+  const top = await scroller.evaluate((element) => {
+    // Like WebKit, don't let scroll anchoring mask a temporary collapse.
+    element.style.overflowAnchor = "none";
+    element.dispatchEvent(new WheelEvent("wheel"));
+    element.scrollTop = element.scrollHeight / 2;
+    return element.scrollTop;
+  });
+  await deliver(update(thinking + "Another paragraph.\n\n"));
+  await expect(group).toContainText("Another paragraph.");
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBe(top);
+});
+
+test("a long tool path expands independently of its output", async ({ page }) => {
+  const deliver = await liveEvents(page);
+  const path = "directory/".repeat(60) + "notes.txt";
+  const write = call("long-path", "write", { path, content: "line\n".repeat(40) });
+  await deliver({ type: "agent_start" }, { type: "message_end", message: assistant([write]) }, start(write.id, write.name, write.arguments));
+  const card = activeGroup(page).locator('[data-tool-call-id="long-path"]');
+  await expect(card.locator(".tool-path")).toHaveText(path);
+  const output = card.locator("[data-tool-output-collapse]");
+  await expect(output).toHaveAttribute("data-collapsed", "true");
+  await card.getByRole("button", { name: "Expand" }).first().tap();
+  await expect(card.getByRole("button", { name: "Collapse" })).toHaveAttribute("aria-expanded", "true");
+  await expect(output).toHaveAttribute("data-collapsed", "true");
+  await output.getByRole("button", { name: "Expand" }).tap();
+  await card.getByRole("button", { name: "Collapse" }).tap();
+  await expect(output).toHaveAttribute("data-expanded", "true");
 });
 
 test("the next step cannot move a finished card during its first Expand tap", async ({ page }) => {
@@ -500,13 +543,19 @@ test("follows thinking down to its rendered paragraph", async ({ page }) => {
   const earlier = Array.from({ length: 40 }, (_, index) => `Earlier paragraph ${index + 1}.`).join("\n\n");
   await deliver({ type: "agent_start" }, { type: "message_end", message: assistant([{ type: "text", text: earlier }]) }, { type: "agent_end" });
   await expect(page.locator(".message--assistant").filter({ hasText: "Earlier paragraph 40." })).toBeVisible();
-  const paragraph = Array.from({ length: 8 }, () => "This finished reasoning paragraph wraps over several lines.").join(" ");
+  const paragraph = "This finished reasoning paragraph wraps over several lines. ".repeat(12) + "**Last line**";
   // No later event follows, so only the paragraph's own render can bring it into view.
   await deliver({ type: "agent_start" }, { type: "message_start", message: assistant([]) }, { type: "message_update", message: assistant([{ type: "thinking", thinking: `${paragraph}\n\n` }]), assistantMessageEvent: { type: "thinking_delta", contentIndex: 0 } });
   const thinking = page.locator(".message--thinking").filter({ hasText: "This finished reasoning paragraph" });
   await expect(thinking).toBeVisible();
   await expect.poll(() => thinking.evaluate((element) => element.getBoundingClientRect().bottom - document.querySelector("#conversation-scroll").getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
   await expect.poll(() => scroller.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
+  const body = thinking.locator(".message-body");
+  await expect.poll(() => body.evaluate((element) => element.clientHeight / parseFloat(getComputedStyle(element).lineHeight))).toBeCloseTo(4, 1);
+  await thinking.getByRole("button", { name: "Expand" }).tap();
+  await expect(body.locator("strong")).toHaveText("Last line");
+  expect(await body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+  await expect(page.locator(".message--assistant").filter({ hasText: "Earlier paragraph 40." }).getByRole("button", { name: "Expand" })).toBeHidden();
 });
 
 const answer = (text) => ({ type: "message_update", message: assistant([{ type: "text", text }]), assistantMessageEvent: { type: "text_delta", contentIndex: 0 } });

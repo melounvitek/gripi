@@ -839,6 +839,11 @@
     .subagent-prompt-action { color: var(--muted); font-family: var(--mono); font-size: 0.76rem; white-space: nowrap; }
     .subagent-prompt-action::before { content: "Show"; }
     .subagent-prompt[open] .subagent-prompt-action::before { content: "Hide"; }
+    .message-details--always-open .compact-summary { display: block; }
+    .activity-preview:not(:has(.current-session-find-match)) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: clip; }
+    /* Line clamping skips self-contained Markdown blocks such as scrollable code. */
+    .activity-preview:has(pre, table, img):not(:has(.current-session-find-match)) { max-height: 4lh; }
+    .tool-output-toggle.activity-preview-toggle { display: block; margin-top: 0.4rem; font: 0.76rem var(--mono); }
     .tool-output-collapse { display: grid; gap: 0.4rem; }
     .tool-output-collapse[data-collapsed="true"] [data-tool-output-body] { display: flex; flex-direction: column; justify-content: flex-end; max-height: calc(18 * 1.125rem); overflow-x: auto; overflow-y: hidden; }
     .tool-output-collapse[data-collapsed="true"] .tool-output-content { flex: none; }

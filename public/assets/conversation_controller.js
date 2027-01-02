@@ -82,7 +82,16 @@ export class ConversationController {
     this.listen(this.window, "resize", () => this.syncScrollbarGutter());
     // Such as when the Hermes panel's divider moves, which reflows the conversation without resizing the window.
     if (this.window.ResizeObserver) {
-      this.resizeObserver = new this.window.ResizeObserver(() => this.pinOpenSummaries());
+      this.resizeObserver = new this.window.ResizeObserver((entries) => {
+        for (const { target } of entries) {
+          if (target !== this.element) this.syncActivityPreview(target);
+        }
+        this.pinOpenSummaries();
+      });
+      // Streaming can add a fifth line without resizing an already four-line preview.
+      this.previewObserver = new this.window.MutationObserver((records) => {
+        for (const target of new Set(records.map((record) => record.target))) this.syncActivityPreview(target);
+      });
       this.resizeObserver.observe(this.element);
     }
 
@@ -206,6 +215,8 @@ export class ConversationController {
     this.historyIntersectionObserver = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.previewObserver?.disconnect();
+    this.focusedActivityMessageIds = new WeakMap();
     this.olderWindowPromise = null;
     this.historyWindowAfterCursor = null;
     this.olderHistoryPromise = null;
@@ -539,6 +550,46 @@ export class ConversationController {
     group.style.minHeight = `${Math.min(this.activityHoldHeight, Math.max(0, available))}px`;
   }
 
+  observeActivityPreview(message) {
+    if (!this.resizeObserver) return;
+    const content = message.querySelector(".message--thinking > .message-body, .message-details--always-open .compact-summary");
+    if (!content) return;
+    content.classList.add("activity-preview");
+    this.resizeObserver.observe(content);
+    this.previewObserver.observe(content, { childList: true });
+  }
+
+  syncActivityPreview(content) {
+    if (!content.clientHeight) return;
+    const toggle = content.parentElement.querySelector(":scope > .activity-preview-toggle");
+    const expanded = toggle?.getAttribute("aria-expanded") === "true";
+    if (expanded && content.querySelector(".current-session-find-match")) return;
+    // Recheck even expanded text after reflow. WebKit clamps the scroll position during this measurement.
+    const top = this.element.scrollTop;
+    content.classList.add("activity-preview");
+    if (content.scrollHeight <= content.clientHeight + 1) {
+      toggle?.remove();
+      return;
+    }
+    if (expanded) {
+      content.classList.remove("activity-preview");
+      if (this.element.scrollTop !== top) this.element.scrollTop = top;
+    }
+    if (toggle) return;
+    const button = this.document.createElement("button");
+    button.type = "button";
+    button.className = "tool-output-toggle activity-preview-toggle";
+    button.setAttribute("aria-expanded", "false");
+    button.textContent = "Expand";
+    button.addEventListener("click", () => {
+      const collapsed = content.classList.toggle("activity-preview");
+      button.setAttribute("aria-expanded", String(!collapsed));
+      button.textContent = collapsed ? "Expand" : "Collapse";
+    });
+    content.after(button);
+    this.scheduleAutoScroll();
+  }
+
   refreshFocusedActivity() {
     if (!this.element?.querySelectorAll) return;
     if (this.focusedActivityTouchActive) {
@@ -547,7 +598,10 @@ export class ConversationController {
     }
     const messages = this.activityMessages();
     const signature = `${this.activityRunning}|${this.historyStatus()?.hidden !== false}|${messages.map((message) => {
-      if (!this.focusedActivityMessageIds.has(message)) this.focusedActivityMessageIds.set(message, ++this.focusedActivityMessageSequence);
+      if (!this.focusedActivityMessageIds.has(message)) {
+        this.focusedActivityMessageIds.set(message, ++this.focusedActivityMessageSequence);
+        this.observeActivityPreview(message);
+      }
       return [
         this.focusedActivityMessageIds.get(message),
         this.focusedViewMessage(message),

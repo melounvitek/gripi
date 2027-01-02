@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { live, sessions } from "../support/contract.mjs";
-import { continueScenario, expectRunFinished, liveMessage, selectSession, sendPrompt } from "../support/ui.mjs";
+import { continueScenario, expectRunFinished, liveMessage, openActivity, selectSession, sendPrompt } from "../support/ui.mjs";
 
 const scenario = live.thinking;
 
@@ -24,7 +24,7 @@ test("a matching thinking_end marks live thinking completed", async ({ page }) =
 
   await continueScenario(page, scenario.gates.thinking);
   await expect(page.getByRole("dialog", { name: scenario.gates.ended })).toBeVisible();
-  await expect(thinking).toContainText(scenario.thought);
+  await expect(thinking.locator("strong")).toHaveText("Ready to decide.");
   await expect(thinking).toHaveAttribute("data-activity-completed", "");
   await expect(thinking).not.toHaveAttribute("data-activity-active");
 
@@ -32,6 +32,14 @@ test("a matching thinking_end marks live thinking completed", async ({ page }) =
   await expect(liveMessage(page, "assistant", scenario.reply)).toBeVisible();
   await expect(thinking).toHaveAttribute("data-activity-completed", "");
   await expectRunFinished(page);
+
+  await page.reload();
+  const restored = page.locator(".message--thinking").filter({ hasText: "Ready to decide." }).last();
+  await openActivity(page, restored);
+  await restored.getByRole("button", { name: "Expand" }).click();
+  await expect(restored.locator("strong")).toBeInViewport();
+  await restored.getByRole("button", { name: "Collapse" }).click();
+  await expect(restored.locator("strong")).not.toBeInViewport();
 });
 
 test("an assistant error while thinking leaves the thought unfinished", async ({ page }) => {
